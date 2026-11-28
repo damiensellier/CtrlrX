@@ -20,7 +20,11 @@ void CtrlrDialogWindow::runAsync(std::unique_ptr<DialogWindow> window,
 
 #if JUCE_LINUX
 
-// Fade-in helper for any Component
+// Fade-in helper for any Component.
+// Updated v8.0.100. In an anonymous namespace: CtrlrChildWindow.cpp has another class of the same
+// name, and two definitions of one class let the linker use one's code for the other's objects.
+namespace
+{
 class LinuxFadeInWindow : public Timer
 {
 public:
@@ -51,6 +55,7 @@ private:
     Component::SafePointer<Component> comp;
     float alpha;
 };
+} // namespace
 
 class CtrlrTempDialogWindow : public DialogWindow
 {
