@@ -62,6 +62,7 @@ CtrlrGenericHelp::CtrlrGenericHelp(const char *mdData, int mdSize)
 
     buildSegments(content);
     layoutSegments(800.0f - (LEFTMARGIN + RIGHTMARGIN));
+    laidOutWidth = 800;
 
     setSize(800, juce::jmax(600, (int)contentHeight));
 }
@@ -305,12 +306,27 @@ void CtrlrGenericHelp::paint(juce::Graphics &g)
     }
 }
 
+// Updated v8.0.100. The height follows the text: a narrower window wraps more lines, and the
+// component used to keep its old height, so the end of the document was cut off. The setSize()
+// here runs resized() once more, with the width unchanged, so it stops there.
 void CtrlrGenericHelp::resized()
 {
-    layoutSegments(juce::jmax(100.0f, (float)getWidth() - (LEFTMARGIN + RIGHTMARGIN)));
+    if (getWidth() != laidOutWidth) {
+        layoutSegments(juce::jmax(100.0f, (float)getWidth() - (LEFTMARGIN + RIGHTMARGIN)));
+        laidOutWidth = getWidth();
+    }
 
-    // Repaint without calling setSize() recursively inside resized()
+    if (getHeight() != getWantedHeight())
+        setSize(getWidth(), getWantedHeight());
+
     repaint();
+}
+
+// At least as high as the viewport, so the white background fills it
+int CtrlrGenericHelp::getWantedHeight() const
+{
+    const int minimum = getParentComponent() != nullptr ? getParentHeight() : 600;
+    return juce::jmax(minimum, getRequiredHeight());
 }
 
 void CtrlrGenericHelp::mouseDown(const juce::MouseEvent &e)
@@ -319,11 +335,10 @@ void CtrlrGenericHelp::mouseDown(const juce::MouseEvent &e)
     if (e.mods.isPopupMenu()) {
         juce::PopupMenu menu;
         menu.addItem(1, "Copy All Text", true);
-        menu.addItem(2, "Select All (Ctrl+A)", false); // Visual hint
 
-        menu.showMenuAsync(juce::PopupMenu::Options(), [this](int result) {
-            if (result == 1)
-                juce::SystemClipboard::copyTextToClipboard(plainText);
+        menu.showMenuAsync(juce::PopupMenu::Options(), [safeThis = SafePointer<CtrlrGenericHelp>(this)](int result) {
+            if (result == 1 && safeThis != nullptr)
+                juce::SystemClipboard::copyTextToClipboard(safeThis->plainText);
         });
     }
 }
@@ -331,14 +346,21 @@ void CtrlrGenericHelp::mouseDown(const juce::MouseEvent &e)
 void CtrlrGenericHelp::parentSizeChanged()
 {
     const int newWidth = getParentWidth();
-    if (newWidth > 0 && newWidth != getWidth())
+    if (newWidth <= 0)
+        return;
+
+    if (newWidth != getWidth())
         setSize(newWidth, getHeight());
+    else if (getHeight() != getWantedHeight())
+        setSize(getWidth(), getWantedHeight());
 }
 
 void CtrlrGenericHelp::setMarkdownContent(const juce::String &markdown)
 {
     buildSegments(markdown);
     layoutSegments(juce::jmax(100.0f, (float)getWidth() - (LEFTMARGIN + RIGHTMARGIN)));
+    laidOutWidth = getWidth();
+    setSize(getWidth(), getWantedHeight());
     repaint();
 }
 

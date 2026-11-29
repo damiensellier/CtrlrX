@@ -37,10 +37,12 @@ class CtrlrGenericHelp : public juce::Component
         void layoutSegments(float availableWidth);
         static void layoutTable(Segment &seg, float availableWidth);
         static void drawTable(juce::Graphics &g, const Segment &seg, float x, float y);
+        int getWantedHeight() const;
 
         std::vector<Segment> segments;
         juce::String plainText;
         float contentHeight = 0.0f;
+        int laidOutWidth = 0; // the width the segments were laid out for
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(CtrlrGenericHelp)
 };

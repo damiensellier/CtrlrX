@@ -99,6 +99,18 @@ bool isTableSeparatorLine(const juce::String &raw)
     return true;
 }
 
+// Updated v8.0.100. "```code```" on one line is a code line. It used to open a code block that
+// swallowed the rest of the document.
+bool isOneLineCode(const juce::String &line, juce::String &code)
+{
+    const juce::String s = line.trim();
+    if (s.length() <= 6 || !s.startsWith("```") || !s.endsWith("```"))
+        return false;
+
+    code = s.substring(3, s.length() - 3);
+    return true;
+}
+
 } // namespace
 
 // ----------------------------- Fonts ---------------------------------
@@ -125,7 +137,9 @@ juce::Font CtrlrMarkdownParser::getMonospaceFont(float h)
 #elif JUCE_MAC
     return juce::Font("Menlo", h, juce::Font::plain);
 #else
-    return juce::Font("Monospace", h, juce::Font::plain);
+    // Updated v8.0.100. JUCE finds fonts by family name on Linux and knows no "Monospace" (a
+    // fontconfig alias), so code came out in a proportional font.
+    return juce::Font(juce::Font::getDefaultMonospacedFontName(), h, juce::Font::plain);
 #endif
 }
 
@@ -381,6 +395,17 @@ std::vector<CtrlrMarkdownParser::MarkdownBlock> CtrlrMarkdownParser::parseToBloc
     for (int i = 0; i < lines.size(); ++i) {
         juce::String line = lines[i].trimEnd();
 
+        juce::String oneLine;
+        if (!inCodeBlock && isOneLineCode(line, oneLine)) {
+            flushParagraph();
+            MarkdownBlock cb;
+            juce::AttributedString as;
+            addCodeLine(as, oneLine);
+            cb.content = as;
+            blocks.push_back(std::move(cb));
+            continue;
+        }
+
         // Fences may be indented (e.g. inside a list)
         if (line.trimStart().startsWith("```")) {
             flushParagraph();
@@ -567,6 +592,11 @@ juce::String CtrlrMarkdownParser::parseToPlainText(const juce::String &md)
     for (int i = 0; i < lines.size(); ++i) {
         juce::String line = lines[i].trimEnd();
 
+        juce::String oneLine;
+        if (!inCodeBlock && isOneLineCode(line, oneLine)) {
+            out << oneLine << "\n";
+            continue;
+        }
         if (line.trimStart().startsWith("```")) {
             inCodeBlock = !inCodeBlock;
             continue;

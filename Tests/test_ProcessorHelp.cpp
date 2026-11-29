@@ -49,7 +49,7 @@ const juce::String monospaceName()
 #elif JUCE_MAC
     return "Menlo";
 #else
-    return "Monospace";
+    return juce::Font::getDefaultMonospacedFontName();
 #endif
 }
 } // namespace
@@ -281,4 +281,54 @@ TEST(GenericHelp, wide_table_fits_the_width)
     juce::Graphics g (image);
     help.paintEntireComponent (g, false);
     EXPECT_EQ(image.getPixelAt (1, 1), juce::Colours::white);
+}
+
+// ----------------------------------------------------------------------------------------------
+// Fixes to John's version
+
+TEST(MarkdownParser, one_line_fence_is_a_code_line_and_opens_no_block)
+{
+    const auto blocks = CtrlrMarkdownParser::parseToBlocks ("```panel:send(1)```\nafter **bold**");
+    const Block *code = blockWith (blocks, "panel:send");
+    ASSERT_NE(code, nullptr);
+    EXPECT_EQ(code->content.getText(), "panel:send(1)\n");
+    EXPECT_EQ(attributeAt (code->content, "panel")->font.getTypefaceName(), monospaceName());
+
+    const Block *after = blockWith (blocks, "after");
+    ASSERT_NE(after, nullptr);
+    EXPECT_EQ(after->content.getText(), "after bold\n"); // parsed as text, not code
+    EXPECT_TRUE(attributeAt (after->content, "bold")->font.isBold());
+
+    EXPECT_EQ(CtrlrMarkdownParser::parseToPlainText ("```x = 1```\n*y*"), "x = 1\ny\n");
+}
+
+TEST(MarkdownParser, code_font_is_monospaced)
+{
+    const auto blocks = CtrlrMarkdownParser::parseToBlocks ("```\niiii\n```");
+    const Block *code = blockWith (blocks, "iiii");
+    ASSERT_NE(code, nullptr);
+    const juce::Font font = attributeAt (code->content, "iiii")->font;
+    EXPECT_FLOAT_EQ(juce::GlyphArrangement::getStringWidth (font, "iiii"),
+                    juce::GlyphArrangement::getStringWidth (font, "MMMM"));
+}
+
+TEST(GenericHelp, narrower_window_makes_the_component_taller)
+{
+    juce::String md;
+    for (int i = 0; i < 40; ++i)
+        md << "A paragraph line with enough words to wrap when the window is narrow, number " << i << ".\n\n";
+    CtrlrGenericHelp *help = new CtrlrGenericHelp (md.toRawUTF8(), (int) md.getNumBytesAsUTF8());
+    juce::Viewport viewport;
+    viewport.setViewedComponent (help, true);
+    viewport.setSize (800, 600);
+    const int wide = help->getHeight();
+    EXPECT_NEAR(wide, help->getRequiredHeight(), 1);
+
+    viewport.setSize (300, 600);
+    EXPECT_EQ(help->getWidth(), viewport.getMaximumVisibleWidth());
+    EXPECT_GT(help->getHeight(), wide);
+    EXPECT_NEAR(help->getHeight(), help->getRequiredHeight(), 1); // the end is not cut off
+
+    viewport.setViewPosition (0, help->getHeight());
+    EXPECT_EQ(viewport.getViewPositionY(), help->getHeight() - viewport.getMaximumVisibleHeight());
 }
