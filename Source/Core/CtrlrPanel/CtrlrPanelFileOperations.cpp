@@ -131,7 +131,10 @@ void CtrlrPanel::convertLuaMethodsToPropeties(const File &panelLuaDir, ValueTree
 	}
 }
 
-Result CtrlrPanel::savePanel()
+// Updated v8.0.100. The result goes to a callback. A panel that was never saved asks for its file
+// with an asynchronous chooser and is saved in its callback, so a close waits for the answer. A
+// panel with a file is saved at once and the callback runs inside the call.
+void CtrlrPanel::savePanel (std::function<void (const Result &)> callback)
 {
     _DBG("CtrlrPanel::savePanel");
     
@@ -139,12 +142,30 @@ Result CtrlrPanel::savePanel()
     bool panelWasDirty = isPanelDirty(); // return getProperty(Ids::panelIsDirty,false); with false (0) being the defaultReturnValue
     setPanelDirty(false);
     
-    Result res = Result::ok();
     const String filePath = getProperty(Ids::panelFilePath);
     File panelFile(filePath);
+
+    // The end of both branches.
+    const auto finish = [this, panelWasDirty, callback] (const Result &res)
+    {
+        if (res.wasOk())
+        {
+            getUndoManager()->clearUndoHistory();
+            updatePanelWindowTitle();
+        }
+        
+        else if (panelWasDirty)
+        {
+            setPanelDirty(panelWasDirty); // setProperty(Ids::panelIsDirty, dirty);
+        }
+
+        if (callback)
+            callback (res);
+    };
     
     if (panelFile.existsAsFile() && panelFile.hasWriteAccess())
     {
+        Result res = Result::ok();
         if (panelFile.hasFileExtension("panel"))
             res = savePanelXml(panelFile, this, false);
         if (panelFile.hasFileExtension("panelz"))
@@ -165,47 +186,44 @@ Result CtrlrPanel::savePanel()
                 notify ("Panel saved: ["+panelFile.getFullPathName()+"]", nullptr, NotifySuccess);
             }
         }
+        finish (res);
     }
     else
     {
-        // A blocking chooser on purpose: canClose() saves an unsaved panel through here and then
-        // closes it, so the answer must come first. John Goodland's line makes the close path
-        // asynchronous (CtrlrPanel::canClose with a callback) and uses FC::saveFileAsync here.
-        File ret = askForPanelFileToSave (this, File(owner.getProperty(Ids::panelLastSaveDir)).getChildFile(getVersionString()));
-        if (ret != File())
+        // The callback does nothing if the panel was closed while the chooser was open.
+        WeakReference<CtrlrPanel> safeThis (this);
+        askForPanelFileToSaveAsync (this, File(owner.getProperty(Ids::panelLastSaveDir)).getChildFile(getVersionString()), true, false,
+                                    [this, safeThis, panelFile, finish] (const File &ret)
         {
-            res = savePanelXml(ret, this);
-            setProperty (Ids::panelFilePath, ret.getFullPathName());
-            setProperty (Ids::panelLastSaveDir, ret.getParentDirectory().getFullPathName());
-        }
-        else
-        {
-            res = Result::fail ("Selected file is invalid");
-        }
-        
-        if (getEditor())
-        {
-            if (res.failed())
+            if (safeThis == nullptr)
+                return;
+
+            Result res = Result::ok();
+            if (ret != File())
             {
-                notify ("Panel save: ["+res.getErrorMessage()+"]", nullptr, NotifyFailure);
+                res = savePanelXml(ret, this);
+                setProperty (Ids::panelFilePath, ret.getFullPathName());
+                setProperty (Ids::panelLastSaveDir, ret.getParentDirectory().getFullPathName());
             }
             else
             {
-                notify ("Panel saved: ["+panelFile.getFullPathName()+"]", nullptr, NotifySuccess);
+                res = Result::fail ("Selected file is invalid");
             }
-        }
+            
+            if (getEditor())
+            {
+                if (res.failed())
+                {
+                    notify ("Panel save: ["+res.getErrorMessage()+"]", nullptr, NotifyFailure);
+                }
+                else
+                {
+                    notify ("Panel saved: ["+panelFile.getFullPathName()+"]", nullptr, NotifySuccess);
+                }
+            }
+            finish (res);
+        });
     }
-    if (res.wasOk())
-    {
-        getUndoManager()->clearUndoHistory();
-        updatePanelWindowTitle();
-    }
-    
-    else if (panelWasDirty)
-    {
-        setPanelDirty(panelWasDirty); // setProperty(Ids::panelIsDirty, dirty);
-    }
-    return res;
 }
 
 void CtrlrPanel::savePanelAs(const CommandID saveOption)
@@ -276,18 +294,24 @@ void CtrlrPanel::savePanelAs(const CommandID saveOption)
 	}
 	if (saveOption == CtrlrEditor::doExportFileZBinRes)
 	{
-		// Asks here and exports in the callback. A cancelled chooser gets exportPanel()'s message.
+		// Asks here and exports in the callback. A cancelled chooser gets exportPanelAsync()'s message.
 		askForPanelFileToSaveAsync (this, f, false, true, [this, safeThis, f] (const File &exportedFile)
 		{
 			if (safeThis == nullptr)
 				return;
 
-			const String err = exportedFile == File() ? String ("Destination file does not exist or is invalid")
-			                                          : exportPanel(this, f, exportedFile);
-			if (err != "")
+			// Nothing to show when the panel was closed while a licence question was open.
+			const auto showError = [safeThis] (const String &err, const MemoryBlock &, const MemoryBlock &)
 			{
-				AlertWindow::showMessageBox(AlertWindow::WarningIcon, "Panel Export", err);
-			}
+				if (safeThis != nullptr && err != "")
+				{
+					AW::showMessageBox(AlertWindow::WarningIcon, "Panel Export", err);
+				}
+			};
+			if (exportedFile == File())
+				showError ("Destination file does not exist or is invalid", MemoryBlock(), MemoryBlock());
+			else
+				exportPanelAsync(this, f, exportedFile, false, false, showError);
 		});
 	}
 	if (saveOption == CtrlrEditor::doExportFileInstance) // Updated v5.6.34.
@@ -308,14 +332,14 @@ void CtrlrPanel::savePanelAs(const CommandID saveOption)
 				{
 					notify("Panel instance export: [" + res.getErrorMessage() + "]", nullptr, NotifyFailure);
 					// Handle a true export failure with a warning message.
-					AlertWindow::showMessageBox(AlertWindow::WarningIcon, "Panel export", "Failed to export panel as standalone instance.\n" + res.getErrorMessage());
+					AW::showMessageBox(AlertWindow::WarningIcon, "Panel export", "Failed to export panel as standalone instance.\n" + res.getErrorMessage());
 				}
 			}
 			else
 			{
 				notify("Panel instance export: Wrote new panel instance.", nullptr, NotifySuccess);
 				// Handle a successful export.
-				AlertWindow::showMessageBox(AlertWindow::InfoIcon, "Panel export", "Wrote new panel instance");
+				AW::showMessageBox(AlertWindow::InfoIcon, "Panel export", "Wrote new panel instance");
 			}
 		});
 	}
@@ -338,14 +362,14 @@ void CtrlrPanel::savePanelAs(const CommandID saveOption)
 				{
 					notify("Panel instance export: [" + res.getErrorMessage() + "]", nullptr, NotifyFailure);
 					// Handle a true export failure with a warning message.
-					AlertWindow::showMessageBox(AlertWindow::WarningIcon, "Panel export", "Failed to export panel as standalone instance.\n" + res.getErrorMessage());
+					AW::showMessageBox(AlertWindow::WarningIcon, "Panel export", "Failed to export panel as standalone instance.\n" + res.getErrorMessage());
 				}
 			}
 			else
 			{
 				notify("Panel instance export: Wrote new panel instance.", nullptr, NotifySuccess);
 				// Handle a successful export.
-				AlertWindow::showMessageBox(AlertWindow::InfoIcon, "Panel export", "Wrote new panel instance");
+				AW::showMessageBox(AlertWindow::InfoIcon, "Panel export", "Wrote new panel instance");
 			}
 		});
 	}
@@ -374,14 +398,132 @@ void CtrlrPanel::savePanelVersioned()
 	}
 }
 
-const String CtrlrPanel::exportPanel(CtrlrPanel *panel, const File &lastBrowsedDir, const File &destinationFile, MemoryBlock *outputPanelData, MemoryBlock *outputResourcesData, const bool isRestricted)
+namespace
 {
+	// The licence window of an export. The text box lives as long as the window.
+	struct LicenseContentWindow : public AlertWindow
+	{
+		LicenseContentWindow() : AlertWindow ("License content", "Paste your license below", AlertWindow::InfoIcon, 0)
+		{
+			lic.setMultiLine (true, false);
+			lic.setSize (400,300);
+			addCustomComponent (&lic);
+			addButton ("OK", 1);
+		}
+
+		TextEditor lic;
+	};
+
+	// The part of CtrlrPanel::exportPanelAsync() after the licence questions.
+	void finishPanelExport (WeakReference<CtrlrPanel> panelRef, ValueTree resources, const File &exportedFile,
+	                        const Image &panelSnapshot, const bool toMemory, const bool isRestricted,
+	                        const CtrlrPanel::ExportCallback &callback)
+	{
+		const auto done = [&callback] (const String &error, const MemoryBlock &outputPanelData, const MemoryBlock &outputResourcesData)
+		{
+			if (callback)
+				callback (error, outputPanelData, outputResourcesData);
+		};
+
+		// The panel may have been closed while a licence question was open.
+		CtrlrPanel *panel = panelRef.get();
+		if (panel == nullptr)
+		{
+			done ("The panel was closed during the export", MemoryBlock(), MemoryBlock());
+			return;
+		}
+
+		ValueTree exportTree	= panel->getCleanPanelTree();
+
+		if (isRestricted)
+		{
+			exportTree.setProperty (Ids::restricted, (int)InstanceSingleRestricted, nullptr);
+			if (exportTree.getChildWithName (Ids::uiPanelEditor).isValid())
+			{
+				exportTree.getChildWithName (Ids::uiPanelEditor).setProperty (Ids::uiPanelEditMode, false, nullptr);
+			}
+		}
+
+		if (panelSnapshot != Image())
+		{
+			MemoryBlock imageData;
+			MemoryOutputStream imageDataStream(imageData, true);
+			PNGImageFormat png;
+			png.writeImageToStream (panelSnapshot, imageDataStream);
+
+			if (imageData.getSize() != 0)
+			{
+				ValueTree snap(Ids::resourcePanelSnapshot);
+				snap.setProperty (Ids::resourceSize, (int)imageData.getSize(), 0);
+				snap.setProperty (Ids::resourceData, imageData.toBase64Encoding(), 0);
+				resources.addChild (snap, -1, 0);
+			}
+		}
+
+		if (exportedFile.hasWriteAccess() && !toMemory)
+		{
+			exportTree.addChild (resources, -1, 0);
+			MemoryOutputStream compressedData;
+
+			{
+				GZIPCompressorOutputStream gzipOutputStream (&compressedData);
+				exportTree.writeToStream(gzipOutputStream);
+				gzipOutputStream.flush();
+			}
+
+			exportedFile.replaceWithData(compressedData.getData(), compressedData.getDataSize());
+
+			done ("", MemoryBlock(), MemoryBlock());
+		}
+
+		else if (toMemory)
+		{
+			MemoryBlock outputPanelData, outputResourcesData;
+
+			{
+				MemoryOutputStream compressedPanelData(outputPanelData, false);
+				MemoryOutputStream compressedResourcesData(outputResourcesData, false);
+
+				{
+					GZIPCompressorOutputStream gzipOutputStream (&compressedPanelData);
+					exportTree.writeToStream(gzipOutputStream); // exportTree
+					gzipOutputStream.flush();
+				}
+
+				{
+					GZIPCompressorOutputStream gzipOutputStream (&compressedResourcesData);
+					resources.writeToStream(gzipOutputStream);
+					gzipOutputStream.flush();
+				}
+			} // the streams set the blocks' final sizes when they are deleted
+
+			done ("", outputPanelData, outputResourcesData);
+		}
+		else
+		{
+			done ("Can't export panel, I can't write to the specified file", MemoryBlock(), MemoryBlock());
+		}
+	}
+}
+
+// Updated v8.0.100. Asynchronous: the licence question and the licence window are asynchronous
+// alerts, and the export goes on in their callbacks. The callback gets the error ("" when it
+// worked) and, with toMemory, the panel and resources data for an exported instance (the
+// MemoryBlock pointers of the blocking version).
+void CtrlrPanel::exportPanelAsync(CtrlrPanel *panel, const File &lastBrowsedDir, const File &destinationFile, const bool toMemory, const bool isRestricted, ExportCallback callback)
+{
+	const auto fail = [&callback] (const String &error)
+	{
+		if (callback)
+			callback (error, MemoryBlock(), MemoryBlock());
+	};
+
 	Image panelSnapshot (Image::ARGB, 400, 400, true);
 	CtrlrPanelCanvas *canvas = panel->getEditor()->getCanvas();
 	// CtrlrPanelEditor *editor = panel->getEditor();
 
 	if (panel == 0 || panel == nullptr)
-		return ("Undefined panel passeed to exporter");
+		return (fail ("Undefined panel passeed to exporter"));
 
 	File exportedFile = File();
 
@@ -391,7 +533,7 @@ const String CtrlrPanel::exportPanel(CtrlrPanel *panel, const File &lastBrowsedD
 		exportedFile = destinationFile;
 
 	if (exportedFile == File())
-		return ("Destination file does not exist or is invalid");
+		return (fail ("Destination file does not exist or is invalid"));
 
 	panel->luaSavePanel (PanelFileExport, exportedFile);
 
@@ -413,95 +555,32 @@ const String CtrlrPanel::exportPanel(CtrlrPanel *panel, const File &lastBrowsedD
 		}
 	}
 
+	WeakReference<CtrlrPanel> panelRef (panel);
+
 	if (panel->getResourceManager().getNumResources() > 0)
 	{
-		const int ret = AlertWindow::showOkCancelBox (AlertWindow::QuestionIcon, "License question", "Would you like to attach a license to this panel?", "Yes", "No");
-		if (ret == 1)
+		AW::showOkCancelBox (AlertWindow::QuestionIcon, "License question", "Would you like to attach a license to this panel?", "Yes", "No", nullptr,
+		                     [=] (bool attachLicense)
 		{
-			AlertWindow licenseWindow("License content", "Paste your license below", AlertWindow::InfoIcon, 0);
-			TextEditor lic;
-			lic.setMultiLine (true, false);
-			lic.setSize (400,300);
-			licenseWindow.addCustomComponent (&lic);
-			licenseWindow.addButton ("OK", 1);
+			if (!attachLicense)
+				return (finishPanelExport (panelRef, resources, exportedFile, panelSnapshot, toMemory, isRestricted, callback));
 
-			if (licenseWindow.runModalLoop())
+			AW::runModalAsync<LicenseContentWindow> (std::make_unique<LicenseContentWindow>(),
+			                                         [=] (int result, LicenseContentWindow &licenseWindow)
 			{
-				ValueTree licTree(Ids::resourceLicense);
-				licTree.setProperty(Ids::resourceData, lic.getText(), 0);
-				resources.addChild (licTree, -1, 0);
-			}
-		}
+				if (result)
+				{
+					ValueTree licTree(Ids::resourceLicense);
+					licTree.setProperty(Ids::resourceData, licenseWindow.lic.getText(), 0);
+					ValueTree (resources).addChild (licTree, -1, 0);
+				}
+				finishPanelExport (panelRef, resources, exportedFile, panelSnapshot, toMemory, isRestricted, callback);
+			});
+		});
+		return;
 	}
 
-	ValueTree exportTree	= panel->getCleanPanelTree();
-
-	if (isRestricted)
-	{
-		exportTree.setProperty (Ids::restricted, (int)InstanceSingleRestricted, nullptr);
-		if (exportTree.getChildWithName (Ids::uiPanelEditor).isValid())
-		{
-			exportTree.getChildWithName (Ids::uiPanelEditor).setProperty (Ids::uiPanelEditMode, false, nullptr);
-		}
-	}
-
-	if (panelSnapshot != Image())
-	{
-		MemoryBlock imageData;
-		MemoryOutputStream imageDataStream(imageData, true);
-		PNGImageFormat png;
-		png.writeImageToStream (panelSnapshot, imageDataStream);
-
-		if (imageData.getSize() != 0)
-		{
-			ValueTree snap(Ids::resourcePanelSnapshot);
-			snap.setProperty (Ids::resourceSize, (int)imageData.getSize(), 0);
-			snap.setProperty (Ids::resourceData, imageData.toBase64Encoding(), 0);
-			resources.addChild (snap, -1, 0);
-		}
-	}
-
-	if (exportedFile.hasWriteAccess() && outputPanelData == nullptr)
-	{
-		exportTree.addChild (resources, -1, 0);
-		MemoryOutputStream compressedData;
-
-		{
-			GZIPCompressorOutputStream gzipOutputStream (&compressedData);
-			exportTree.writeToStream(gzipOutputStream);
-			gzipOutputStream.flush();
-		}
-
-		exportedFile.replaceWithData(compressedData.getData(), compressedData.getDataSize());
-
-		return ("");
-	}
-
-	else if (outputPanelData != nullptr && outputResourcesData != nullptr)
-	{
-        MemoryOutputStream compressedPanelData(*outputPanelData, false);
-		MemoryOutputStream compressedResourcesData(*outputResourcesData, false);
-        
-		{
-			GZIPCompressorOutputStream gzipOutputStream (&compressedPanelData);
-			exportTree.writeToStream(gzipOutputStream); // exportTree
-			gzipOutputStream.flush();
-		}
-
-		{
-			GZIPCompressorOutputStream gzipOutputStream (&compressedResourcesData);
-			resources.writeToStream(gzipOutputStream);
-			gzipOutputStream.flush();
-		}
-                
-        return ("");
-
-	}
-	else
-	{
-		return ("Can't export panel, I can't write to the specified file");
-	}
-
+	finishPanelExport (panelRef, resources, exportedFile, panelSnapshot, toMemory, isRestricted, callback);
 }
 
 const ValueTree CtrlrPanel::openBinPanel(const File &panelFile)
@@ -659,7 +738,7 @@ Result CtrlrPanel::savePanelBin(const File &fileToSave, CtrlrPanel *panel, const
 	}
 	else
 	{
-		AlertWindow::showMessageBox(AlertWindow::WarningIcon, "Can't save panel", "I can't write to the specified file", "OK");
+		AW::showMessageBox(AlertWindow::WarningIcon, "Can't save panel", "I can't write to the specified file", "OK");
 		return (Result::fail ("savePanelBin now write access to file: "+fileToSave.getFullPathName()));
 	}
 }
@@ -723,7 +802,7 @@ Result CtrlrPanel::writeLuaMethod(const File &parentDir, ValueTree *method)
 	}
 	else
 	{
-		AlertWindow::showMessageBox(AlertWindow::WarningIcon, "Could not save lua method", "Could not save lua method", "OK");
+		AW::showMessageBox(AlertWindow::WarningIcon, "Could not save lua method", "Could not save lua method", "OK");
 		return (Result::fail("saveLuaMethod: could not save lua method."));
 	}
 }
@@ -746,7 +825,7 @@ Result CtrlrPanel::writeLuaMethodGroup(const File &parentDir, ValueTree *methodG
 	}
 	else
 	{
-		AlertWindow::showMessageBox(AlertWindow::WarningIcon, "Could not save lua method group", "Could not save lua method group", "OK");
+		AW::showMessageBox(AlertWindow::WarningIcon, "Could not save lua method group", "Could not save lua method group", "OK");
 	}
 	return res;
 }
@@ -873,7 +952,7 @@ Result CtrlrPanel::savePanelXml(const File &fileToSave, CtrlrPanel *panel, const
 	}
 	else
 	{
-		AlertWindow::showMessageBox(AlertWindow::WarningIcon, "Can't save panel", "I can't write to the specified file", "OK");
+		AW::showMessageBox(AlertWindow::WarningIcon, "Can't save panel", "I can't write to the specified file", "OK");
 		return (Result::fail ("savePanelXml now write access to file: "+fileToSave.getFullPathName()));
 	}
 }
@@ -1125,9 +1204,50 @@ void CtrlrPanel::panelResourcesChanged()
 }
 
 
-bool CtrlrPanel::canClose(const bool closePanel)
+// Updated v8.0.100. Asynchronous: the callback gets the answer (true = close). The questions and
+// their order are as before: the Lua editor's unsaved code first, then the panel's changes (only
+// when the panel itself closes). Save waits for the save, also for its chooser; the panel then
+// closes whatever the save gave, as before. Nothing more is asked if the panel is gone meanwhile.
+void CtrlrPanel::canClose (const bool closePanel, std::function<void (bool)> callback)
 {
-	bool result = true;
+	WeakReference<CtrlrPanel> safeThis (this);
+
+	// Check for panel modifications
+	const auto askAboutPanel = [this, safeThis, closePanel, callback] (bool result)
+	{
+		if (safeThis == nullptr)
+		{
+			callback (false);
+			return;
+		}
+
+		if(closePanel && (hasChangedSinceSavePoint() || isPanelDirty()))
+		{
+			AW::showYesNoCancelBox(AlertWindow::QuestionIcon, "Save panel (" + getName() + ")", "There are unsaved changes in this panel.\nDo you want to save them before closing ?", "Save", "Discard", "Cancel", nullptr, // Updated v5.6.31 by GoodWeather
+			                       [this, safeThis, callback] (int ret)
+			{
+				if (safeThis == nullptr)
+				{
+					callback (false);
+				}
+				else if (ret == 0)
+				{	// Cancel
+					callback (false);
+				}
+				else if (ret == 1)
+				{	// Save
+					savePanel ([callback] (const Result &) { callback (true); });
+				}
+				else
+				{	// Discard
+					callback (true);
+				}
+			});
+			return;
+		}
+		callback (result);
+	};
+
 	// Check for modified Lua Code
 	CtrlrPanelWindowManager &manager = getWindowManager();
 	if (manager.isCreated(CtrlrPanelWindowManager::LuaMethodEditor))
@@ -1136,30 +1256,9 @@ bool CtrlrPanel::canClose(const bool closePanel)
 		if (content != nullptr)
 		{	// Move the editor to front
 			content->toFront(true);
-			if (!content->canCloseWindow())
-			{
-				result = false;
-			}
+			content->canCloseWindow (askAboutPanel);
+			return;
 		}
 	}
-	// Check for panel modifications
-    if(closePanel && (hasChangedSinceSavePoint() || isPanelDirty()))
-	{
-        int ret = AlertWindow::showYesNoCancelBox(AlertWindow::QuestionIcon, "Save panel (" + getName() + ")", "There are unsaved changes in this panel.\nDo you want to save them before closing ?", "Save", "Discard", "Cancel"); // Updated v5.6.31 by GoodWeather
-        
-		if (ret == 0)
-		{	// Cancel
-			result = false;
-		}
-		else if (ret == 1)
-		{	// Save
-			savePanel();
-			result = true;
-		}
-		else
-		{	// Discard
-			result = true;
-		}
-	}
-	return result;
+	askAboutPanel (true);
 }

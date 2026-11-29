@@ -148,7 +148,7 @@ class CtrlrPanel:	public ValueTree::Listener,
 		void generateCustomData();
 		int getCurrentProgramNumber();
 		int getCurrentBankNumber();
-		Result savePanel();
+		void savePanel (std::function<void (const Result &)> callback = nullptr);
 		Result saveLuaCode(const File &panelDir, CtrlrPanel *panel);
 		String getPanelContentDirPath();
 		String getPanelLuaDirPath();
@@ -170,13 +170,14 @@ class CtrlrPanel:	public ValueTree::Listener,
 		void setPanelDirty(const bool dirty);
 		void actionPerformed();
 		void actionUndone();
-		bool canClose(const bool closePanel);
+		void canClose (const bool closePanel, std::function<void (bool)> callback);
 		const String getPanelWindowTitle();
 		void updatePanelWindowTitle();
 		void luaManagerChanged();
 		void panelResourcesChanged();
 
-		static const String exportPanel(CtrlrPanel *panel, const File &lastBrowsedDir, const File &destinationFile=File(), MemoryBlock *outputPanelData=nullptr, MemoryBlock *outputResourcesData=nullptr, const bool isRestricted=false);
+		using ExportCallback = std::function<void (const String &error, const MemoryBlock &panelData, const MemoryBlock &resourcesData)>;
+		static void exportPanelAsync(CtrlrPanel *panel, const File &lastBrowsedDir, const File &destinationFile, const bool toMemory, const bool isRestricted, ExportCallback callback);
 		static bool isPanelFile(const File &fileToCheck, const bool beThorough=false);
 		static const ValueTree openPanel(const File &panelFile);
 		static const ValueTree openXmlPanel(const File &panelFile);

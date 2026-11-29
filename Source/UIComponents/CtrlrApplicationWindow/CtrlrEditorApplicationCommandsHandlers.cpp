@@ -9,6 +9,7 @@
 #include "CtrlrWindowManagers/CtrlrDialogWindow.h"
 #include "CtrlrMIDI/CtrlrMIDISettingsDialog.h"
 #include "CtrlrLua/MethodEditor/CtrlrLuaMethodEditorCommandIDs.h" // Added v5.6.34.
+#include "CtrlrInlineUtilitiesGUI.h"
 
 void CtrlrEditor::performLuaEditorCommand(const int commandID) // Added v5.6.34. Declare the functions to call depending on the LUA method editor menu item selected from the GUI.
 {
@@ -87,24 +88,35 @@ void CtrlrEditor::performLuaEditorCommand(const int commandID) // Added v5.6.34.
             }
             else if (commandID == LuaMethodEditorCommandIDs::editPreferences)
             {
-                CtrlrLuaMethodCodeEditorSettings s(*luaMethodEditor, SharedValues::getSearchTabsValue());
+                auto settings = std::make_unique<CtrlrLuaMethodCodeEditorSettings>(*luaMethodEditor, SharedValues::getSearchTabsValue());
                 
                 _DBG("Attempting to show modal dialog.");
 
-                CtrlrDialogWindow::showModalDialog ("Code editor preferences", &s, false, luaMethodEditor);
-                
+                // Updated v8.0.100. Asynchronous: the settings are stored when the window has
+                // closed, if the Lua editor and the panel still exist.
+                Component::SafePointer<CtrlrLuaMethodEditor> safeEditor (luaMethodEditor);
+                WeakReference<CtrlrPanel> safePanel (activePanel);
+                CtrlrDialogWindow::showModalDialogAsync ("Code editor preferences", std::move (settings), false, luaMethodEditor,
+                                                         [safeEditor, safePanel] (int, Component &content)
+                {
                 _DBG("Modal dialog returned.");
 
-                if (activePanel)
+                CtrlrLuaMethodEditor *luaMethodEditor = safeEditor.getComponent();
+                auto *s = dynamic_cast<CtrlrLuaMethodCodeEditorSettings *> (&content);
+                if (luaMethodEditor == nullptr || s == nullptr)
+                    return;
+
+                if (CtrlrPanel *activePanel = safePanel.get())
                 {
                     auto& manager = activePanel->getCtrlrManagerOwner();
 
-                    luaMethodEditor->getComponentTree().setProperty (Ids::luaMethodEditorFont, manager.getFontManager().getStringFromFont (s.getFont()), nullptr);
-                    luaMethodEditor->getComponentTree().setProperty (Ids::luaMethodEditorBgColour, COLOUR2STR (s.getBgColour()), nullptr);
-                    luaMethodEditor->getComponentTree().setProperty (Ids::luaMethodEditorLineNumbersBgColour, COLOUR2STR(s.getLineNumbersBgColour()), nullptr);
-                    luaMethodEditor->getComponentTree().setProperty (Ids::luaMethodEditorLineNumbersColour, COLOUR2STR(s.getLineNumbersColour()), nullptr);
+                    luaMethodEditor->getComponentTree().setProperty (Ids::luaMethodEditorFont, manager.getFontManager().getStringFromFont (s->getFont()), nullptr);
+                    luaMethodEditor->getComponentTree().setProperty (Ids::luaMethodEditorBgColour, COLOUR2STR (s->getBgColour()), nullptr);
+                    luaMethodEditor->getComponentTree().setProperty (Ids::luaMethodEditorLineNumbersBgColour, COLOUR2STR(s->getLineNumbersBgColour()), nullptr);
+                    luaMethodEditor->getComponentTree().setProperty (Ids::luaMethodEditorLineNumbersColour, COLOUR2STR(s->getLineNumbersColour()), nullptr);
                     luaMethodEditor->updateTabs();
                 }
+                });
             }
             else if (commandID == LuaMethodEditorCommandIDs::editSingleLineComment)
             {
@@ -353,9 +365,15 @@ bool CtrlrEditor::perform (const InvocationInfo &info) // Updated v5.6.34. Will 
             break;
 
         case CtrlrEditor::doClose:
-            if (getActivePanel()->canClose(true))
             {
-                owner.removePanel(getActivePanelEditor());
+                // The editor is removed after the answer, if it still exists.
+                Component::SafePointer<CtrlrPanelEditor> editor (getActivePanelEditor());
+                CtrlrManager *manager = &owner;
+                getActivePanel()->canClose (true, [manager, editor] (bool canClose)
+                {
+                    if (canClose && editor != nullptr)
+                        manager->removePanel (editor.getComponent());
+                });
             }
             break;
 
@@ -463,10 +481,11 @@ bool CtrlrEditor::perform (const InvocationInfo &info) // Updated v5.6.34. Will 
             break;
 
         case CtrlrEditor::doQuit:
-            if (owner.canCloseWindow())
+            owner.canCloseWindow ([] (bool canClose)
             {
-                JUCEApplication::quit();
-            }
+                if (canClose)
+                    JUCEApplication::quit();
+            });
             break;
 
         case CtrlrEditor::doRegisterExtension:
