@@ -99,6 +99,112 @@ bool isTableSeparatorLine(const juce::String &raw)
     return true;
 }
 
+// "[text](target)" starting at s[open] == '['. Brackets and parentheses may nest; a title after
+// the target ("x.md \"Title\"") and <...> around it are dropped.
+bool parseLinkAt(const juce::String &s, int open, juce::String &label, juce::String &target, int &end)
+{
+    const int L = s.length();
+    int depth = 0, close = -1;
+
+    for (int k = open; k < L && close < 0; ++k) {
+        if (s[k] == '\\') {
+            ++k;
+            continue;
+        }
+        if (s[k] == '[')
+            ++depth;
+        else if (s[k] == ']' && --depth == 0)
+            close = k;
+    }
+
+    if (close < 0 || close + 1 >= L || s[close + 1] != '(')
+        return false;
+
+    depth = 0;
+    int closeParen = -1;
+    for (int k = close + 1; k < L && closeParen < 0; ++k) {
+        if (s[k] == '(')
+            ++depth;
+        else if (s[k] == ')' && --depth == 0)
+            closeParen = k;
+    }
+
+    if (closeParen < 0)
+        return false;
+
+    label = s.substring(open + 1, close);
+    target = s.substring(close + 2, closeParen).trim().upToFirstOccurrenceOf(" ", false, false);
+    if (target.startsWithChar('<') && target.endsWithChar('>'))
+        target = target.substring(1, target.length() - 1);
+    end = closeParen + 1;
+    return true;
+}
+
+bool isAutoLinkAt(const juce::String &s, int i)
+{
+    if (s[i] != '<')
+        return false;
+    const juce::String rest = s.substring(i + 1, i + 9);
+    return rest.startsWithIgnoreCase("http://") || rest.startsWithIgnoreCase("https://") ||
+           rest.startsWithIgnoreCase("mailto:");
+}
+
+// A line that is only an image: ![alt](path)
+bool isImageLine(const juce::String &line, juce::String &alt, juce::String &path)
+{
+    const juce::String t = line.trim();
+    int end = 0;
+    return t.startsWith("![") && parseLinkAt(t, 1, alt, path, end) && end == t.length();
+}
+
+// The text of links and images without their syntax, for the plain-text copy
+juce::String stripLinkSyntax(const juce::String &s)
+{
+    juce::String out;
+    const int L = s.length();
+
+    for (int i = 0; i < L;) {
+        juce::String label, target;
+        int end = 0;
+
+        if (s[i] == '!' && i + 1 < L && s[i + 1] == '[' && parseLinkAt(s, i + 1, label, target, end)) {
+            out << label;
+            i = end;
+        }
+        else if (s[i] == '[' && parseLinkAt(s, i, label, target, end)) {
+            out << label;
+            i = end;
+        }
+        else if (isAutoLinkAt(s, i) && s.indexOfChar(i, '>') > i) {
+            const int close = s.indexOfChar(i, '>');
+            out << s.substring(i + 1, close);
+            i = close + 1;
+        }
+        else {
+            out << juce::String::charToString(s[i]);
+            ++i;
+        }
+    }
+
+    return out;
+}
+
+// Removes up to maxDepth '>' markers of a block quote line and says how many it removed
+juce::String stripQuoteMarkers(const juce::String &line, int maxDepth, int &depth)
+{
+    juce::String s = line;
+    depth = 0;
+
+    while (depth < maxDepth && s.trimStart().startsWithChar('>')) {
+        s = s.trimStart().substring(1);
+        if (s.startsWithChar(' '))
+            s = s.substring(1);
+        ++depth;
+    }
+
+    return s;
+}
+
 // Updated v8.0.100. "```code```" on one line is a code line. It used to open a code block that
 // swallowed the rest of the document.
 bool isOneLineCode(const juce::String &line, juce::String &code)
@@ -143,6 +249,46 @@ juce::Font CtrlrMarkdownParser::getMonospaceFont(float h)
 #endif
 }
 
+// Added v8.0.100. The #section name of a heading, as GitHub makes it: lower case, spaces become
+// '-', other characters than letters, digits, '-' and '_' are dropped.
+juce::String CtrlrMarkdownParser::anchorFor(const juce::String &headingText)
+{
+    juce::String out;
+    const juce::String lower = headingText.toLowerCase();
+
+    for (auto p = lower.getCharPointer(); !p.isEmpty();) {
+        const juce_wchar c = p.getAndAdvance();
+        if (c == ' ')
+            out << '-';
+        else if (c == '-' || c == '_' || juce::CharacterFunctions::isLetterOrDigit(c))
+            out << juce::String::charToString(c);
+    }
+
+    return out;
+}
+
+juce::Colour CtrlrMarkdownParser::linkColour()
+{
+    return juce::Colour(0xff0645ad);
+}
+
+// Appends the link text, underlined in the link colour, and records where it is
+void CtrlrMarkdownParser::appendLink(juce::AttributedString &as, const juce::AttributedString &label,
+                                     const juce::String &target, std::vector<Link> *links)
+{
+    const int start = as.getText().length();
+    const juce::String text = label.getText();
+
+    for (int k = 0; k < label.getNumAttributes(); ++k) {
+        const auto &a = label.getAttribute(k);
+        as.append(text.substring(a.range.getStart(), a.range.getEnd()),
+                  a.font.withStyle(a.font.getStyleFlags() | juce::Font::underlined), linkColour());
+    }
+
+    if (links != nullptr)
+        links->push_back({juce::Range<int>(start, as.getText().length()), target});
+}
+
 // ----------------------------- Helpers ---------------------------------
 void CtrlrMarkdownParser::addHeading(juce::AttributedString &as, const juce::String &text, float size,
                                      juce::Colour colour)
@@ -161,12 +307,12 @@ void CtrlrMarkdownParser::addCodeLine(juce::AttributedString &as, const juce::St
     as.append(line + "\n", getMonospaceFont(14.0f), juce::Colours::darkgrey);
 }
 
-void CtrlrMarkdownParser::addListItem(juce::AttributedString &as, const juce::String &text)
+void CtrlrMarkdownParser::addListItem(juce::AttributedString &as, const juce::String &text, std::vector<Link> *links)
 {
     // Explicitly create UTF-8 bullet character
     juce::String bullet = juce::CharPointer_UTF8("\xe2\x80\xa2 "); // • in UTF-8
     as.append(bullet, normalFont(), juce::Colours::darkred);
-    appendInlineStyled(as, text);
+    appendInlineStyled(as, text, false, links);
 }
 
 bool CtrlrMarkdownParser::isHorizontalRuleLine(const juce::String &rawLine)
@@ -203,7 +349,8 @@ juce::String CtrlrMarkdownParser::stripInlineCode(const juce::String &s)
 }
 
 // ----------------------------- Inline formatting ------------------------------
-void CtrlrMarkdownParser::appendInlineStyled(juce::AttributedString &as, const juce::String &raw, bool forceBold)
+void CtrlrMarkdownParser::appendInlineStyled(juce::AttributedString &as, const juce::String &raw, bool forceBold,
+                                             std::vector<Link> *links)
 {
     // Convert <br> tags (any case) directly into real line breaks
     juce::String s = raw.replace("<br>", "\n", true)
@@ -286,6 +433,38 @@ void CtrlrMarkdownParser::appendInlineStyled(juce::AttributedString &as, const j
             continue;
         }
 
+        // Added v8.0.100. Links: [text](target) and <https://...>. An image inside text shows its alt text.
+        if (s[i] == '!' || s[i] == '[') {
+            const int open = s[i] == '!' ? i + 1 : i;
+            juce::String label, target;
+            int end = 0;
+
+            if (open < L && s[open] == '[' && parseLinkAt(s, open, label, target, end)) {
+                flush();
+                if (s[i] == '!') {
+                    as.append(label, italicFont(), juce::Colours::grey);
+                }
+                else {
+                    juce::AttributedString styled;
+                    appendInlineStyled(styled, label, bold);
+                    appendLink(as, styled, target, links);
+                }
+                i = end;
+                continue;
+            }
+        }
+
+        if (isAutoLinkAt(s, i) && s.indexOfChar(i, '>') > i) {
+            flush();
+            const int close = s.indexOfChar(i, '>');
+            const juce::String url = s.substring(i + 1, close);
+            juce::AttributedString plain;
+            plain.append(url, bold ? boldFont() : normalFont());
+            appendLink(as, plain, url, links);
+            i = close + 1;
+            continue;
+        }
+
         // Code `...`
         if (s[i] == '`') {
             flush();
@@ -347,8 +526,19 @@ std::vector<CtrlrMarkdownParser::MarkdownBlock> CtrlrMarkdownParser::parseToBloc
     juce::StringArray lines;
     lines.addLines(md);
 
+    std::map<juce::String, int> anchorCounts;
+    parseLines(lines, blocks, anchorCounts);
+    return blocks;
+}
+
+// Updated v8.0.100. The block parser takes the lines, so a block quote can parse its own lines
+// again (without the '>'). anchorCounts makes repeated headings unique: name, name-1, name-2.
+void CtrlrMarkdownParser::parseLines(const juce::StringArray &lines, std::vector<MarkdownBlock> &blocks,
+                                     std::map<juce::String, int> &anchorCounts)
+{
     bool inCodeBlock = false;
     juce::AttributedString paragraph;
+    std::vector<Link> paragraphLinks;
 
     auto flushParagraph = [&]() {
         if (paragraph.getText().isNotEmpty()) {
@@ -360,8 +550,10 @@ std::vector<CtrlrMarkdownParser::MarkdownBlock> CtrlrMarkdownParser::parseToBloc
             MarkdownBlock b;
             b.isHorizontalRule = false;
             b.content = paragraph;
+            b.links = std::move(paragraphLinks);
             blocks.push_back(std::move(b));
             paragraph = juce::AttributedString();
+            paragraphLinks.clear();
         }
     };
 
@@ -371,8 +563,15 @@ std::vector<CtrlrMarkdownParser::MarkdownBlock> CtrlrMarkdownParser::parseToBloc
         MarkdownBlock hb;
         hb.isHorizontalRule = false;
         juce::AttributedString as;
-        addHeading(as, stripInlineCode(text.trim()), size, juce::Colours::black);
+        const juce::String headingText = stripInlineCode(text.trim());
+        addHeading(as, headingText, size, juce::Colours::black);
         hb.content = as;
+
+        const juce::String name = anchorFor(headingText);
+        int &count = anchorCounts[name];
+        hb.anchor = count == 0 ? name : name + "-" + juce::String(count);
+        ++count;
+
         blocks.push_back(std::move(hb));
     };
 
@@ -422,6 +621,32 @@ std::vector<CtrlrMarkdownParser::MarkdownBlock> CtrlrMarkdownParser::parseToBloc
             blocks.push_back(std::move(cb));
             continue;
         }
+
+        // Added v8.0.100. Block quotes: the lines that start with '>' are parsed again without it,
+        // so lists, tables and code work inside a quote, and quotes nest.
+        if (line.trimStart().startsWithChar('>')) {
+            flushParagraph();
+
+            juce::StringArray quoted;
+            int j = i;
+            for (; j < lines.size() && lines[j].trimStart().startsWithChar('>'); ++j) {
+                juce::String q = lines[j].trimStart().substring(1);
+                if (q.startsWithChar(' '))
+                    q = q.substring(1);
+                quoted.add(q);
+            }
+
+            std::vector<MarkdownBlock> inner;
+            parseLines(quoted, inner, anchorCounts);
+            for (auto &b : inner) {
+                ++b.quoteDepth;
+                blocks.push_back(std::move(b));
+            }
+
+            i = j - 1;
+            continue;
+        }
+
         // Table: a header row followed by a separator row such as |---|:---:|---:|
         if (line.containsChar('|') && i + 1 < lines.size() && isTableSeparatorLine(lines[i + 1])) {
             flushParagraph();
@@ -436,6 +661,7 @@ std::vector<CtrlrMarkdownParser::MarkdownBlock> CtrlrMarkdownParser::parseToBloc
 
             auto addRow = [&](const juce::StringArray &cells, bool isHeader) {
                 std::vector<juce::AttributedString> row;
+                std::vector<std::vector<Link>> rowLinks;
 
                 for (int c = 0; c < numCols; ++c) {
                     const juce::String a = alignCells[c].trim();
@@ -448,11 +674,14 @@ std::vector<CtrlrMarkdownParser::MarkdownBlock> CtrlrMarkdownParser::parseToBloc
                     else
                         cell.setJustification(juce::Justification::centredLeft);
 
-                    appendInlineStyled(cell, cells[c], isHeader);
+                    std::vector<Link> cellLinks;
+                    appendInlineStyled(cell, cells[c], isHeader, &cellLinks);
                     row.push_back(std::move(cell));
+                    rowLinks.push_back(std::move(cellLinks));
                 }
 
                 tb.tableRows.push_back(std::move(row));
+                tb.tableLinks.push_back(std::move(rowLinks));
             };
 
             addRow(headerCells, true);
@@ -496,6 +725,18 @@ std::vector<CtrlrMarkdownParser::MarkdownBlock> CtrlrMarkdownParser::parseToBloc
             continue;
         }
 
+        // Added v8.0.100. A line that is only an image. The alt text is shown when the image is missing.
+        juce::String alt, path;
+        if (isImageLine(line, alt, path)) {
+            flushParagraph();
+            MarkdownBlock ib;
+            ib.isImage = true;
+            ib.imagePath = path;
+            ib.content.append(alt + "\n", italicFont(), juce::Colours::grey);
+            blocks.push_back(std::move(ib));
+            continue;
+        }
+
         // List item: "- ", "* " or "+ ", optionally indented for nesting
         const juce::String trimmedLine = line.trimStart();
         if (trimmedLine.startsWith("- ") || trimmedLine.startsWith("* ") || trimmedLine.startsWith("+ ")) {
@@ -508,7 +749,7 @@ std::vector<CtrlrMarkdownParser::MarkdownBlock> CtrlrMarkdownParser::parseToBloc
             if (level > 0)
                 as.append(juce::String::repeatedString("    ", level), normalFont(), juce::Colours::black);
 
-            addListItem(as, trimmedLine.substring(2).trim());
+            addListItem(as, trimmedLine.substring(2).trim(), &lb.links);
             as.append("\n", normalFont());
             lb.content = as;
             blocks.push_back(std::move(lb));
@@ -526,11 +767,10 @@ std::vector<CtrlrMarkdownParser::MarkdownBlock> CtrlrMarkdownParser::parseToBloc
         if (paragraph.getText().isNotEmpty())
             paragraph.append("\n", normalFont()); // Space between text lines within a paragraph
 
-        appendInlineStyled(paragraph, line);
+        appendInlineStyled(paragraph, line, false, &paragraphLinks);
     }
 
     flushParagraph();
-    return blocks;
 }
 
 // ----------------------------- Convenience parse -> single AttributedString ----------------
@@ -587,10 +827,15 @@ juce::String CtrlrMarkdownParser::parseToPlainText(const juce::String &md)
     juce::String out;
     bool inCodeBlock = false;
     bool inTable = false;
+    int codeQuoteDepth = 0; // a code block inside a quote keeps the quote's '>' on its lines
     const juce::String bullet = juce::CharPointer_UTF8("\xe2\x80\xa2 "); // • in UTF-8
 
     for (int i = 0; i < lines.size(); ++i) {
         juce::String line = lines[i].trimEnd();
+
+        // Added v8.0.100. Block quotes lose their '>'; in a code block only those of the quote it is in.
+        int depth = 0;
+        line = stripQuoteMarkers(line, inCodeBlock ? codeQuoteDepth : std::numeric_limits<int>::max(), depth);
 
         juce::String oneLine;
         if (!inCodeBlock && isOneLineCode(line, oneLine)) {
@@ -599,6 +844,7 @@ juce::String CtrlrMarkdownParser::parseToPlainText(const juce::String &md)
         }
         if (line.trimStart().startsWith("```")) {
             inCodeBlock = !inCodeBlock;
+            codeQuoteDepth = depth;
             continue;
         }
         if (inCodeBlock) {
@@ -617,7 +863,7 @@ juce::String CtrlrMarkdownParser::parseToPlainText(const juce::String &md)
             if (line.containsChar('|')) {
                 juce::StringArray cells = splitTableRow(line);
                 for (auto &cell : cells)
-                    cell = stripInlineCode(decode(cell, " ").replace("**", "").replace("*", ""));
+                    cell = stripInlineCode(stripLinkSyntax(decode(cell, " ")).replace("**", "").replace("*", ""));
 
                 out << cells.joinIntoString("\t") << "\n";
                 continue;
@@ -626,7 +872,7 @@ juce::String CtrlrMarkdownParser::parseToPlainText(const juce::String &md)
             inTable = false; // a blank or other line ends the table; handle it normally below
         }
 
-        line = decode(line, "\n");
+        line = stripLinkSyntax(decode(line, "\n"));
         const juce::String trimmedLine = line.trimStart();
 
         if (line.startsWith("# "))

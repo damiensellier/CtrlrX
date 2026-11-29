@@ -332,3 +332,318 @@ TEST(GenericHelp, narrower_window_makes_the_component_taller)
     viewport.setViewPosition (0, help->getHeight());
     EXPECT_EQ(viewport.getViewPositionY(), help->getHeight() - viewport.getMaximumVisibleHeight());
 }
+
+// ----------------------------------------------------------------------------------------------
+// Links, images, #sections and block quotes (not in John's version)
+
+TEST(MarkdownParser, links_keep_their_characters_and_target)
+{
+    const auto blocks = CtrlrMarkdownParser::parseToBlocks ("see [the **docs**](other.md#part) and <https://x.org>.");
+    ASSERT_EQ(blocks.size(), 1u);
+    const auto &b = blocks[0];
+    EXPECT_EQ(b.content.getText(), "see the docs and https://x.org.\n");
+    ASSERT_EQ(b.links.size(), 2u);
+
+    EXPECT_EQ(b.links[0].target, "other.md#part");
+    EXPECT_EQ(b.content.getText().substring (b.links[0].range.getStart(), b.links[0].range.getEnd()), "the docs");
+    EXPECT_EQ(b.links[1].target, "https://x.org");
+    EXPECT_EQ(b.content.getText().substring (b.links[1].range.getStart(), b.links[1].range.getEnd()), "https://x.org");
+
+    const auto *docs = attributeAt (b.content, "docs");
+    EXPECT_TRUE(docs->font.isBold());
+    EXPECT_TRUE(docs->font.isUnderlined());
+    EXPECT_EQ(docs->colour, CtrlrMarkdownParser::linkColour());
+    EXPECT_FALSE(attributeAt (b.content, "see")->font.isUnderlined());
+}
+
+TEST(MarkdownParser, link_title_and_angle_brackets_are_dropped)
+{
+    const auto blocks = CtrlrMarkdownParser::parseToBlocks ("[a](<x.md> \"Title\") [b](y.md \"T\") [c](f(1).md)");
+    ASSERT_EQ(blocks[0].links.size(), 3u);
+    EXPECT_EQ(blocks[0].links[0].target, "x.md");
+    EXPECT_EQ(blocks[0].links[1].target, "y.md");
+    EXPECT_EQ(blocks[0].links[2].target, "f(1).md");
+}
+
+TEST(MarkdownParser, brackets_that_are_no_link_stay_text)
+{
+    const auto blocks = CtrlrMarkdownParser::parseToBlocks ("[a] (b) and [c] and \\[d](e) and [f](unclosed");
+    EXPECT_EQ(blocks[0].content.getText(), "[a] (b) and [c] and [d](e) and [f](unclosed\n");
+    EXPECT_TRUE(blocks[0].links.empty());
+}
+
+TEST(MarkdownParser, links_in_list_items_and_table_cells)
+{
+    const auto blocks = CtrlrMarkdownParser::parseToBlocks ("- go [there](a.md)\n\n| h |\n|---|\n| [cell](b.md) |");
+    const Block *item = blockWith (blocks, "there");
+    ASSERT_NE(item, nullptr);
+    ASSERT_EQ(item->links.size(), 1u);
+    EXPECT_EQ(item->links[0].target, "a.md");
+
+    const Block *table = nullptr;
+    for (const auto &b : blocks)
+        if (b.isTable)
+            table = &b;
+    ASSERT_NE(table, nullptr);
+    ASSERT_EQ(table->tableLinks.size(), 2u);
+    ASSERT_EQ(table->tableLinks[1][0].size(), 1u);
+    EXPECT_EQ(table->tableLinks[1][0][0].target, "b.md");
+    EXPECT_EQ(table->tableLinks[1][0][0].range, juce::Range<int> (0, 4));
+}
+
+TEST(MarkdownParser, image_line_is_an_image_block_and_inline_image_its_alt_text)
+{
+    auto blocks = CtrlrMarkdownParser::parseToBlocks ("![The alt](images/a.png)");
+    ASSERT_EQ(blocks.size(), 1u);
+    EXPECT_TRUE(blocks[0].isImage);
+    EXPECT_EQ(blocks[0].imagePath, "images/a.png");
+    EXPECT_EQ(blocks[0].content.getText(), "The alt\n");
+
+    blocks = CtrlrMarkdownParser::parseToBlocks ("text ![pic](a.png) more");
+    ASSERT_EQ(blocks.size(), 1u);
+    EXPECT_FALSE(blocks[0].isImage);
+    EXPECT_EQ(blocks[0].content.getText(), "text pic more\n");
+    EXPECT_TRUE(attributeAt (blocks[0].content, "pic")->font.isItalic());
+}
+
+TEST(MarkdownParser, headings_get_the_anchors_github_makes)
+{
+    EXPECT_EQ(CtrlrMarkdownParser::anchorFor (juce::CharPointer_UTF8 ("Bulk dumps \xe2\x80\x94 many modulators in one message")),
+              "bulk-dumps--many-modulators-in-one-message");
+    EXPECT_EQ(CtrlrMarkdownParser::anchorFor ("A 60-second MIDI primer"), "a-60-second-midi-primer");
+    EXPECT_EQ(CtrlrMarkdownParser::anchorFor ("snake_case & (more)!"), "snake_case--more");
+
+    const auto blocks = CtrlrMarkdownParser::parseToBlocks ("## Notes\n## Notes\n### Notes\n## The `pause()` call\nplain");
+    ASSERT_GE(blocks.size(), 5u);
+    EXPECT_EQ(blocks[0].anchor, "notes");
+    EXPECT_EQ(blocks[1].anchor, "notes-1");
+    EXPECT_EQ(blocks[2].anchor, "notes-2");
+    EXPECT_EQ(blocks[3].anchor, "the-pause-call");
+    EXPECT_TRUE(blocks[4].anchor.isEmpty());
+}
+
+TEST(MarkdownParser, block_quotes_hold_paragraphs_lists_tables_code_and_quotes)
+{
+    const auto blocks = CtrlrMarkdownParser::parseToBlocks (
+        "> **Tip**: text\n> - item\n>\n> | a | b |\n> |---|---|\n> | c | d |\n> > nested\n> ```\n> code > x\n> ```\nafter");
+
+    auto depthOf = [&] (const juce::String &needle) {
+        const Block *b = blockWith (blocks, needle);
+        return b != nullptr ? b->quoteDepth : -1;
+    };
+    EXPECT_EQ(depthOf ("Tip"), 1);
+    EXPECT_EQ(blockWith (blocks, "Tip")->content.getText(), "Tip: text\n");
+    EXPECT_EQ(depthOf ("item"), 1);
+    EXPECT_EQ(depthOf ("nested"), 2);
+    EXPECT_EQ(depthOf ("code > x"), 1);
+    EXPECT_EQ(attributeAt (blockWith (blocks, "code")->content, "code")->font.getTypefaceName(), monospaceName());
+    EXPECT_EQ(depthOf ("after"), 0);
+
+    bool tableInQuote = false;
+    for (const auto &b : blocks)
+        if (b.isTable)
+            tableInQuote = b.quoteDepth == 1 && b.tableRows.size() == 2;
+    EXPECT_TRUE(tableInQuote);
+
+    // '>' inside a code block is code
+    const auto code = CtrlrMarkdownParser::parseToBlocks ("```\n> not a quote\n```");
+    ASSERT_NE(blockWith (code, "> not a quote"), nullptr);
+    EXPECT_EQ(blockWith (code, "> not a quote")->quoteDepth, 0);
+}
+
+TEST(MarkdownParser, plain_text_drops_quote_markers_and_link_syntax)
+{
+    const auto text = CtrlrMarkdownParser::parseToPlainText (
+        "> see [docs](x.md) and ![pic](p.png)\n> ```\n> > in code\n> ```\n<https://a.org>");
+    EXPECT_EQ(text, "see docs and pic\n> in code\nhttps://a.org\n");
+}
+
+// ----------------------------------------------------------------------------------------------
+
+/**
+ * CtrlrGenericHelp with its own documents and images, in a 600 x 300 viewport like the window's.
+ */
+class HelpDocuments : public ::testing::Test
+{
+protected:
+    std::map<juce::String, juce::String> docs;
+    std::map<juce::String, juce::Image> images;
+    juce::StringArray opened;
+    int changes = 0;
+    juce::Viewport viewport;
+    CtrlrGenericHelp *help = nullptr; // owned by the viewport
+
+    void SetUp() override
+    {
+        CtrlrGenericHelp::Sources sources;
+        sources.document = [this] (const juce::String &name) { return docs.count (name) ? docs[name] : juce::String(); };
+        sources.image = [this] (const juce::String &name) {
+            const auto file = name.fromLastOccurrenceOf ("/", false, false);
+            return images.count (file) ? images[file] : juce::Image();
+        };
+        sources.openUrl = [this] (const juce::String &url) { opened.add (url); };
+        help = new CtrlrGenericHelp (sources);
+        help->onDocumentChanged = [this] { ++changes; };
+        viewport.setViewedComponent (help, true);
+        viewport.setSize (600, 300);
+    }
+
+    static juce::Image filled (int w, int h)
+    {
+        juce::Image image (juce::Image::ARGB, w, h, true);
+        image.clear (image.getBounds(), juce::Colours::red);
+        return image;
+    }
+
+    static juce::String longText (int lines)
+    {
+        juce::String s;
+        for (int i = 0; i < lines; ++i)
+            s << "Line " << i << "\n\n";
+        return s;
+    }
+
+    bool click (const juce::String &target)
+    {
+        const auto area = help->getLinkArea (target);
+        EXPECT_FALSE(area.isEmpty()) << target;
+        EXPECT_EQ(help->getLinkTargetAt (area.getCentre()), target);
+        return help->followLinkAt (area.getCentre());
+    }
+};
+
+TEST_F(HelpDocuments, show_document_takes_the_first_heading_as_title)
+{
+    docs["a.md"] = "Intro text\n# The Title\nmore";
+    EXPECT_FALSE(help->showDocument ("missing.md"));
+    EXPECT_EQ(changes, 0);
+    ASSERT_TRUE(help->showDocument ("a.md"));
+    EXPECT_EQ(help->getDocumentName(), "a.md");
+    EXPECT_EQ(help->getTitle(), "The Title");
+    EXPECT_FALSE(help->canGoBack());
+    EXPECT_EQ(changes, 1);
+
+    ASSERT_TRUE(help->showDocument ("a.md", "Given"));
+    EXPECT_EQ(help->getTitle(), "Given");
+    EXPECT_TRUE(help->canGoBack());
+}
+
+TEST_F(HelpDocuments, image_is_drawn_at_its_size_and_scaled_down_to_the_width)
+{
+    images["small.png"] = filled (200, 100);
+    images["big.png"] = filled (2000, 1000);
+    docs["small.md"] = "![s](images/small.png)";
+    docs["big.md"] = "![b](images/big.png)";
+
+    ASSERT_TRUE(help->showDocument ("small.md"));
+    const int small = help->getRequiredHeight();
+    ASSERT_TRUE(help->showDocument ("big.md"));
+    const int big = help->getRequiredHeight();
+
+    const float width = (float) help->getWidth() - 24.0f; // the margins
+    EXPECT_NEAR(big - small, width / 2.0f - 100.0f, 1.0f);
+
+    // it is drawn: a red pixel at the image's top left
+    juce::Image shot (juce::Image::ARGB, help->getWidth(), help->getHeight(), true);
+    juce::Graphics g (shot);
+    help->paintEntireComponent (g, false);
+    EXPECT_EQ(shot.getPixelAt (20, 10), juce::Colours::red);
+}
+
+TEST_F(HelpDocuments, missing_image_shows_its_alt_text)
+{
+    docs["a.md"] = "![The alt text](images/none.png)";
+    images["other.png"] = filled (200, 400);
+    ASSERT_TRUE(help->showDocument ("a.md"));
+    EXPECT_LT(help->getRequiredHeight(), 60);
+    EXPECT_TRUE(help->getPlainText().contains ("The alt text"));
+}
+
+TEST_F(HelpDocuments, web_link_asks_to_open_the_url)
+{
+    docs["a.md"] = "Go to [the site](https://example.org) or <mailto:a@b.c> now.";
+    ASSERT_TRUE(help->showDocument ("a.md"));
+    EXPECT_TRUE(click ("https://example.org"));
+    EXPECT_TRUE(click ("mailto:a@b.c"));
+    EXPECT_EQ(opened, juce::StringArray ({ "https://example.org", "mailto:a@b.c" }));
+    EXPECT_EQ(help->getDocumentName(), "a.md");
+    EXPECT_FALSE(help->canGoBack());
+
+    // not on a link
+    EXPECT_FALSE(help->followLinkAt ({ 14.0f, 10.0f }));
+    EXPECT_TRUE(help->getLinkTargetAt ({ 14.0f, 10.0f }).isEmpty());
+}
+
+TEST_F(HelpDocuments, document_link_shows_it_and_back_returns)
+{
+    docs["a.md"] = "# A\n[to b](../b.md)";
+    docs["b.md"] = "# Bee\ntext";
+    ASSERT_TRUE(help->showDocument ("a.md"));
+    EXPECT_TRUE(click ("../b.md"));
+    EXPECT_EQ(help->getDocumentName(), "b.md");
+    EXPECT_EQ(help->getTitle(), "Bee");
+    EXPECT_TRUE(help->canGoBack());
+
+    EXPECT_TRUE(help->goBack());
+    EXPECT_EQ(help->getDocumentName(), "a.md");
+    EXPECT_EQ(help->getTitle(), "A");
+    EXPECT_FALSE(help->canGoBack());
+    EXPECT_FALSE(help->goBack());
+    EXPECT_EQ(changes, 3);
+}
+
+TEST_F(HelpDocuments, section_link_scrolls_there_and_back_returns_to_the_place)
+{
+    docs["a.md"] = "[jump](#far-away)\n\n" + longText (40) + "## Far away\n\n" + longText (40);
+    ASSERT_TRUE(help->showDocument ("a.md"));
+    const float y = help->getSectionY ("far-away");
+    ASSERT_GT(y, 300.0f);
+    EXPECT_LT(help->getSectionY ("nothing"), 0.0f);
+
+    EXPECT_TRUE(click ("#far-away"));
+    EXPECT_EQ(viewport.getViewPositionY(), juce::roundToInt (y));
+    EXPECT_TRUE(help->canGoBack());
+
+    EXPECT_TRUE(help->goBack());
+    EXPECT_EQ(viewport.getViewPositionY(), 0);
+}
+
+TEST_F(HelpDocuments, document_link_with_a_section_scrolls_to_it)
+{
+    docs["a.md"] = "[deep](lua/c.md#deep-part)";
+    docs["c.md"] = longText (40) + "### Deep part\n" + longText (40);
+    ASSERT_TRUE(help->showDocument ("a.md"));
+    EXPECT_TRUE(click ("lua/c.md#deep-part"));
+    EXPECT_EQ(help->getDocumentName(), "c.md");
+    EXPECT_GT(viewport.getViewPositionY(), 300);
+    EXPECT_EQ(viewport.getViewPositionY(), juce::roundToInt (help->getSectionY ("deep-part")));
+
+    // Back to a.md, at its top
+    viewport.setViewPosition (0, 500);
+    EXPECT_TRUE(help->goBack());
+    EXPECT_EQ(viewport.getViewPositionY(), 0);
+}
+
+TEST_F(HelpDocuments, link_to_a_missing_document_changes_nothing)
+{
+    docs["a.md"] = "[x](missing.md) [y](../../Source/File.h)";
+    ASSERT_TRUE(help->showDocument ("a.md"));
+    EXPECT_TRUE(click ("missing.md"));
+    EXPECT_TRUE(click ("../../Source/File.h"));
+    EXPECT_EQ(help->getDocumentName(), "a.md");
+    EXPECT_FALSE(help->canGoBack());
+    EXPECT_TRUE(opened.isEmpty());
+}
+
+TEST_F(HelpDocuments, links_in_quotes_and_table_cells_work)
+{
+    docs["a.md"] = "> see [q](https://q.org)\n> > see [d](https://d.org)\n\n| a | b |\n|---|---|\n| x | [cell](https://c.org) |";
+    ASSERT_TRUE(help->showDocument ("a.md"));
+    EXPECT_TRUE(click ("https://q.org"));
+    EXPECT_TRUE(click ("https://d.org"));
+    EXPECT_TRUE(click ("https://c.org"));
+    EXPECT_EQ(opened, juce::StringArray ({ "https://q.org", "https://d.org", "https://c.org" }));
+
+    // the quotes are indented by their depth: 16 pixels a level
+    EXPECT_NEAR(help->getLinkArea ("https://d.org").getX() - help->getLinkArea ("https://q.org").getX(), 16.0f, 0.5f);
+}
