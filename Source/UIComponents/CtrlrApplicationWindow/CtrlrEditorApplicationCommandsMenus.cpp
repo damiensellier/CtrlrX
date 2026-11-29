@@ -266,6 +266,13 @@ PopupMenu CtrlrEditor::getMenuForIndex(int topLevelMenuIndex, const String &menu
 	{
         menu.addCommandItem (commandManager, showAboutDialog);
 		menu.addSeparator();
+        if (!isRestricted()) // Added v8.0.100. The help documents
+        {
+            menu.addCommandItem (commandManager, showExpressionHelp);
+            menu.addCommandItem (commandManager, showDumpByLuaHelp);
+            menu.addCommandItem (commandManager, showDebuggerHelp);
+            menu.addSeparator();
+        }
 #ifdef JUCE_DEBUG
 		menu.addCommandItem (commandManager, doCrash);
 		menu.addCommandItem (commandManager, doDumpVstTables);

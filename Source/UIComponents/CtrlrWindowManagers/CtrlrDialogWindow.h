@@ -29,7 +29,8 @@ public:
         juce::Component* content,
         const juce::Colour& backgroundColour = juce::Colours::lightgrey,
         bool escapeKeyCloses = true,
-        bool resizable = false);
+        bool resizable = false,
+        juce::Component* parent = nullptr); // Updated v8.0.100. parent: as showModalDialog()
 
 private:
     static void runAsync(std::unique_ptr<juce::DialogWindow> window,

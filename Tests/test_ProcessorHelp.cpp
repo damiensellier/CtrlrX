@@ -1,9 +1,9 @@
-#include <gtest/gtest.h>
-
-#include <JuceHeader.h>
+#include "test_ProcessorFixture.h"
 
 #include "CtrlrMarkdownParser.h"
 #include "CtrlrGenericHelp.h"
+#include "CtrlrHelpWindow.h"
+#include "CtrlrApplicationWindow/CtrlrEditor.h"
 
 /**
  * The help documents: CtrlrMarkdownParser (Markdown -> blocks of AttributedString, plain text)
@@ -646,4 +646,132 @@ TEST_F(HelpDocuments, links_in_quotes_and_table_cells_work)
 
     // the quotes are indented by their depth: 16 pixels a level
     EXPECT_NEAR(help->getLinkArea ("https://d.org").getX() - help->getLinkArea ("https://q.org").getX(), 16.0f, 0.5f);
+}
+
+// ----------------------------------------------------------------------------------------------
+
+TEST(HelpWindow, shows_the_document_reuses_the_window_and_back_follows_the_history)
+{
+    std::map<juce::String, juce::String> docs { { "a.md", "# A\n[b](b.md)" }, { "b.md", "# B" } };
+    CtrlrGenericHelp::Sources sources;
+    sources.document = [&] (const juce::String &name) { return docs.count (name) ? docs[name] : juce::String(); };
+
+    CtrlrHelpWindow window (sources);
+    EXPECT_FALSE(window.show ("missing.md", "Missing"));
+    EXPECT_EQ(window.getWindow(), nullptr);
+
+    ASSERT_TRUE(window.show ("a.md", "Help A"));
+    juce::DialogWindow *dw = window.getWindow();
+    ASSERT_NE(dw, nullptr);
+    EXPECT_TRUE(window.isWindowVisible());
+    EXPECT_EQ(dw->getName(), "Help A");
+    EXPECT_FALSE(window.getBackButton().isEnabled());
+
+    // a link: the same window, the linked document's title, Back enabled
+    const auto area = window.getHelp().getLinkArea ("b.md");
+    ASSERT_TRUE(window.getHelp().followLinkAt (area.getCentre()));
+    EXPECT_EQ(dw->getName(), "B");
+    EXPECT_TRUE(window.getBackButton().isEnabled());
+
+    window.getBackButton().triggerClick();
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+    EXPECT_EQ(window.getHelp().getDocumentName(), "a.md");
+    EXPECT_EQ(dw->getName(), "Help A");
+    EXPECT_FALSE(window.getBackButton().isEnabled());
+
+    // the close button hides it; the next help brings it back, still the same window
+    dw->closeButtonPressed();
+    EXPECT_FALSE(window.isWindowVisible());
+    ASSERT_TRUE(window.show ("b.md", "Help B"));
+    EXPECT_EQ(window.getWindow(), dw);
+    EXPECT_TRUE(window.isWindowVisible());
+    EXPECT_EQ(window.getHelp().getDocumentName(), "b.md");
+}
+
+TEST(HelpWindow, the_three_help_documents_are_in_binary_data)
+{
+    const auto sources = CtrlrGenericHelp::binaryDataSources();
+    for (const char *name : { "Expressions.md", "BulkReadWriteDump.md", "lua-debugger-help.md" })
+        EXPECT_TRUE(sources.document (name).isNotEmpty()) << name;
+    EXPECT_TRUE(sources.document ("not-there.md").isEmpty());
+    EXPECT_TRUE(sources.document ("Doc/Expressions.md").isNotEmpty()); // the directory part is ignored
+}
+
+/**
+ * The Help menu of a real editor: each command shows its document in the editor's one help
+ * window, and the window goes with the editor.
+ */
+class HelpMenu : public ProcessorInstance
+{
+protected:
+    std::unique_ptr<CtrlrEditor> editor;
+
+    void SetUp() override
+    {
+        ProcessorInstance::SetUp();
+        editor.reset (dynamic_cast<CtrlrEditor *> (processor->createEditor()));
+        ASSERT_NE(editor, nullptr);
+    }
+
+    void TearDown() override
+    {
+        editor.reset();
+        ProcessorInstance::TearDown();
+    }
+
+    void perform (int commandID)
+    {
+        editor->perform (juce::ApplicationCommandTarget::InvocationInfo (commandID));
+    }
+};
+
+TEST_F(HelpMenu, help_menu_lists_the_three_documents_after_about)
+{
+    juce::Array<int> ids;
+    const juce::PopupMenu menu = editor->getMenuForIndex (CtrlrEditor::MenuHelp, "Help");
+    for (juce::PopupMenu::MenuItemIterator it (menu); it.next();)
+        if (it.getItem().itemID != 0)
+            ids.add (it.getItem().itemID);
+
+    ASSERT_GE(ids.size(), 4);
+    EXPECT_EQ(ids[0], (int) CtrlrEditor::showAboutDialog);
+    EXPECT_EQ(ids[1], (int) CtrlrEditor::showExpressionHelp);
+    EXPECT_EQ(ids[2], (int) CtrlrEditor::showDumpByLuaHelp);
+    EXPECT_EQ(ids[3], (int) CtrlrEditor::showDebuggerHelp);
+}
+
+TEST_F(HelpMenu, each_command_shows_its_document_in_one_window)
+{
+    EXPECT_EQ(editor->getHelpWindow(), nullptr);
+
+    const std::pair<int, const char *> commands[] = { { CtrlrEditor::showExpressionHelp, "Expressions.md" },
+                                                      { CtrlrEditor::showDumpByLuaHelp, "BulkReadWriteDump.md" },
+                                                      { CtrlrEditor::showDebuggerHelp, "lua-debugger-help.md" } };
+    juce::DialogWindow *first = nullptr;
+    for (const auto &[command, document] : commands)
+    {
+        perform (command);
+        CtrlrHelpWindow *help = editor->getHelpWindow();
+        ASSERT_NE(help, nullptr);
+        EXPECT_TRUE(help->isWindowVisible());
+        EXPECT_EQ(help->getHelp().getDocumentName(), document);
+        EXPECT_GT(help->getHelp().getRequiredHeight(), 300) << document;
+        if (first == nullptr)
+            first = help->getWindow();
+        EXPECT_EQ(help->getWindow(), first);
+    }
+    EXPECT_EQ(editor->getHelpWindow()->getWindow()->getName(), "Lua Debugger Help");
+}
+
+TEST_F(HelpMenu, closing_the_editor_closes_the_help_window)
+{
+    const int windowsBefore = juce::TopLevelWindow::getNumTopLevelWindows();
+    perform (CtrlrEditor::showExpressionHelp);
+    juce::Component::SafePointer<juce::DialogWindow> window (editor->getHelpWindow()->getWindow());
+    ASSERT_NE(window.getComponent(), nullptr);
+    EXPECT_EQ(juce::TopLevelWindow::getNumTopLevelWindows(), windowsBefore + 1);
+
+    editor.reset();
+    EXPECT_EQ(window.getComponent(), nullptr);
+    EXPECT_EQ(juce::TopLevelWindow::getNumTopLevelWindows(), windowsBefore);
 }

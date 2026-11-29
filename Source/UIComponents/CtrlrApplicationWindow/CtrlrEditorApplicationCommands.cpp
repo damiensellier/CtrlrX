@@ -70,6 +70,9 @@ void CtrlrEditor::getAllCommands (Array< CommandID > &commands)
 								doRegisterExtension,
 								doKeyGenerator,
 								doProgramWizard,
+								showExpressionHelp,
+								showDumpByLuaHelp,
+								showDebuggerHelp,
 								doQuit
 							};
 
@@ -525,6 +528,24 @@ void CtrlrEditor::getCommandInfo (CommandID commandID, ApplicationCommandInfo &r
         case doProgramWizard:
             result.setInfo ("Program wizard", "Wizard to generate program requests", globalCategory, 0);
             result.setActive (true);
+            break;
+
+        case showExpressionHelp:
+            result.setInfo ("Expressions", "Show help for writing Lua expressions", globalCategory, 0);
+            if (!isRestricted())
+                result.addDefaultKeypress ('e', ModifierKeys::ctrlModifier | ModifierKeys::altModifier);
+            break;
+
+        case showDumpByLuaHelp:
+            result.setInfo ("MIDI Dumps", "Show help reading/writing Dumps to panel", globalCategory, 0);
+            if (!isRestricted())
+                result.addDefaultKeypress ('b', ModifierKeys::ctrlModifier | ModifierKeys::altModifier);
+            break;
+
+        case showDebuggerHelp:
+            result.setInfo ("Lua Debugger", "Show help for lua debugger", globalCategory, 0);
+            if (!isRestricted())
+                result.addDefaultKeypress ('d', ModifierKeys::ctrlModifier | ModifierKeys::altModifier);
             break;
 
 		case doQuit:

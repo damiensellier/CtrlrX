@@ -10,6 +10,7 @@
 #include "CtrlrMIDI/CtrlrMIDISettingsDialog.h"
 #include "CtrlrLua/MethodEditor/CtrlrLuaMethodEditorCommandIDs.h" // Added v5.6.34.
 #include "CtrlrInlineUtilitiesGUI.h"
+#include "CtrlrHelpWindow.h"
 
 void CtrlrEditor::performLuaEditorCommand(const int commandID) // Added v5.6.34. Declare the functions to call depending on the LUA method editor menu item selected from the GUI.
 {
@@ -472,6 +473,18 @@ bool CtrlrEditor::perform (const InvocationInfo &info) // Updated v5.6.34. Will 
             invalidCtrlrPtr->cancelPendingUpdate();
             break;
 
+        case CtrlrEditor::showExpressionHelp:
+            showHelp ("Expressions.md", "Expressions Help");
+            break;
+
+        case CtrlrEditor::showDumpByLuaHelp:
+            showHelp ("BulkReadWriteDump.md", "Bulk Read/Write Dump Help");
+            break;
+
+        case CtrlrEditor::showDebuggerHelp:
+            showHelp ("lua-debugger-help.md", "Lua Debugger Help");
+            break;
+
         case CtrlrEditor::doDumpVstTables:
             owner.getVstManager().dumpDebugData();
             if (isPanelActive())
@@ -763,4 +776,13 @@ void CtrlrEditor::sliderValueChanged (Slider* slider)
 void CtrlrEditor::performMidiDeviceRefresh()
 {
 	owner.getCtrlrMidiDeviceManager().refreshDevices();
+}
+
+// Added v8.0.100. One help window per editor: it closes with the editor (and so with the app).
+void CtrlrEditor::showHelp (const String &fileName, const String &title)
+{
+    if (helpWindow == nullptr)
+        helpWindow = std::make_unique<CtrlrHelpWindow>();
+
+    helpWindow->show (fileName, title, this);
 }

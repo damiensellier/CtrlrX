@@ -8,6 +8,7 @@
 #include "CtrlrPanel/CtrlrViewport.h"
 #include "CtrlrPanel/CtrlrPanelViewport.h"
 #include "CtrlrInlineUtilitiesGUI.h"
+#include "CtrlrHelpWindow.h"
 
 CtrlrEditor::CtrlrEditor (CtrlrProcessor *_ownerFilter, CtrlrManager &_owner)
 	:	AudioProcessorEditor (_ownerFilter),
@@ -183,6 +184,8 @@ CtrlrEditor::CtrlrEditor (CtrlrProcessor *_ownerFilter, CtrlrManager &_owner)
 
 CtrlrEditor::~CtrlrEditor()
 {
+    helpWindow.reset(); // while the LookAndFeels below still exist
+
     // 1. First, make sure all child components are detached from the LookAndFeel
 	setLookAndFeel(nullptr);
 	
