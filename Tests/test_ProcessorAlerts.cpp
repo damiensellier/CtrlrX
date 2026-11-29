@@ -836,6 +836,7 @@ protected:
     int windowResult = 0;       // what a dialog window (no buttons) answers
     juce::String licenseToType; // typed into the window's text box
     juce::String licenseShown;  // what its text box showed
+    bool licenseOwnColours = false; // black on light steel blue, whatever the look and feel
     juce::File panelFolder;
 
     void SetUp() override
@@ -849,6 +850,8 @@ protected:
                 if (auto *text = dynamic_cast<juce::TextEditor *> (w->getCustomComponent (0)))
                 {
                     licenseShown = text->getText();
+                    licenseOwnColours = text->findColour (juce::TextEditor::textColourId) == juce::Colours::black
+                                        && text->findColour (juce::TextEditor::backgroundColourId) == juce::Colours::lightsteelblue;
                     if (licenseToType.isNotEmpty())
                         text->setText (licenseToType);
                 }
@@ -977,6 +980,7 @@ TEST_F(LicenseQuestions, load_asks_first_and_makes_the_panel_after_yes)
     EXPECT_EQ(processor->getManager().getNumPanels(), 0);
     EXPECT_EQ(askedTitles, juce::StringArray ("License agreement"));
     EXPECT_EQ(licenseShown, "the terms");
+    EXPECT_TRUE(licenseOwnColours) << "the licence sets its own colours (a look and feel gave white on white)";
 
     ASSERT_TRUE(pumpUntil ([&] { return processor->getManager().getNumPanels() == 1; }));
     EXPECT_EQ(askedTitles.size(), 1) << "asked once, not again inside the load";

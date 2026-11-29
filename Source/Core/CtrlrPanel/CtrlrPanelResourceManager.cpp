@@ -600,7 +600,12 @@ namespace
 		{
 			licenseText.setMultiLine(true);
 			licenseText.setReadOnly(true);
+			// Its own colours, after John Goodland's v8.73: with JUCE 8 the look and feel can give a
+			// read-only text box white text on a white background.
+			licenseText.setColour(TextEditor::backgroundColourId, Colours::lightsteelblue);
+			licenseText.setColour(TextEditor::textColourId, Colours::black);
 			licenseText.setText (licence.getProperty(Ids::resourceData));
+			licenseText.moveCaretToTop(false);
 			licenseText.setSize (500,400);
 			addCustomComponent (&licenseText);
 			addButton ("Yes", 1);
