@@ -648,6 +648,24 @@ TEST_F(HelpDocuments, links_in_quotes_and_table_cells_work)
     EXPECT_NEAR(help->getLinkArea ("https://d.org").getX() - help->getLinkArea ("https://q.org").getX(), 16.0f, 0.5f);
 }
 
+// A word wider than the window (a long code line, a long name) is broken where it reaches the
+// edge. Text wraps between words as before.
+TEST_F(HelpDocuments, word_wider_than_the_window_is_broken_at_the_edge)
+{
+    const auto word = juce::String::repeatedString ("Abc", 80);
+    docs["a.md"] = "see [" + word + "](https://t.org) after\n\n| a | b |\n|---|---|\n| x | [" + word + "](https://c.org) |";
+    ASSERT_TRUE(help->showDocument ("a.md"));
+
+    for (const juce::String target : { "https://t.org", "https://c.org" }) {
+        const auto area = help->getLinkArea (target);
+        ASSERT_FALSE(area.isEmpty()) << target;
+        EXPECT_LE(area.getRight(), (float) help->getWidth()) << target;
+    }
+
+    // the word starts on a new line, after "see": a word is broken only when it is wider than a line
+    EXPECT_LT(help->getLinkArea ("https://t.org").getX(), 30.0f);
+}
+
 // ----------------------------------------------------------------------------------------------
 
 TEST(HelpWindow, shows_the_document_reuses_the_window_and_back_follows_the_history)

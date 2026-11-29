@@ -187,8 +187,11 @@ void CtrlrGenericHelp::buildSegments(const juce::String &markdown)
     // Consecutive text blocks are merged into one run so line layout is unchanged
     // Updated v8.0.100. Only blocks of the same quote depth; a run keeps its blocks' links and
     // headings, moved to where the block starts in the run.
+    // Updated v8.0.100. A word wider than the window (a long code line) is broken at the edge,
+    // instead of running out of sight. Other text still wraps between words.
     Segment run;
     run.text.setLineSpacing(LINESPACING);
+    run.text.setWordWrap(juce::AttributedString::byChar);
     bool runHasContent = false;
 
     auto flushRun = [&]() {
@@ -197,6 +200,7 @@ void CtrlrGenericHelp::buildSegments(const juce::String &markdown)
 
         run = Segment();
         run.text.setLineSpacing(LINESPACING);
+        run.text.setWordWrap(juce::AttributedString::byChar);
         runHasContent = false;
     };
 
@@ -213,6 +217,9 @@ void CtrlrGenericHelp::buildSegments(const juce::String &markdown)
             Segment s;
             s.type = Segment::Type::Table;
             s.cells = b.tableRows;
+            for (auto &row : s.cells)
+                for (auto &cell : row)
+                    cell.setWordWrap(juce::AttributedString::byChar);
             s.cellLinks = b.tableLinks;
             s.quoteDepth = b.quoteDepth;
             segments.push_back(std::move(s));
