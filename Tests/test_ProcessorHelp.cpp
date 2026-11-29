@@ -277,9 +277,12 @@ TEST(GenericHelp, wide_table_fits_the_width)
     EXPECT_GT(help.getRequiredHeight(), at800); // the wide column wraps more
 
     // it paints without trouble
+    // (On Windows JUCE 8 draws with Direct2D and writes the image when the Graphics goes away.)
     juce::Image image (juce::Image::ARGB, 400, help.getRequiredHeight(), true);
-    juce::Graphics g (image);
-    help.paintEntireComponent (g, false);
+    {
+        juce::Graphics g (image);
+        help.paintEntireComponent (g, false);
+    }
     EXPECT_EQ(image.getPixelAt (1, 1), juce::Colours::white);
 }
 
@@ -545,8 +548,10 @@ TEST_F(HelpDocuments, image_is_drawn_at_its_size_and_scaled_down_to_the_width)
 
     // it is drawn: a red pixel at the image's top left
     juce::Image shot (juce::Image::ARGB, help->getWidth(), help->getHeight(), true);
-    juce::Graphics g (shot);
-    help->paintEntireComponent (g, false);
+    {
+        juce::Graphics g (shot); // the image is written when it goes away (Direct2D on Windows)
+        help->paintEntireComponent (g, false);
+    }
     EXPECT_EQ(shot.getPixelAt (20, 10), juce::Colours::red);
 }
 
@@ -691,8 +696,7 @@ TEST(HelpWindow, shows_the_document_reuses_the_window_and_back_follows_the_histo
     EXPECT_EQ(dw->getName(), "B");
     EXPECT_TRUE(window.getBackButton().isEnabled());
 
-    window.getBackButton().triggerClick();
-    juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+    window.getBackButton().onClick(); // triggerClick() is asynchronous: too slow on a CI runner
     EXPECT_EQ(window.getHelp().getDocumentName(), "a.md");
     EXPECT_EQ(dw->getName(), "Help A");
     EXPECT_FALSE(window.getBackButton().isEnabled());
@@ -737,8 +741,10 @@ protected:
         ProcessorInstance::TearDown();
     }
 
+    // CtrlrEditor::perform() ignores a command that comes less than 20 ms after the one before
     void perform (int commandID)
     {
+        juce::Thread::sleep (25);
         editor->perform (juce::ApplicationCommandTarget::InvocationInfo (commandID));
     }
 };
