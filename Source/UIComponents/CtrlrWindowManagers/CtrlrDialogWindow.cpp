@@ -127,7 +127,8 @@ DialogWindow* CtrlrDialogWindow::showNonModalDialog(const String& title,
     Component* content,
     const Colour& backgroundColour,
     bool escapeKeyCloses,
-    bool resizable)
+    bool resizable,
+    Component* /*parent*/)
 {
     return new CtrlrTempDialogWindow(title, content, nullptr,
         backgroundColour, escapeKeyCloses,
@@ -187,9 +188,10 @@ DialogWindow* CtrlrDialogWindow::showNonModalDialog(const String& title,
     Component* content,
     const Colour& backgroundColour,
     bool escapeKeyCloses,
-    bool resizable)
+    bool resizable,
+    Component* parent)
 {
-    return new CtrlrTempDialogWindow(title, content, nullptr,
+    return new CtrlrTempDialogWindow(title, content, parent,
         backgroundColour, escapeKeyCloses,
         resizable, false);
 }

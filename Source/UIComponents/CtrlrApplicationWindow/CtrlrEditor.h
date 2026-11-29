@@ -7,6 +7,7 @@
 
 class CtrlrManager;
 class CtrlrProcessor;
+class CtrlrHelpWindow;
 
 class CtrlrEditor  : public AudioProcessorEditor,
 					 public ApplicationCommandTarget,
@@ -117,6 +118,11 @@ class CtrlrEditor  : public AudioProcessorEditor,
 			doRegisterExtension			= 0x22,
 			doKeyGenerator              = 0x23,
 			doProgramWizard             = 0x24,
+
+			// Added v8.0.100. The help documents (John Goodland's command IDs)
+			showDumpByLuaHelp           = 0x7100,
+			showExpressionHelp          = 0x7101,
+			showDebuggerHelp            = 0x7102,
 			doQuit						= 0x00fffffe
 		};
 
@@ -166,6 +172,10 @@ class CtrlrEditor  : public AudioProcessorEditor,
         void setEditorLookAndFeel (const String &lookAndFeelDesc, const juce::var& colourSchemeProperty); // Added v5.6.34
     
         void performLuaEditorCommand(const int commandID); // Added v5.6.34. Required to add shortcuts to LUA Method Editor menu items
+
+        // Added v8.0.100. Shows a help document (a file name in Source/Resources/Doc) in the help window
+        void showHelp(const String &fileName, const String &title);
+        CtrlrHelpWindow *getHelpWindow() const { return helpWindow.get(); }
     
 		JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(CtrlrEditor)
 
@@ -176,6 +186,7 @@ class CtrlrEditor  : public AudioProcessorEditor,
 		
 		// Use a std::unique_ptr to manage the current LookAndFeel object
 		std::unique_ptr<LookAndFeel> currentLookAndFeel; // Updated v5.6.34. ScopedPointed will handle its destruction properly
+		std::unique_ptr<CtrlrHelpWindow> helpWindow; // opened by the first help command
     
 		bool menuHandlerCalled;
 		// TooltipWindow tooltipWindow;
