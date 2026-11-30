@@ -4,6 +4,7 @@
 [submodule "Panels/unityconstruct"]
 	path = Panels/unityconstruct
 	url = https://github.com/unityconstruct/CtrlrPanels.git
+	ignore = dirty
 [submodule "Panels/sequential_dsi"]
 	path = Panels/sequential_dsi
 	url = https://github.com/synthmutt/CtrlrPanelSequential.git
