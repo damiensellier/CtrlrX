@@ -47,7 +47,9 @@ class CtrlrMarkdownParser
         static void addHeading(juce::AttributedString &as, const juce::String &text, float size, juce::Colour colour);
         static void addHorizontalRule(juce::AttributedString &as); // appends an ASCII HR line
         static void addCodeLine(juce::AttributedString &as, const juce::String &line);
-        static void addListItem(juce::AttributedString &as, const juce::String &text, std::vector<Link> *links);
+        static void addListItem(juce::AttributedString &as, const juce::String &marker, const juce::String &text,
+                                std::vector<Link> *links);
+        static juce::String listMarker(const juce::String &trimmedLine);
         static void appendInlineStyled(juce::AttributedString &as, const juce::String &line, bool forceBold = false,
                                        std::vector<Link> *links = nullptr);
         static void appendLink(juce::AttributedString &as, const juce::AttributedString &label,
@@ -69,4 +71,4 @@ class CtrlrMarkdownParser
 
 
 
-*/
+*/

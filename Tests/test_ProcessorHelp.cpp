@@ -231,6 +231,49 @@ TEST(MarkdownParser, plain_text_fallback)
     EXPECT_EQ(text, "Title\nSome bold and code.\n" + bullet + "item\nh1\th2\nx\ty\nraw **x**\n");
 }
 
+// The manual is wrapped at ~100 columns: the lines of a paragraph are one text (CommonMark)
+TEST(MarkdownParser, lines_of_a_paragraph_are_joined_with_a_space)
+{
+    const auto blocks = CtrlrMarkdownParser::parseToBlocks ("one **bold\nacross** lines\n  indented too\n\nnext");
+    ASSERT_EQ(blocks.size(), 3u);
+    EXPECT_EQ(blocks[0].content.getText(), "one bold across lines indented too\n");
+    EXPECT_TRUE(attributeAt (blocks[0].content, "across")->font.isBold());
+    EXPECT_EQ(blocks[2].content.getText(), "next\n");
+}
+
+TEST(MarkdownParser, two_spaces_a_backslash_or_br_end_a_line)
+{
+    const auto blocks = CtrlrMarkdownParser::parseToBlocks ("two  \nslash\\\nbr<br>\nend \\\\\nsame");
+    ASSERT_EQ(blocks.size(), 1u);
+    EXPECT_EQ(blocks[0].content.getText(), "two\nslash\nbr\nend \\ same\n");
+}
+
+TEST(MarkdownParser, list_item_takes_the_lines_after_it)
+{
+    const juce::String bullet = juce::CharPointer_UTF8 ("\xe2\x80\xa2 ");
+    const auto blocks = CtrlrMarkdownParser::parseToBlocks ("- first item\n  goes on\n- second\n\nafter");
+    ASSERT_EQ(blocks.size(), 4u);
+    EXPECT_EQ(blocks[0].content.getText(), bullet + "first item goes on\n");
+    EXPECT_EQ(blocks[1].content.getText(), bullet + "second\n");
+    EXPECT_EQ(blocks[3].content.getText(), "after\n");
+}
+
+TEST(MarkdownParser, numbered_list_items_keep_their_number)
+{
+    const auto blocks = CtrlrMarkdownParser::parseToBlocks (
+        "**Steps**\n1. Open it\n   via the menu.\n2. Run:\n   ```lua\n   x = 1\n   ```\n10. Done\n2024 is no item");
+    const juce::StringArray texts = [&] {
+        juce::StringArray t;
+        for (const auto &b : blocks)
+            t.add (b.content.getText());
+        return t;
+    }();
+    EXPECT_EQ(texts, juce::StringArray ({ "Steps\n", "1. Open it via the menu.\n", "2. Run:\n", "   x = 1\n",
+                                          "10. Done 2024 is no item\n" }));
+    EXPECT_EQ(attributeAt (blocks[1].content, "1.")->colour, juce::Colours::darkred);
+    EXPECT_FALSE(attributeAt (blocks[1].content, "Open")->font.isBold());
+}
+
 // ----------------------------------------------------------------------------------------------
 
 TEST(GenericHelp, starts_800_wide_and_at_least_600_high)

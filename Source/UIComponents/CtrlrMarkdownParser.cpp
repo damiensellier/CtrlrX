@@ -307,12 +307,26 @@ void CtrlrMarkdownParser::addCodeLine(juce::AttributedString &as, const juce::St
     as.append(line + "\n", getMonospaceFont(14.0f), juce::Colours::darkgrey);
 }
 
-void CtrlrMarkdownParser::addListItem(juce::AttributedString &as, const juce::String &text, std::vector<Link> *links)
+void CtrlrMarkdownParser::addListItem(juce::AttributedString &as, const juce::String &marker, const juce::String &text,
+                                      std::vector<Link> *links)
 {
-    // Explicitly create UTF-8 bullet character
-    juce::String bullet = juce::CharPointer_UTF8("\xe2\x80\xa2 "); // • in UTF-8
-    as.append(bullet, normalFont(), juce::Colours::darkred);
+    as.append(marker + " ", normalFont(), juce::Colours::darkred);
     appendInlineStyled(as, text, false, links);
+}
+
+// Added v8.0.100. "-", "*" or "+" for a bullet item, "12." for a numbered one, empty for no item
+juce::String CtrlrMarkdownParser::listMarker(const juce::String &trimmedLine)
+{
+    if (trimmedLine.startsWith("- ") || trimmedLine.startsWith("* ") || trimmedLine.startsWith("+ "))
+        return trimmedLine.substring(0, 1);
+
+    int digits = 0;
+    while (digits < trimmedLine.length() && digits < 9 && juce::CharacterFunctions::isDigit(trimmedLine[digits]))
+        ++digits;
+    if (digits > 0 && trimmedLine.substring(digits).startsWith(". "))
+        return trimmedLine.substring(0, digits + 1);
+
+    return {};
 }
 
 bool CtrlrMarkdownParser::isHorizontalRuleLine(const juce::String &rawLine)
@@ -537,24 +551,61 @@ void CtrlrMarkdownParser::parseLines(const juce::StringArray &lines, std::vector
                                      std::map<juce::String, int> &anchorCounts)
 {
     bool inCodeBlock = false;
-    juce::AttributedString paragraph;
-    std::vector<Link> paragraphLinks;
+
+    // Updated v8.0.100. CommonMark line breaks: the lines of a paragraph or a list item are
+    // collected and joined with a space, then styled as one text (so **bold** may span lines).
+    // A line ends with a break only at two trailing spaces, a trailing '\' or <br>. John's
+    // parser kept every source line as a line; the manual is wrapped at ~100 columns.
+    juce::String pendingText;   // the open paragraph or list item, as Markdown
+    juce::String pendingMarker; // empty for a paragraph; the list item's bullet or "1."
+    int pendingLevel = 0;       // the list item's nesting
+    bool pendingBreak = false;  // the last line ended with a hard break
 
     auto flushParagraph = [&]() {
-        if (paragraph.getText().isNotEmpty()) {
-            // End the last line so the next block starts on a new line (headings, lists and code
-            // lines already end with one). Skip if a trailing <br> already supplied it.
-            if (!paragraph.getText().endsWithChar('\n'))
-                paragraph.append("\n", normalFont());
+        if (pendingText.isEmpty() && pendingMarker.isEmpty())
+            return;
 
-            MarkdownBlock b;
-            b.isHorizontalRule = false;
-            b.content = paragraph;
-            b.links = std::move(paragraphLinks);
-            blocks.push_back(std::move(b));
-            paragraph = juce::AttributedString();
-            paragraphLinks.clear();
+        MarkdownBlock b;
+        if (pendingMarker.isNotEmpty()) {
+            if (pendingLevel > 0)
+                b.content.append(juce::String::repeatedString("    ", pendingLevel), normalFont(),
+                                 juce::Colours::black);
+            addListItem(b.content, pendingMarker, pendingText, &b.links);
         }
+        else {
+            appendInlineStyled(b.content, pendingText, false, &b.links);
+        }
+
+        // End the last line so the next block starts on a new line (headings and code lines
+        // already end with one). Skip if a trailing <br> already supplied it.
+        if (!b.content.getText().endsWithChar('\n'))
+            b.content.append("\n", normalFont());
+
+        blocks.push_back(std::move(b));
+        pendingText.clear();
+        pendingMarker.clear();
+        pendingLevel = 0;
+        pendingBreak = false;
+    };
+
+    // Adds a source line to the open paragraph or list item. A hard break at its end: two
+    // trailing spaces or a '\' (removed here); a <br> is turned into one later.
+    auto addTextLine = [&](const juce::String &rawLine) {
+        juce::String text = rawLine.trim();
+        const bool twoSpaces = rawLine.endsWith("  ");
+        const bool backslash = text.endsWithChar('\\') && !text.endsWith("\\\\");
+        if (backslash)
+            text = text.dropLastCharacters(1).trimEnd();
+
+        if (pendingText.isNotEmpty() && text.isNotEmpty()) {
+            if (pendingBreak)
+                pendingText << "<br>";
+            else if (!pendingText.endsWithIgnoreCase("<br>") && !pendingText.endsWithIgnoreCase("<br/>") &&
+                     !pendingText.endsWithIgnoreCase("<br />"))
+                pendingText << " ";
+        }
+        pendingText << text;
+        pendingBreak = twoSpaces || backslash;
     };
 
     // Headings drop inline-code backticks so `name` in a heading doesn't show the backticks literally
@@ -737,22 +788,17 @@ void CtrlrMarkdownParser::parseLines(const juce::StringArray &lines, std::vector
             continue;
         }
 
-        // List item: "- ", "* " or "+ ", optionally indented for nesting
+        // List item: "- ", "* " or "+ ", or a number and ". " (added v8.0.100), optionally
+        // indented for nesting. The lines after it that start no other block continue it.
         const juce::String trimmedLine = line.trimStart();
-        if (trimmedLine.startsWith("- ") || trimmedLine.startsWith("* ") || trimmedLine.startsWith("+ ")) {
+        const juce::String marker = listMarker(trimmedLine);
+        if (marker.isNotEmpty()) {
             flushParagraph();
-            MarkdownBlock lb;
-            lb.isHorizontalRule = false;
-            juce::AttributedString as;
-
-            const int level = (line.length() - trimmedLine.length()) / 2;
-            if (level > 0)
-                as.append(juce::String::repeatedString("    ", level), normalFont(), juce::Colours::black);
-
-            addListItem(as, trimmedLine.substring(2).trim(), &lb.links);
-            as.append("\n", normalFont());
-            lb.content = as;
-            blocks.push_back(std::move(lb));
+            const juce::String bullet = juce::CharPointer_UTF8("\xe2\x80\xa2"); // • in UTF-8
+            const bool numbered = marker.endsWithChar('.');
+            pendingMarker = numbered ? marker : bullet;
+            pendingLevel = (line.length() - trimmedLine.length()) / 2;
+            addTextLine(lines[i].trimStart().substring(marker.length() + 1));
             continue;
         }
 
@@ -763,11 +809,8 @@ void CtrlrMarkdownParser::parseLines(const juce::StringArray &lines, std::vector
             continue;
         }
 
-        // Append line content to the active paragraph block
-        if (paragraph.getText().isNotEmpty())
-            paragraph.append("\n", normalFont()); // Space between text lines within a paragraph
-
-        appendInlineStyled(paragraph, line, false, &paragraphLinks);
+        // Append the line to the open paragraph or list item
+        addTextLine(lines[i]);
     }
 
     flushParagraph();
@@ -893,4 +936,4 @@ juce::String CtrlrMarkdownParser::parseToPlainText(const juce::String &md)
     }
 
     return out;
-}
+}
