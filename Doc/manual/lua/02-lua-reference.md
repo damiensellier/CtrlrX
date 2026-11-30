@@ -1,4 +1,4 @@
-[← Lua Guide](01-lua-guide.md) | [Manual Index](../README.md)
+[← Lua Guide](01-lua-guide.md) | [Manual Index](../README.md) | Next: [Lua Debugger →](03-lua-debugger.md)
 
 ---
 
@@ -488,4 +488,4 @@ Use these whenever this page and your build seem to disagree — the build wins.
 
 ---
 
-[← Lua Guide](01-lua-guide.md) | [Manual Index](../README.md)
+[← Lua Guide](01-lua-guide.md) | [Manual Index](../README.md) | Next: [Lua Debugger →](03-lua-debugger.md)

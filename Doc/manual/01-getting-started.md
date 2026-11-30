@@ -79,7 +79,7 @@ Then rescan plugins in your DAW.
 ### If you build from source
 
 CtrlrX builds with CMake and a vendored JUCE submodule. First install the build dependencies
-for your platform — the repository's [README](../../README.md#compiling-ctrlrx) lists them in
+for your platform — the [Compilation Guide](../readme/04-compiling.md) lists them in
 full (on Debian/Ubuntu this means `build-essential`, `cmake`, `pkg-config`, and a set of X11,
 ALSA, and binutils development packages). On **macOS** you need the Xcode command-line tools plus
 CMake; on **Windows**, Visual Studio (with the C++ workload) plus CMake. 
@@ -109,7 +109,7 @@ The standalone artefact lands under `build/CtrlrX_artefacts/<Debug|Release>/Stan
 The plugin formats build alongside it (e.g. `VST3/CtrlrX.vst3`, and `AU/CtrlrX.component` on macOS).
 
 > 🔗 Deeper: per-platform dependency lists and build notes (Windows, macOS, Debian, Fedora)
-> live in the repository's [README](../../README.md#compiling-ctrlrx).
+> live in the [Compilation Guide](../readme/04-compiling.md).
 
 ## First launch
 

@@ -243,11 +243,11 @@ as `CtrlrPanel.<name>`:
 | `EncodeNibbleLsbFirst` *(alias `Encode4bitLsbFirst` / `EncodeLsbFirst`)* | Two 4-bit nibbles, LSB nibble first (unsigned). |
 | `EncodeSignedNibbleMsbFirst` | Two 4-bit nibbles, MSB first, value treated as signed int8. |
 | `EncodeSignedNibbleLsbFirst` | Two 4-bit nibbles, LSB first, value treated as signed int8. |
-| `Encode16bitLsbFirst` | A 16-bit value as four 4-bit nibbles, least-significant first. |
-| `Encode16bitMsbFirst` | A 16-bit value as four 4-bit nibbles, most-significant first. |
+| `Encode16bitLsbFirst` | A 16-bit value as four 4-bit nibbles, least-significant first: 51379 (`0xC8B3`) → `03 0B 08 0C`. Like the SysEx tokens `q0`–`q3`. |
+| `Encode16bitMsbFirst` | A 16-bit value as four 4-bit nibbles, most-significant first: 51379 → `0C 08 0B 03`. Like `Q0`–`Q3`. |
 
-The `bytesPerValue` argument must match the encoding (1 for `EncodeNormal`, 2 for the two-byte /
-nibble-pair encodings, etc.).
+The `bytesPerValue` argument must match the encoding: 1 for `EncodeNormal`, 2 for the two-byte and
+nibble-pair encodings, 4 for the 16-bit ones.
 
 > 💡 Tip: The **last argument, `useMappedValues`**, chooses which value gets serialized — `false` uses
 > the raw modulator value, `true` uses the [mapped value](05-value-mapping.md). Use whichever matches
@@ -293,6 +293,15 @@ panelMidiReceived = function(midi)
     panel:setModulatorValuesFromData(midi:getData(), "dumpIndex",
                                      CtrlrPanel.EncodeNormal, -headerSize, 1, false)
 end
+```
+
+With a two-byte encoding, give `2` as `bytesPerValue` in both directions. For example, nibble pairs
+with the LSB nibble first and a 5-byte header:
+
+```lua
+local data = panel:getModulatorValuesAsData("dumpIndex", CtrlrPanel.EncodeNibbleLsbFirst, 2, false)
+panel:setModulatorValuesFromData(midi:getData(), "dumpIndex",
+                                 CtrlrPanel.EncodeNibbleLsbFirst, -5, 2, false)
 ```
 
 > ⚠️ Gotcha: the `propertyOffset` argument is signed. A **negative** value is a *header byte count*

@@ -146,6 +146,13 @@ forward (to MIDI):   floor(modulatorValue / 2)
 reverse (from MIDI): midiValue * 2
 ```
 
+**Example** — a `uiButton` whose device wants `0` for OFF and `127` (`0x7F`) for ON. The button's
+value is `0` or `1`, so the forward expression is:
+
+```
+modulatorValue * 127
+```
+
 > 💡 Tip: Use expressions for linear/scaling/bit-twiddling. Reach for Lua (below) only when the
 > relationship is a lookup table or needs real logic.
 

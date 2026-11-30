@@ -29,6 +29,7 @@ recipes: a one-line goal, numbered **Steps** (the quick answer), then a **How it
 | Save, share, or run your panel as a plugin | [10 — Distribution & Advanced](10-distribution.md) |
 | Fix install / macOS / crash-on-startup issues | [10 — Troubleshooting & platform notes](10-distribution.md#troubleshooting--platform-notes) |
 | Learn Lua scripting | [Lua Guide](lua/01-lua-guide.md) · [Lua API Reference](lua/02-lua-reference.md) |
+| Step through Lua code line by line | [Lua Debugger](lua/03-lua-debugger.md) |
 
 ## The example panel
 
