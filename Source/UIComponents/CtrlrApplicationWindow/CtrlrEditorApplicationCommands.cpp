@@ -70,6 +70,7 @@ void CtrlrEditor::getAllCommands (Array< CommandID > &commands)
 								doRegisterExtension,
 								doKeyGenerator,
 								doProgramWizard,
+								showUserManual,
 								showExpressionHelp,
 								showDumpByLuaHelp,
 								showDebuggerHelp,
@@ -528,6 +529,10 @@ void CtrlrEditor::getCommandInfo (CommandID commandID, ApplicationCommandInfo &r
         case doProgramWizard:
             result.setInfo ("Program wizard", "Wizard to generate program requests", globalCategory, 0);
             result.setActive (true);
+            break;
+
+        case showUserManual:
+            result.setInfo ("User Manual", "Show the user manual", globalCategory, 0);
             break;
 
         case showExpressionHelp:
