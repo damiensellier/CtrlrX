@@ -123,6 +123,7 @@ class CtrlrEditor  : public AudioProcessorEditor,
 			showDumpByLuaHelp           = 0x7100,
 			showExpressionHelp          = 0x7101,
 			showDebuggerHelp            = 0x7102,
+			showUserManual              = 0x7110, // clear of John's 0x7103-0x7106
 			doQuit						= 0x00fffffe
 		};
 
@@ -173,8 +174,9 @@ class CtrlrEditor  : public AudioProcessorEditor,
     
         void performLuaEditorCommand(const int commandID); // Added v5.6.34. Required to add shortcuts to LUA Method Editor menu items
 
-        // Added v8.0.100. Shows a help document (a file name in Source/Resources/Doc) in the help window
-        void showHelp(const String &fileName, const String &title);
+        // Added v8.0.100. Shows a page of the manual (a path in Doc/manual, at a #section if one is
+        // given) in the help window
+        void showHelp(const String &path, const String &section = {});
         CtrlrHelpWindow *getHelpWindow() const { return helpWindow.get(); }
     
 		JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(CtrlrEditor)

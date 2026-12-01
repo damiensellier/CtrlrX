@@ -39,6 +39,8 @@ target_link_libraries(TestsProcessor
     ${PROJECT_NAME})
 target_compile_definitions(TestsProcessor PRIVATE $<TARGET_PROPERTY:${PROJECT_NAME},COMPILE_DEFINITIONS>)
 target_include_directories(TestsProcessor PRIVATE $<TARGET_PROPERTY:${PROJECT_NAME},INCLUDE_DIRECTORIES>)
+# The manual's link check looks at the files that its links to the repository name
+target_compile_definitions(TestsProcessor PRIVATE CTRLRX_REPO_DIR="${CMAKE_SOURCE_DIR}")
 
 # JUCE 7 and later need C++17
 target_compile_features(TestsProcessor PRIVATE cxx_std_17)

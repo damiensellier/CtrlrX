@@ -10,12 +10,14 @@
 class CtrlrHelpWindow : public juce::Component
 {
     public:
-        explicit CtrlrHelpWindow(CtrlrGenericHelp::Sources sources = CtrlrGenericHelp::binaryDataSources());
+        explicit CtrlrHelpWindow(CtrlrGenericHelp::Sources sources = CtrlrGenericHelp::manualSources());
         ~CtrlrHelpWindow() override;
 
-        // Shows the document and brings the window to the front; the first call opens it,
-        // centred around centreAround (macOS, Windows). False if there is no such document.
-        bool show(const juce::String &fileName, const juce::String &title, juce::Component *centreAround = nullptr);
+        // Shows the document (at a #section, if one is given) and brings the window to the front;
+        // the first call opens it, centred around centreAround (macOS, Windows). An empty title
+        // takes the document's first heading. False if there is no such document.
+        bool show(const juce::String &path, const juce::String &title, juce::Component *centreAround = nullptr,
+                  const juce::String &section = {});
         bool isWindowVisible() const
         {
             return window != nullptr && window->isVisible();

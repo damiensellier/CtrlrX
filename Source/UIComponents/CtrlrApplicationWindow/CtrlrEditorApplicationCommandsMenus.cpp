@@ -266,8 +266,9 @@ PopupMenu CtrlrEditor::getMenuForIndex(int topLevelMenuIndex, const String &menu
 	{
         menu.addCommandItem (commandManager, showAboutDialog);
 		menu.addSeparator();
-        if (!isRestricted()) // Added v8.0.100. The help documents
+        if (!isRestricted()) // Added v8.0.100. The manual, and three places in it
         {
+            menu.addCommandItem (commandManager, showUserManual);
             menu.addCommandItem (commandManager, showExpressionHelp);
             menu.addCommandItem (commandManager, showDumpByLuaHelp);
             menu.addCommandItem (commandManager, showDebuggerHelp);

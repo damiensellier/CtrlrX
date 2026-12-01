@@ -473,16 +473,20 @@ bool CtrlrEditor::perform (const InvocationInfo &info) // Updated v5.6.34. Will 
             invalidCtrlrPtr->cancelPendingUpdate();
             break;
 
+        case CtrlrEditor::showUserManual:
+            showHelp ("README.md");
+            break;
+
         case CtrlrEditor::showExpressionHelp:
-            showHelp ("Expressions.md", "Expressions Help");
+            showHelp ("05-value-mapping.md", "expression-properties-math-without-lua");
             break;
 
         case CtrlrEditor::showDumpByLuaHelp:
-            showHelp ("BulkReadWriteDump.md", "Bulk Read/Write Dump Help");
+            showHelp ("08-sending-receiving.md", "bulk-dumps--many-modulators-in-one-message");
             break;
 
         case CtrlrEditor::showDebuggerHelp:
-            showHelp ("lua-debugger-help.md", "Lua Debugger Help");
+            showHelp ("lua/03-lua-debugger.md");
             break;
 
         case CtrlrEditor::doDumpVstTables:
@@ -779,10 +783,10 @@ void CtrlrEditor::performMidiDeviceRefresh()
 }
 
 // Added v8.0.100. One help window per editor: it closes with the editor (and so with the app).
-void CtrlrEditor::showHelp (const String &fileName, const String &title)
+void CtrlrEditor::showHelp (const String &path, const String &section)
 {
     if (helpWindow == nullptr)
         helpWindow = std::make_unique<CtrlrHelpWindow>();
 
-    helpWindow->show (fileName, title, this);
+    helpWindow->show (path, {}, this, section);
 }

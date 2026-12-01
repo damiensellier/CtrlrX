@@ -1,5 +1,6 @@
 #include "CtrlrGenericHelp.h"
-#include "BinaryData.h"
+#include "CtrlrManualData.h"
+#include "CtrlrManualIndex.h"
 #include "CtrlrMarkdownParser.h"
 
 namespace {
@@ -79,17 +80,35 @@ const Link *linkAtCharacter(const std::vector<Link> &links, int index)
     return nullptr;
 }
 
-// The resource of BinaryData whose original file name is this one (the directory part ignored)
-const char *findResource(const juce::String &path, int &size)
+// The file of the manual at this path in it. Its BinaryData knows only the file names, which are
+// unique in the manual (a test checks it), so the index says which paths are there.
+const char *findManualFile(const juce::String &path, int &size)
 {
-    const juce::String fileName = path.fromLastOccurrenceOf("/", false, false);
-
-    for (int i = 0; i < BinaryData::namedResourceListSize; ++i)
-        if (fileName == BinaryData::originalFilenames[i])
-            return BinaryData::getNamedResource(BinaryData::namedResourceList[i], size);
-
     size = 0;
+    if (std::find_if(std::begin(CtrlrManualIndex::paths), std::end(CtrlrManualIndex::paths),
+                     [&](const char *p) { return path == p; }) == std::end(CtrlrManualIndex::paths))
+        return nullptr;
+
+    const juce::String fileName = path.fromLastOccurrenceOf("/", false, false);
+    for (int i = 0; i < CtrlrManualData::namedResourceListSize; ++i)
+        if (fileName == CtrlrManualData::originalFilenames[i])
+            return CtrlrManualData::getNamedResource(CtrlrManualData::namedResourceList[i], size);
+
     return nullptr;
+}
+
+// "a/./b/../c" -> "a/c"; the ".." that go above the start stay in front: "../../x"
+juce::String normalisePath(const juce::String &path)
+{
+    juce::StringArray parts;
+    for (const auto &part : juce::StringArray::fromTokens(path, "/", ""))
+        if (part.isEmpty() || part == ".")
+            continue;
+        else if (part == ".." && !parts.isEmpty() && parts[parts.size() - 1] != "..")
+            parts.remove(parts.size() - 1);
+        else
+            parts.add(part);
+    return parts.joinIntoString("/");
 }
 
 bool isWebLink(const juce::String &target)
@@ -141,24 +160,41 @@ void measureLayoutExtent(const juce::TextLayout &layout, float &top, float &heig
     height = juce::jmax(height, maxY - minY);
 }
 
-CtrlrGenericHelp::Sources CtrlrGenericHelp::binaryDataSources()
+CtrlrGenericHelp::Sources CtrlrGenericHelp::manualSources()
 {
     Sources s;
-    s.document = [](const juce::String &fileName) {
+    s.document = [](const juce::String &path) {
         int size = 0;
-        const char *data = findResource(fileName, size);
+        const char *data = findManualFile(path, size);
         return data != nullptr ? juce::String::fromUTF8(data, size) : juce::String();
     };
-    s.image = [](const juce::String &fileName) {
+    s.image = [](const juce::String &path) {
         int size = 0;
-        const char *data = findResource(fileName, size);
+        const char *data = findManualFile(path, size);
         return data != nullptr ? juce::ImageCache::getFromMemory(data, size) : juce::Image();
     };
     s.openUrl = [](const juce::String &url) { juce::URL(url).launchInDefaultBrowser(); };
+    s.rootPath = "Doc/manual";
+    s.repositoryUrl = "https://github.com/damiensellier/CtrlrX/blob/master/";
     return s;
 }
 
-CtrlrGenericHelp::CtrlrGenericHelp(const char *mdData, int mdSize) : CtrlrGenericHelp(binaryDataSources())
+juce::String CtrlrGenericHelp::resolvePath(const juce::String &fromDocument, const juce::String &linkPath)
+{
+    const juce::String directory =
+        fromDocument.containsChar('/') ? fromDocument.upToLastOccurrenceOf("/", true, false) : juce::String();
+    return normalisePath(directory + linkPath);
+}
+
+juce::String CtrlrGenericHelp::repositoryUrlFor(const juce::String &path, const juce::String &section) const
+{
+    const juce::String inRepository = normalisePath(sources.rootPath + "/" + path);
+    if (sources.repositoryUrl.isEmpty() || inRepository.isEmpty() || inRepository.startsWith(".."))
+        return {};
+    return sources.repositoryUrl + inRepository + (section.isNotEmpty() ? "#" + section : juce::String());
+}
+
+CtrlrGenericHelp::CtrlrGenericHelp(const char *mdData, int mdSize) : CtrlrGenericHelp(manualSources())
 {
     juce::String content = (mdData != nullptr) ? juce::String::fromUTF8(mdData, mdSize) : "Help file not found.";
 
@@ -224,11 +260,14 @@ void CtrlrGenericHelp::buildSegments(const juce::String &markdown)
             s.quoteDepth = b.quoteDepth;
             segments.push_back(std::move(s));
         }
-        else if (b.isImage && sources.image != nullptr && sources.image(b.imagePath).isValid()) {
+        else if (const juce::Image image = b.isImage && sources.image != nullptr
+                                               ? sources.image(resolvePath(current.name, b.imagePath))
+                                               : juce::Image();
+                 image.isValid()) {
             flushRun();
             Segment s;
             s.type = Segment::Type::Image;
-            s.image = sources.image(b.imagePath);
+            s.image = image;
             s.quoteDepth = b.quoteDepth;
             segments.push_back(std::move(s));
         }
@@ -546,10 +585,9 @@ void CtrlrGenericHelp::setMarkdownContent(const juce::String &markdown)
 
 // ----------------------------- Documents, links, Back (added v8.0.100) -----------------------
 
-bool CtrlrGenericHelp::showDocument(const juce::String &fileName, const juce::String &title,
-                                    const juce::String &section)
+bool CtrlrGenericHelp::showDocument(const juce::String &path, const juce::String &title, const juce::String &section)
 {
-    const juce::String markdown = sources.document != nullptr ? sources.document(fileName) : juce::String();
+    const juce::String markdown = sources.document != nullptr ? sources.document(path) : juce::String();
     if (markdown.isEmpty())
         return false;
 
@@ -561,13 +599,12 @@ bool CtrlrGenericHelp::showDocument(const juce::String &fileName, const juce::St
                 break;
             }
         if (shownTitle.isEmpty())
-            shownTitle = fileName;
+            shownTitle = path;
     }
 
     rememberPlace();
-    load({fileName, shownTitle, markdown, 0});
-    if (section.isNotEmpty() && getSectionY(section) >= 0.0f)
-        scrollTo(juce::roundToInt(getSectionY(section)));
+    load({path, shownTitle, markdown, 0});
+    scrollToSection(section);
 
     if (onDocumentChanged != nullptr)
         onDocumentChanged();
@@ -612,6 +649,14 @@ void CtrlrGenericHelp::scrollTo(int y)
 {
     if (auto *viewport = findParentComponentOfClass<juce::Viewport>())
         viewport->setViewPosition(0, y);
+}
+
+bool CtrlrGenericHelp::scrollToSection(const juce::String &anchor)
+{
+    if (anchor.isEmpty() || getSectionY(anchor) < 0.0f)
+        return false;
+    scrollTo(juce::roundToInt(getSectionY(anchor)));
+    return true;
 }
 
 float CtrlrGenericHelp::getSectionY(const juce::String &anchor) const
@@ -707,14 +752,16 @@ bool CtrlrGenericHelp::followLinkAt(juce::Point<float> position)
         }
     }
     else {
-        // Another document: "other.md", "../other.md", "lua/other.md#section"
-        const juce::String path = target.upToFirstOccurrenceOf("#", false, false);
+        // Updated v8.0.100. Another document by its path: "other.md", "../other.md",
+        // "lua/other.md#section". Outside the documents, or not a document: the repository's page.
         const juce::String section = target.fromFirstOccurrenceOf("#", false, false);
-        const juce::String fileName = path.fromLastOccurrenceOf("/", false, false);
-        if (fileName.isNotEmpty())
-            showDocument(fileName, {}, section);
-        else if (section.isNotEmpty() && getSectionY(section) >= 0.0f)
-            scrollTo(juce::roundToInt(getSectionY(section)));
+        const juce::String path = resolvePath(current.name, target.upToFirstOccurrenceOf("#", false, false));
+
+        if (!path.startsWith("..") && path.endsWithIgnoreCase(".md"))
+            showDocument(path, {}, section);
+        else if (const juce::String url = repositoryUrlFor(path, section);
+                 url.isNotEmpty() && sources.openUrl != nullptr)
+            sources.openUrl(url);
     }
 
     return true;
@@ -723,4 +770,4 @@ bool CtrlrGenericHelp::followLinkAt(juce::Point<float> position)
 int CtrlrGenericHelp::getRequiredHeight() const
 {
     return juce::roundToInt(contentHeight);
-}
+}

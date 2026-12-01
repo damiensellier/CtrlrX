@@ -5,16 +5,27 @@
 class CtrlrGenericHelp : public juce::Component
 {
     public:
-        // Added v8.0.100. Where the help finds other documents and images, and what a web link
-        // does. binaryDataSources() looks both up in BinaryData by file name and opens the
-        // browser; tests pass their own.
+        // Added v8.0.100. Where the help finds its documents and images, and what a web link
+        // does. A path is relative to the documents' root ("README.md", "lua/01-lua-guide.md");
+        // a link is resolved against the path of the document it is in. A link that leaves the
+        // root, or names a file that is no document, opens repositoryUrl + its repository path.
+        // manualSources() reads Doc/manual/ from its BinaryData; tests pass their own.
         struct Sources
         {
-                std::function<juce::String(const juce::String &fileName)> document; // empty: not found
-                std::function<juce::Image(const juce::String &fileName)> image;     // invalid: not found
+                std::function<juce::String(const juce::String &path)> document; // empty: not found
+                std::function<juce::Image(const juce::String &path)> image;     // invalid: not found
                 std::function<void(const juce::String &url)> openUrl;
+                juce::String rootPath;      // the root in the repository, e.g. "Doc/manual"
+                juce::String repositoryUrl; // empty: such links do nothing
         };
-        static Sources binaryDataSources();
+        static Sources manualSources();
+
+        // The path that a link in a document names, relative to the root: "../b.md" from
+        // "lua/a.md" is "b.md". A path that leaves the root starts with "../".
+        static juce::String resolvePath(const juce::String &fromDocument, const juce::String &linkPath);
+        // What a link that leaves the documents opens: empty if there is no repositoryUrl, or the
+        // path leaves the repository too.
+        juce::String repositoryUrlFor(const juce::String &path, const juce::String &section) const;
 
         CtrlrGenericHelp(const char *mdData, int mdSize);
         explicit CtrlrGenericHelp(Sources helpSources);
@@ -27,11 +38,10 @@ class CtrlrGenericHelp : public juce::Component
         void setMarkdownContent(const juce::String &markdown);
         int getRequiredHeight() const;
 
-        // Shows a document from the sources (a file name such as "Expressions.md"), at a section
+        // Shows a document from the sources (a path such as "lua/01-lua-guide.md"), at a section
         // if one is given; the document shown before goes on the Back list. False if there is no
         // such document; then nothing changes. An empty title takes the first heading.
-        bool showDocument(const juce::String &fileName, const juce::String &title = {},
-                          const juce::String &section = {});
+        bool showDocument(const juce::String &path, const juce::String &title = {}, const juce::String &section = {});
         bool canGoBack() const
         {
             return !history.empty();
@@ -53,6 +63,7 @@ class CtrlrGenericHelp : public juce::Component
         juce::String getLinkTargetAt(juce::Point<float> position) const;
         juce::Rectangle<float> getLinkArea(const juce::String &target) const; // the first one; empty if none
         float getSectionY(const juce::String &anchor) const;                  // -1 if there is no such heading
+        bool scrollToSection(const juce::String &anchor);                     // false if there is no such heading
         const juce::String &getPlainText() const
         {
             return plainText;

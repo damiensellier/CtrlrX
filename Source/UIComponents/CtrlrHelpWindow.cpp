@@ -38,9 +38,10 @@ CtrlrHelpWindow::~CtrlrHelpWindow()
     viewport.setLookAndFeel(nullptr);
 }
 
-bool CtrlrHelpWindow::show(const juce::String &fileName, const juce::String &title, juce::Component *centreAround)
+bool CtrlrHelpWindow::show(const juce::String &path, const juce::String &title, juce::Component *centreAround,
+                           const juce::String &section)
 {
-    if (!help->showDocument(fileName, title))
+    if (!help->showDocument(path, title, section))
         return false;
 
     if (window == nullptr) {
@@ -52,6 +53,7 @@ bool CtrlrHelpWindow::show(const juce::String &fileName, const juce::String &tit
     documentChanged();
     window->setVisible(true);
     window->toFront(true);
+    help->scrollToSection(section); // again: the new window may have changed the layout
     return true;
 }
 

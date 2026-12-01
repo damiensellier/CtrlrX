@@ -8,6 +8,7 @@
 > - **MIDI Monitor** (Tools menu) shows every byte in/out — your first stop for "is it sending?".
 > - **Lua console** (Panel → LUA Console, or the LUA Editor's **Console** tab) runs Lua live and prints `console(...)` output.
 > - `how()` lists all classes bound to Lua; `what(obj)` lists the methods of one object.
+> - The **Lua debugger** stops a method at `pause()`, so you can look at variables and step through it.
 > - Most "it doesn't work" cases are: wrong mode, unassigned Lua method, or a MIDI device not selected.
 > - **CtrlrPanelProbe** checks a panel's behaviour from a script, with no hardware and no window.
 
@@ -16,6 +17,7 @@
 - [Tool 1 — the MIDI Monitor](#tool-1--the-midi-monitor)
 - [Tool 2 — the Lua console](#tool-2--the-lua-console)
 - [Tool 3 — introspection: `how()` and `what()`](#tool-3--introspection-how-and-what)
+- [Tool 4 — the Lua debugger](#tool-4--the-lua-debugger)
 - [Reading Lua errors](#reading-lua-errors)
 - [Testing a panel without hardware](#testing-a-panel-without-hardware)
 - [The usual suspects — a checklist](#the-usual-suspects--a-checklist)
@@ -67,6 +69,16 @@ This is the most reliable reference of all, because it reflects *exactly* what y
 
 > 🔗 Deeper: a curated, readable version of the same surface is the
 > [Lua reference](lua/02-lua-reference.md).
+
+## Tool 4 — the Lua debugger
+
+When printing values isn't enough, stop the method and look inside it. Put `pause("message")` in the
+method and run it: the script freezes there, and the **Debugger output** tab of the LUA Editor shows
+the local variables and the call stack. Step through the code line by line, change values, set
+breakpoints, then press **Continue**.
+
+> 🔗 Deeper: the [Lua Debugger](lua/03-lua-debugger.md) page covers the toolbar, every command,
+> breakpoints and watches.
 
 ## Reading Lua errors
 

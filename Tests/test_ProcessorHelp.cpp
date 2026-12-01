@@ -1,5 +1,7 @@
 #include "test_ProcessorFixture.h"
 
+#include <set>
+
 #include "CtrlrMarkdownParser.h"
 #include "CtrlrGenericHelp.h"
 #include "CtrlrHelpWindow.h"
@@ -229,6 +231,49 @@ TEST(MarkdownParser, plain_text_fallback)
     const auto text = CtrlrMarkdownParser::parseToPlainText (
         "# Title\nSome **bold** and `code`.\n- item\n| h1 | h2 |\n|---|---|\n| x | y |\n```\nraw **x**\n```");
     EXPECT_EQ(text, "Title\nSome bold and code.\n" + bullet + "item\nh1\th2\nx\ty\nraw **x**\n");
+}
+
+// The manual is wrapped at ~100 columns: the lines of a paragraph are one text (CommonMark)
+TEST(MarkdownParser, lines_of_a_paragraph_are_joined_with_a_space)
+{
+    const auto blocks = CtrlrMarkdownParser::parseToBlocks ("one **bold\nacross** lines\n  indented too\n\nnext");
+    ASSERT_EQ(blocks.size(), 3u);
+    EXPECT_EQ(blocks[0].content.getText(), "one bold across lines indented too\n");
+    EXPECT_TRUE(attributeAt (blocks[0].content, "across")->font.isBold());
+    EXPECT_EQ(blocks[2].content.getText(), "next\n");
+}
+
+TEST(MarkdownParser, two_spaces_a_backslash_or_br_end_a_line)
+{
+    const auto blocks = CtrlrMarkdownParser::parseToBlocks ("two  \nslash\\\nbr<br>\nend \\\\\nsame");
+    ASSERT_EQ(blocks.size(), 1u);
+    EXPECT_EQ(blocks[0].content.getText(), "two\nslash\nbr\nend \\ same\n");
+}
+
+TEST(MarkdownParser, list_item_takes_the_lines_after_it)
+{
+    const juce::String bullet = juce::CharPointer_UTF8 ("\xe2\x80\xa2 ");
+    const auto blocks = CtrlrMarkdownParser::parseToBlocks ("- first item\n  goes on\n- second\n\nafter");
+    ASSERT_EQ(blocks.size(), 4u);
+    EXPECT_EQ(blocks[0].content.getText(), bullet + "first item goes on\n");
+    EXPECT_EQ(blocks[1].content.getText(), bullet + "second\n");
+    EXPECT_EQ(blocks[3].content.getText(), "after\n");
+}
+
+TEST(MarkdownParser, numbered_list_items_keep_their_number)
+{
+    const auto blocks = CtrlrMarkdownParser::parseToBlocks (
+        "**Steps**\n1. Open it\n   via the menu.\n2. Run:\n   ```lua\n   x = 1\n   ```\n10. Done\n2024 is no item");
+    const juce::StringArray texts = [&] {
+        juce::StringArray t;
+        for (const auto &b : blocks)
+            t.add (b.content.getText());
+        return t;
+    }();
+    EXPECT_EQ(texts, juce::StringArray ({ "Steps\n", "1. Open it via the menu.\n", "2. Run:\n", "   x = 1\n",
+                                          "10. Done 2024 is no item\n" }));
+    EXPECT_EQ(attributeAt (blocks[1].content, "1.")->colour, juce::Colours::darkred);
+    EXPECT_FALSE(attributeAt (blocks[1].content, "Open")->font.isBold());
 }
 
 // ----------------------------------------------------------------------------------------------
@@ -479,12 +524,14 @@ protected:
     void SetUp() override
     {
         CtrlrGenericHelp::Sources sources;
-        sources.document = [this] (const juce::String &name) { return docs.count (name) ? docs[name] : juce::String(); };
-        sources.image = [this] (const juce::String &name) {
-            const auto file = name.fromLastOccurrenceOf ("/", false, false);
-            return images.count (file) ? images[file] : juce::Image();
-        };
+        sources.document = [this] (const juce::String &path) { return docs.count (path) ? docs[path] : juce::String(); };
+        sources.image = [this] (const juce::String &path) { return images.count (path) ? images[path] : juce::Image(); };
         sources.openUrl = [this] (const juce::String &url) { opened.add (url); };
+        makeHelp (sources);
+    }
+
+    void makeHelp (const CtrlrGenericHelp::Sources &sources)
+    {
         help = new CtrlrGenericHelp (sources);
         help->onDocumentChanged = [this] { ++changes; };
         viewport.setViewedComponent (help, true);
@@ -533,8 +580,8 @@ TEST_F(HelpDocuments, show_document_takes_the_first_heading_as_title)
 
 TEST_F(HelpDocuments, image_is_drawn_at_its_size_and_scaled_down_to_the_width)
 {
-    images["small.png"] = filled (200, 100);
-    images["big.png"] = filled (2000, 1000);
+    images["images/small.png"] = filled (200, 100);
+    images["images/big.png"] = filled (2000, 1000);
     docs["small.md"] = "![s](images/small.png)";
     docs["big.md"] = "![b](images/big.png)";
 
@@ -558,7 +605,7 @@ TEST_F(HelpDocuments, image_is_drawn_at_its_size_and_scaled_down_to_the_width)
 TEST_F(HelpDocuments, missing_image_shows_its_alt_text)
 {
     docs["a.md"] = "![The alt text](images/none.png)";
-    images["other.png"] = filled (200, 400);
+    images["images/other.png"] = filled (200, 400);
     ASSERT_TRUE(help->showDocument ("a.md"));
     EXPECT_LT(help->getRequiredHeight(), 60);
     EXPECT_TRUE(help->getPlainText().contains ("The alt text"));
@@ -581,16 +628,16 @@ TEST_F(HelpDocuments, web_link_asks_to_open_the_url)
 
 TEST_F(HelpDocuments, document_link_shows_it_and_back_returns)
 {
-    docs["a.md"] = "# A\n[to b](../b.md)";
+    docs["lua/a.md"] = "# A\n[to b](../b.md)";
     docs["b.md"] = "# Bee\ntext";
-    ASSERT_TRUE(help->showDocument ("a.md"));
+    ASSERT_TRUE(help->showDocument ("lua/a.md"));
     EXPECT_TRUE(click ("../b.md"));
     EXPECT_EQ(help->getDocumentName(), "b.md");
     EXPECT_EQ(help->getTitle(), "Bee");
     EXPECT_TRUE(help->canGoBack());
 
     EXPECT_TRUE(help->goBack());
-    EXPECT_EQ(help->getDocumentName(), "a.md");
+    EXPECT_EQ(help->getDocumentName(), "lua/a.md");
     EXPECT_EQ(help->getTitle(), "A");
     EXPECT_FALSE(help->canGoBack());
     EXPECT_FALSE(help->goBack());
@@ -616,10 +663,10 @@ TEST_F(HelpDocuments, section_link_scrolls_there_and_back_returns_to_the_place)
 TEST_F(HelpDocuments, document_link_with_a_section_scrolls_to_it)
 {
     docs["a.md"] = "[deep](lua/c.md#deep-part)";
-    docs["c.md"] = longText (40) + "### Deep part\n" + longText (40);
+    docs["lua/c.md"] = longText (40) + "### Deep part\n" + longText (40);
     ASSERT_TRUE(help->showDocument ("a.md"));
     EXPECT_TRUE(click ("lua/c.md#deep-part"));
-    EXPECT_EQ(help->getDocumentName(), "c.md");
+    EXPECT_EQ(help->getDocumentName(), "lua/c.md");
     EXPECT_GT(viewport.getViewPositionY(), 300);
     EXPECT_EQ(viewport.getViewPositionY(), juce::roundToInt (help->getSectionY ("deep-part")));
 
@@ -631,13 +678,61 @@ TEST_F(HelpDocuments, document_link_with_a_section_scrolls_to_it)
 
 TEST_F(HelpDocuments, link_to_a_missing_document_changes_nothing)
 {
-    docs["a.md"] = "[x](missing.md) [y](../../Source/File.h)";
+    docs["a.md"] = "[x](missing.md) [y](../../Source/File.h) [z](b.md)";
+    docs["lua/b.md"] = "# B"; // by its path, not its file name
     ASSERT_TRUE(help->showDocument ("a.md"));
     EXPECT_TRUE(click ("missing.md"));
-    EXPECT_TRUE(click ("../../Source/File.h"));
+    EXPECT_TRUE(click ("../../Source/File.h")); // no repositoryUrl
+    EXPECT_TRUE(click ("b.md"));
     EXPECT_EQ(help->getDocumentName(), "a.md");
     EXPECT_FALSE(help->canGoBack());
     EXPECT_TRUE(opened.isEmpty());
+}
+
+TEST(GenericHelpPaths, links_resolve_against_the_document)
+{
+    EXPECT_EQ(CtrlrGenericHelp::resolvePath ("README.md", "01-a.md"), "01-a.md");
+    EXPECT_EQ(CtrlrGenericHelp::resolvePath ("README.md", "lua/01-b.md"), "lua/01-b.md");
+    EXPECT_EQ(CtrlrGenericHelp::resolvePath ("lua/01-b.md", "../05-c.md"), "05-c.md");
+    EXPECT_EQ(CtrlrGenericHelp::resolvePath ("lua/01-b.md", "./02-d.md"), "lua/02-d.md");
+    EXPECT_EQ(CtrlrGenericHelp::resolvePath ("09-e.md", "../PanelProbe.md"), "../PanelProbe.md");
+    EXPECT_EQ(CtrlrGenericHelp::resolvePath ("lua/02-f.md", "../../../Source/x.h"), "../../Source/x.h");
+    EXPECT_EQ(CtrlrGenericHelp::resolvePath ("a/b.md", "../../c/../d.md"), "../d.md");
+}
+
+// A link that leaves the documents, or names no document, opens the repository's page
+TEST_F(HelpDocuments, link_out_of_the_documents_opens_the_repository)
+{
+    CtrlrGenericHelp::Sources sources;
+    sources.document = [this] (const juce::String &path) { return docs.count (path) ? docs[path] : juce::String(); };
+    sources.openUrl = [this] (const juce::String &url) { opened.add (url); };
+    sources.rootPath = "Doc/manual";
+    sources.repositoryUrl = "https://example.org/blob/main/";
+    makeHelp (sources); // the viewport deletes the first one
+
+    docs["lua/a.md"] = "[r](../../../README.md#build) [p](../../PanelProbe.md) [s](../../../Source/x.h) "
+                       "[e](../example/first.panel) [out](../../../../x.md) [m](../missing.md)";
+    ASSERT_TRUE(help->showDocument ("lua/a.md"));
+    for (const juce::String target : { "../../../README.md#build", "../../PanelProbe.md", "../../../Source/x.h",
+                                       "../example/first.panel", "../../../../x.md", "../missing.md" })
+        EXPECT_TRUE(click (target));
+
+    EXPECT_EQ(opened, juce::StringArray ({ "https://example.org/blob/main/README.md#build",
+                                           "https://example.org/blob/main/Doc/PanelProbe.md",
+                                           "https://example.org/blob/main/Source/x.h",
+                                           "https://example.org/blob/main/Doc/manual/example/first.panel" }));
+    EXPECT_EQ(help->getDocumentName(), "lua/a.md");
+}
+
+TEST_F(HelpDocuments, images_are_found_by_their_path_from_the_document)
+{
+    images["images/pic.png"] = filled (200, 100);
+    docs["lua/a.md"] = "![pic](../images/pic.png)";
+    docs["lua/b.md"] = "![pic](images/pic.png)"; // lua/images/pic.png: not there
+    ASSERT_TRUE(help->showDocument ("lua/a.md"));
+    EXPECT_GT(help->getRequiredHeight(), 100);
+    ASSERT_TRUE(help->showDocument ("lua/b.md"));
+    EXPECT_LT(help->getRequiredHeight(), 60);
 }
 
 TEST_F(HelpDocuments, links_in_quotes_and_table_cells_work)
@@ -710,13 +805,136 @@ TEST(HelpWindow, shows_the_document_reuses_the_window_and_back_follows_the_histo
     EXPECT_EQ(window.getHelp().getDocumentName(), "b.md");
 }
 
-TEST(HelpWindow, the_three_help_documents_are_in_binary_data)
+namespace
 {
-    const auto sources = CtrlrGenericHelp::binaryDataSources();
-    for (const char *name : { "Expressions.md", "BulkReadWriteDump.md", "lua-debugger-help.md" })
-        EXPECT_TRUE(sources.document (name).isNotEmpty()) << name;
-    EXPECT_TRUE(sources.document ("not-there.md").isEmpty());
-    EXPECT_TRUE(sources.document ("Doc/Expressions.md").isNotEmpty()); // the directory part is ignored
+const juce::String manualRepository = "https://github.com/damiensellier/CtrlrX/blob/master/";
+
+juce::File repositoryDir() { return juce::File (CTRLRX_REPO_DIR); }
+juce::File manualDir() { return repositoryDir().getChildFile ("Doc/manual"); }
+
+juce::String manualPath (const juce::File &f) { return f.getRelativePathFrom (manualDir()).replaceCharacter ('\\', '/'); }
+
+juce::Array<juce::File> manualDocuments()
+{
+    auto files = manualDir().findChildFiles (juce::File::findFiles, true, "*.md");
+    files.sort();
+    return files;
+}
+
+std::set<juce::String> anchorsOf (const juce::String &markdown)
+{
+    std::set<juce::String> anchors;
+    for (const auto &b : CtrlrMarkdownParser::parseToBlocks (markdown))
+        if (b.anchor.isNotEmpty())
+            anchors.insert (b.anchor);
+    return anchors;
+}
+
+// The targets of the links and images of a document, as written
+juce::StringArray linksOf (const juce::String &markdown, juce::StringArray &images)
+{
+    juce::StringArray targets;
+    for (const auto &b : CtrlrMarkdownParser::parseToBlocks (markdown))
+    {
+        for (const auto &link : b.links)
+            targets.add (link.target);
+        for (const auto &row : b.tableLinks)
+            for (const auto &cell : row)
+                for (const auto &link : cell)
+                    targets.add (link.target);
+        if (b.isImage)
+            images.add (b.imagePath);
+    }
+    return targets;
+}
+} // namespace
+
+// The manual is in the binary, every file at its path in Doc/manual
+TEST(HelpManual, every_file_of_the_manual_is_in_the_binary_by_its_path)
+{
+    const auto sources = CtrlrGenericHelp::manualSources();
+    auto files = manualDocuments();
+    files.addArray (manualDir().getChildFile ("images").findChildFiles (juce::File::findFiles, false, "*.png"));
+    ASSERT_GE(files.size(), 25);
+
+    std::set<juce::String> names;
+    for (const auto &f : files)
+    {
+        const auto path = manualPath (f);
+        if (f.hasFileExtension ("md"))
+            EXPECT_EQ(sources.document (path), f.loadFileAsString()) << path;
+        else
+            EXPECT_TRUE(sources.image (path).isValid()) << path;
+
+        // the manual's BinaryData knows only the file names
+        EXPECT_TRUE(names.insert (f.getFileName()).second) << "two files of the manual are named " << f.getFileName();
+    }
+
+    EXPECT_TRUE(sources.document ("lua/01-lua-guide.md").isNotEmpty());
+    EXPECT_TRUE(sources.document ("01-lua-guide.md").isEmpty()); // by its path, not its name
+    EXPECT_TRUE(sources.document ("README.md").startsWith ("# CtrlrX User Manual")); // not clidebugger's README
+    EXPECT_TRUE(sources.document ("Expressions.md").isEmpty()); // John's pages are in the manual now
+    EXPECT_EQ(sources.rootPath, "Doc/manual");
+    EXPECT_EQ(sources.repositoryUrl, manualRepository);
+}
+
+// Every link of every page goes somewhere: a page of the manual (and its #section), an image,
+// or a file of the repository on GitHub (and its #section, for a Markdown file). Checked here
+// against the source tree.
+TEST(HelpManual, every_link_and_image_of_the_manual_works)
+{
+    const auto sources = CtrlrGenericHelp::manualSources();
+    CtrlrGenericHelp help (sources);
+    int checked = 0;
+
+    for (const auto &f : manualDocuments())
+    {
+        const auto path = manualPath (f);
+        const auto markdown = sources.document (path);
+        juce::StringArray images;
+        const auto targets = linksOf (markdown, images);
+
+        for (const auto &image : images)
+            EXPECT_TRUE(sources.image (CtrlrGenericHelp::resolvePath (path, image)).isValid()) << path << ": " << image;
+
+        for (const auto &target : targets)
+        {
+            ++checked;
+            if (target.startsWith ("https://") || target.startsWith ("http://") || target.startsWith ("mailto:"))
+                continue;
+
+            const auto section = target.fromFirstOccurrenceOf ("#", false, false);
+            const auto linked = target.upToFirstOccurrenceOf ("#", false, false);
+            if (linked.isEmpty())
+            {
+                EXPECT_EQ(anchorsOf (markdown).count (section), 1u) << path << ": " << target;
+                continue;
+            }
+
+            const auto resolved = CtrlrGenericHelp::resolvePath (path, linked);
+            juce::String linkedMarkdown;
+            if (! resolved.startsWith ("..") && resolved.endsWith (".md"))
+            {
+                linkedMarkdown = sources.document (resolved);
+                EXPECT_TRUE(linkedMarkdown.isNotEmpty()) << path << ": " << target << " (no page " << resolved << ")";
+            }
+            else
+            {
+                const auto url = help.repositoryUrlFor (resolved, section);
+                ASSERT_TRUE(url.startsWith (manualRepository)) << path << ": " << target;
+                const auto file = repositoryDir().getChildFile (url.substring (manualRepository.length())
+                                                                    .upToFirstOccurrenceOf ("#", false, false));
+                EXPECT_TRUE(file.existsAsFile()) << path << ": " << target << " (no file " << file.getFullPathName() << ")";
+                if (file.hasFileExtension ("md"))
+                    linkedMarkdown = file.loadFileAsString();
+            }
+
+            if (section.isNotEmpty() && linkedMarkdown.isNotEmpty())
+                EXPECT_EQ(anchorsOf (linkedMarkdown).count (section), 1u) << path << ": " << target << " (no section)";
+        }
+    }
+
+    EXPECT_GT(checked, 250);
 }
 
 /**
@@ -749,7 +967,7 @@ protected:
     }
 };
 
-TEST_F(HelpMenu, help_menu_lists_the_three_documents_after_about)
+TEST_F(HelpMenu, help_menu_lists_the_manual_and_three_places_in_it_after_about)
 {
     juce::Array<int> ids;
     const juce::PopupMenu menu = editor->getMenuForIndex (CtrlrEditor::MenuHelp, "Help");
@@ -757,34 +975,59 @@ TEST_F(HelpMenu, help_menu_lists_the_three_documents_after_about)
         if (it.getItem().itemID != 0)
             ids.add (it.getItem().itemID);
 
-    ASSERT_GE(ids.size(), 4);
+    ASSERT_GE(ids.size(), 5);
     EXPECT_EQ(ids[0], (int) CtrlrEditor::showAboutDialog);
-    EXPECT_EQ(ids[1], (int) CtrlrEditor::showExpressionHelp);
-    EXPECT_EQ(ids[2], (int) CtrlrEditor::showDumpByLuaHelp);
-    EXPECT_EQ(ids[3], (int) CtrlrEditor::showDebuggerHelp);
+    EXPECT_EQ(ids[1], (int) CtrlrEditor::showUserManual);
+    EXPECT_EQ(ids[2], (int) CtrlrEditor::showExpressionHelp);
+    EXPECT_EQ(ids[3], (int) CtrlrEditor::showDumpByLuaHelp);
+    EXPECT_EQ(ids[4], (int) CtrlrEditor::showDebuggerHelp);
 }
 
-TEST_F(HelpMenu, each_command_shows_its_document_in_one_window)
+TEST_F(HelpMenu, each_command_shows_its_page_of_the_manual_in_one_window)
 {
     EXPECT_EQ(editor->getHelpWindow(), nullptr);
 
-    const std::pair<int, const char *> commands[] = { { CtrlrEditor::showExpressionHelp, "Expressions.md" },
-                                                      { CtrlrEditor::showDumpByLuaHelp, "BulkReadWriteDump.md" },
-                                                      { CtrlrEditor::showDebuggerHelp, "lua-debugger-help.md" } };
-    juce::DialogWindow *first = nullptr;
-    for (const auto &[command, document] : commands)
+    struct Command
     {
-        perform (command);
+        int id;
+        const char *page, *section, *title;
+    };
+    const Command commands[] = {
+        { CtrlrEditor::showUserManual, "README.md", "", "CtrlrX User Manual \xe2\x80\x94 Create Your First Panel" },
+        { CtrlrEditor::showExpressionHelp, "05-value-mapping.md", "expression-properties-math-without-lua", "05 \xe2\x80\x94 Value Mapping" },
+        { CtrlrEditor::showDumpByLuaHelp, "08-sending-receiving.md", "bulk-dumps--many-modulators-in-one-message",
+          "08 \xe2\x80\x94 Sending & Receiving MIDI" },
+        { CtrlrEditor::showDebuggerHelp, "lua/03-lua-debugger.md", "", "Lua Debugger" },
+    };
+    juce::DialogWindow *first = nullptr;
+    for (const auto &c : commands)
+    {
+        perform (c.id);
         CtrlrHelpWindow *help = editor->getHelpWindow();
         ASSERT_NE(help, nullptr);
         EXPECT_TRUE(help->isWindowVisible());
-        EXPECT_EQ(help->getHelp().getDocumentName(), document);
-        EXPECT_GT(help->getHelp().getRequiredHeight(), 300) << document;
+        auto &page = help->getHelp();
+        EXPECT_EQ(page.getDocumentName(), c.page);
+        EXPECT_EQ(help->getWindow()->getName(), juce::String (juce::CharPointer_UTF8 (c.title)));
+        EXPECT_GT(page.getRequiredHeight(), 300) << c.page;
+
+        auto *viewport = page.findParentComponentOfClass<juce::Viewport>();
+        ASSERT_NE(viewport, nullptr);
+        if (*c.section != 0)
+        {
+            const float y = page.getSectionY (c.section);
+            ASSERT_GT(y, 0.0f) << c.section;
+            EXPECT_EQ(viewport->getViewPositionY(), juce::jmin (juce::roundToInt (y), page.getHeight() - viewport->getViewHeight()));
+        }
+        else
+        {
+            EXPECT_EQ(viewport->getViewPositionY(), 0);
+        }
+
         if (first == nullptr)
             first = help->getWindow();
         EXPECT_EQ(help->getWindow(), first);
     }
-    EXPECT_EQ(editor->getHelpWindow()->getWindow()->getName(), "Lua Debugger Help");
 }
 
 TEST_F(HelpMenu, closing_the_editor_closes_the_help_window)

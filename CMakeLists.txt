@@ -309,6 +309,7 @@ message(STATUS "CtrlrX: CTRLRX_LTO=${CTRLRX_LTO} (Release only)")
 # -----------------------------------------------------------------------
 target_link_libraries(SharedCode INTERFACE
     Assets  
+    CtrlrManual
     juce_audio_basics
     juce_audio_devices
     juce_audio_formats
