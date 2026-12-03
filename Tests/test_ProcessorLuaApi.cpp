@@ -462,6 +462,12 @@ TEST_F(LuaAsync, popup_menu_paints_with_its_lua_look_and_feel)
 // utils.colourPicker (a real call-out box: it has no test hook)
 // ----------------------------------------------------------------------------------------------
 
+/**
+ * A call-out box closes itself when its process is not the foreground app (JUCE checks it every
+ * 200 ms). Tests share one X display under ctest -j, so the box may lose the focus to another
+ * test's window: the tests don't run the message loop while the box is open, and deliver the
+ * selector's change message themselves.
+ */
 class LuaColourPicker : public LuaAsync
 {
 protected:
@@ -496,7 +502,6 @@ TEST_F(LuaColourPicker, colour_picker_calls_back_on_changes_and_when_it_closes)
                        "utils.colourPicker(nil, target, target, Colour(0xff112233), true, function(c)\n"
                        "  _colours[#_colours + 1] = c\n"
                        "end)"));
-    pump (50);
     juce::CallOutBox *box = openCallOutBox();
     ASSERT_NE(box, nullptr);
     juce::ColourSelector *selector = selectorIn (box);
@@ -504,7 +509,7 @@ TEST_F(LuaColourPicker, colour_picker_calls_back_on_changes_and_when_it_closes)
     EXPECT_EQ(selector->getCurrentColour(), juce::Colour (0xff112233));
 
     selector->setCurrentColour (juce::Colour (0xff445566));
-    pump();
+    selector->dispatchPendingMessages();
     ASSERT_TRUE(runLua("_n, _last = #_colours, _colours[#_colours]"));
     EXPECT_EQ(luaNumber("_n"), 1.0) << "live update";
     EXPECT_EQ(luaString("_last"), "ff445566");
@@ -526,13 +531,13 @@ TEST_F(LuaColourPicker, colour_picker_without_live_update_calls_back_once)
 
     ASSERT_TRUE(runLua("_n = 0\n"
                        "utils.colorPicker(nil, nil, nil, Colour(0xff000000), false, function(c) _n = _n + 1 _c = c end)"));
-    pump (50);
     juce::CallOutBox *box = openCallOutBox();
     ASSERT_NE(box, nullptr);
     selectorIn (box)->setCurrentColour (juce::Colour (0xff00ff00));
-    pump();
+    selectorIn (box)->dispatchPendingMessages();
     EXPECT_EQ(luaNumber("_n"), 0.0);
 
+    ASSERT_EQ(openCallOutBox(), box);
     box->dismiss();
     pump();
     EXPECT_EQ(luaNumber("_n"), 1.0);
@@ -546,12 +551,13 @@ TEST_F(LuaColourPicker, colour_picker_closed_after_its_panel_calls_nothing)
     ASSERT_TRUE(runLua("utils.colourPicker(nil, nil, nil, Colour(0xff000000), true, function(c)\n"
                        "  utils.questionWindowAsync('ran', '', 'OK', 'Cancel', nil)\n"
                        "end)"));
-    pump (50);
     juce::CallOutBox *box = openCallOutBox();
     ASSERT_NE(box, nullptr);
 
     closePanel();
+    ASSERT_EQ(openCallOutBox(), box);
     selectorIn (box)->setCurrentColour (juce::Colour (0xff00ff00));
+    selectorIn (box)->dispatchPendingMessages();
     box->dismiss();
     pump();
     EXPECT_EQ(alertsTitled ("ran"), 0);
