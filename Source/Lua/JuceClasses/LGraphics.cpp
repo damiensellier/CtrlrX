@@ -376,6 +376,15 @@ void LGlyphArrangement::wrapForLua(lua_State *L)
 			.def("removeRangeOfGlyphs", &GlyphArrangement::removeRangeOfGlyphs)
 			.def("stretchRangeOfGlyphs", &GlyphArrangement::stretchRangeOfGlyphs)
 			.def("justifyGlyphs", &GlyphArrangement::justifyGlyphs)
+		,
+		// The last argument of Graphics:drawFittedText() on JUCE 8. From John Goodland's v8.31
+		// (42f952f92), which binds the constructor; the rest is all JUCE 8.0.12 has. The getters return a reference, so they are bound as lambdas.
+		class_<GlyphArrangementOptions>("GlyphArrangementOptions")
+			.def(constructor<>())
+			.def("withLineSpacing", &GlyphArrangementOptions::withLineSpacing)
+			.def("withLineHeightMultiple", &GlyphArrangementOptions::withLineHeightMultiple)
+			.def("getLineSpacing", +[](const GlyphArrangementOptions &o) { return o.getLineSpacing(); })
+			.def("getLineHeightMultiple", +[](const GlyphArrangementOptions &o) { return o.getLineHeightMultiple(); })
 	];
 }
 
@@ -652,9 +661,11 @@ void LPath::wrapForLua (lua_State *L)
 			.def("cubicTo", (void (Path::*)(const Point<float>, const Point<float>, const Point<float>)) &Path::cubicTo)
 			.def("getCurrentPosition", &Path::getCurrentPosition)
 			.def("addRectangle", (void (Path::*)(float, float, float, float)) &Path::addRectangle)
+			.def("addRectangle", (void (Path::*)(Rectangle<float>)) &Path::addRectangle)
 			.def("addRoundedRectangle", (void (Path::*)(float, float, float, float, float)) &Path::addRoundedRectangle)
 			.def("addRoundedRectangle", (void (Path::*)(float, float, float, float, float, float)) &Path::addRoundedRectangle)
 			.def("addRoundedRectangle", (void (Path::*)(float, float, float, float, float, float, bool, bool, bool, bool)) &Path::addRoundedRectangle)
+			.def("addRoundedRectangle", (void (Path::*)(Rectangle<float>, float, float)) &Path::addRoundedRectangle)
 			.def("addTriangle", (void (Path::*)(float, float, float, float, float, float)) &Path::addTriangle)
 			.def("addQuadrilateral", &Path::addQuadrilateral)
 			.def("addEllipse", (void(Path::*)(float, float, float, float))&Path::addEllipse)

@@ -3,6 +3,8 @@
 #include "CtrlrLuaUtils.h"
 #include "CtrlrLog.h"
 #include "JuceClasses/LMemoryBlock.h"
+#include "CtrlrLuaCallback.h"
+#include "CtrlrInlineUtilitiesGUI.h"
 #include <juce_core/juce_core.h>
 
 
@@ -127,8 +129,8 @@ LMemoryBlock *CtrlrLuaUtils::packDsiData (MemoryBlock &dataToPack)
 
 // The Lua alerts below (and utils.askForTextInputWindow) stay blocking: a script gets the answer
 // as the return value, and its code after the call runs once the alert has closed. John Goodland's
-// (dnaldoog) JUCE 8 line runs his AW helpers in a loop that pumps messages until the answer, and
-// adds utils.questionWindowAsync() with a Lua callback (his v8.26).
+// (dnaldoog) JUCE 8 line runs his AW helpers in a loop that pumps messages until the answer.
+// utils.questionWindowAsync() and askForTextInputWindowAsync() are the forms with a Lua callback.
 void CtrlrLuaUtils::warnWindow (const String title, const String message)
 {
 	AlertWindow::showMessageBox (AlertWindow::WarningIcon, title, message);
@@ -143,6 +145,20 @@ bool CtrlrLuaUtils::questionWindow (const String title, const String message, co
 									const String button2Text)
 {
 	return (AlertWindow::showOkCancelBox (AlertWindow::QuestionIcon, title, message, button1Text, button2Text));
+}
+
+// The callback forms of John Goodland's v8.26 and v8.30 (3ce0ef5a6, bc0cca774), on
+// the AW helpers: the alert waits its turn in the alert queue, and the callback runs once the
+// window has closed, through CtrlrLuaCallback.
+void CtrlrLuaUtils::questionWindowAsync (const String title, const String message, const String button1Text,
+										 const String button2Text, luabind::object const &callback)
+{
+	const CtrlrLuaCallback luaCallback (callback, "utils.questionWindowAsync");
+	AW::showOkCancelBox (AlertWindow::QuestionIcon, title, message, button1Text, button2Text, nullptr,
+						 [luaCallback] (bool firstButton) {
+							 luaCallback.call (firstButton);
+							 luaCallback.release();
+						 });
 }
 
 // The Lua file windows below stay blocking: a script gets the answer as the return value (or
@@ -224,6 +240,99 @@ String CtrlrLuaUtils::askForTextInputWindow (const String title, const String me
 	}
 }
 
+void CtrlrLuaUtils::askForTextInputWindowAsync (const String title, const String message, const String initialInputContent,
+												const String onScreenLabel, const bool isPassword, const String button1Text,
+												const String button2Text, luabind::object const &callback)
+{
+	auto w = std::make_unique<AlertWindow> (title, message, AlertWindow::QuestionIcon, nullptr);
+	w->addTextEditor ("userInput", initialInputContent, onScreenLabel, isPassword);
+	w->addButton (button1Text, 1);
+	w->addButton (button2Text, 0);
+
+	const CtrlrLuaCallback luaCallback (callback, "utils.askForTextInputWindowAsync");
+	AW::runModalAsync<AlertWindow> (std::move (w), [luaCallback] (int result, AlertWindow &window) {
+		luaCallback.call (result == 1 ? window.getTextEditorContents ("userInput") : String ("-1"));
+		luaCallback.release();
+	});
+}
+
+namespace
+{
+// The content of the colour picker's call-out box, after John Goodland's v8.0.87 (d3d0590c4,
+// 30efdf8f0). The box deletes it when it closes.
+class ColourPickerContent : public Component, private ChangeListener
+{
+	public:
+		ColourPickerContent (Component *targetLabelComp, Component *repaintTargetComp, const Colour &initialColour,
+							 bool liveUpdate, const CtrlrLuaCallback &luaCallback)
+			: targetLabel (targetLabelComp), repaintTarget (repaintTargetComp), liveUpdateOnDrag (liveUpdate),
+			  callback (luaCallback)
+		{
+			selector.setCurrentColour (initialColour, dontSendNotification);
+			selector.addChangeListener (this);
+			addAndMakeVisible (selector);
+			setSize (300, 380);
+		}
+
+		~ColourPickerContent() override
+		{
+			selector.removeChangeListener (this);
+			const String colour = writeColourToTargets();
+
+			// Lua runs one message later, not inside the box's teardown.
+			const CtrlrLuaCallback luaCallback = callback;
+			MessageManager::callAsync ([luaCallback, colour] {
+				luaCallback.call (colour.toStdString());
+				luaCallback.release();
+			});
+		}
+
+		void resized() override { selector.setBounds (getLocalBounds()); }
+
+	private:
+		void changeListenerCallback (ChangeBroadcaster *source) override
+		{
+			if (source == &selector && liveUpdateOnDrag)
+				callback.call (writeColourToTargets().toStdString());
+		}
+
+		String writeColourToTargets()
+		{
+			const String colour = selector.getCurrentColour().toString();
+
+			if (auto *label = dynamic_cast<Label *> (targetLabel.getComponent()))
+				label->setText (colour, dontSendNotification);
+			else if (targetLabel != nullptr)
+				targetLabel->setName (colour);
+
+			if (repaintTarget != nullptr)
+				repaintTarget->repaint();
+
+			return colour;
+		}
+
+		ColourSelector selector;
+		Component::SafePointer<Component> targetLabel;
+		Component::SafePointer<Component> repaintTarget;
+		const bool liveUpdateOnDrag;
+		CtrlrLuaCallback callback;
+};
+}
+
+void CtrlrLuaUtils::colourPicker (Component *anchorComp, Component *targetLabelComp, Component *repaintTargetComp,
+								  const Colour &initialColour, bool liveUpdate, luabind::object const &callback)
+{
+	const CtrlrLuaCallback luaCallback (callback, "utils.colourPicker");
+	auto content = std::make_unique<ColourPickerContent> (targetLabelComp, repaintTargetComp, initialColour, liveUpdate, luaCallback);
+
+	// With a parent, CallOutBox takes the area in the parent's coordinates (John's version gave it
+	// screen coordinates, so in a plugin window the box opened away from the anchor).
+	Component *parent = anchorComp != nullptr ? anchorComp->getTopLevelComponent() : nullptr;
+	const Rectangle<int> area = anchorComp != nullptr ? parent->getLocalArea (anchorComp, anchorComp->getLocalBounds())
+													  : Rectangle<int> (0, 0, 1, 1);
+	CallOutBox::launchAsynchronously (std::move (content), area, parent);
+}
+
 StringArray CtrlrLuaUtils::getMidiInputDevices() // Update v5.6.35. For JUCE 8
 {
     StringArray devices;
@@ -273,11 +382,13 @@ void CtrlrLuaUtils::wrapForLua (lua_State *L)
 			.def("warnWindow", &CtrlrLuaUtils::warnWindow)
 			.def("infoWindow", &CtrlrLuaUtils::infoWindow)
 			.def("questionWindow", &CtrlrLuaUtils::questionWindow)
+			.def("questionWindowAsync", &CtrlrLuaUtils::questionWindowAsync)
 			.def("openFileWindow", &CtrlrLuaUtils::openFileWindow)
 			.def("openMultipleFilesWindow", &CtrlrLuaUtils::openMultipleFilesWindow)
 			.def("saveFileWindow", &CtrlrLuaUtils::saveFileWindow)
 			.def("getDirectoryWindow", &CtrlrLuaUtils::getDirectoryWindow)
 			.def("askForTextInputWindow", &CtrlrLuaUtils::askForTextInputWindow)
+			.def("askForTextInputWindowAsync", &CtrlrLuaUtils::askForTextInputWindowAsync)
 			.def("getMidiInputDevices", &CtrlrLuaUtils::getMidiInputDevices)
 			.def("getMidiOutputDevices", &CtrlrLuaUtils::getMidiOutputDevices)
 			.def("getVersionMajor", &CtrlrLuaUtils::getVersionMajor)
@@ -289,5 +400,16 @@ void CtrlrLuaUtils::wrapForLua (lua_State *L)
 			.def("get8bitSigned", &CtrlrLuaUtils::get8bitSigned) // Added v5.6.34. Thanks to @dnaldoog
 			.def("base64_encode", &CtrlrLuaUtils::base64_encode) // Added v5.6.34. Thanks to @dnaldoog
 			.def("base64_decode", &CtrlrLuaUtils::base64_decode) // Added v5.6.34. Thanks to @dnaldoog
+			.def("colourPicker", &CtrlrLuaUtils::colourPicker)
+			.def("colorPicker", &CtrlrLuaUtils::colourPicker)
+			.def("colourSelector", &CtrlrLuaUtils::colourPicker)
+			.def("colorSelector", &CtrlrLuaUtils::colourPicker)
+			.scope
+			[
+				def("colourPicker", &CtrlrLuaUtils::colourPicker),
+				def("colorPicker", &CtrlrLuaUtils::colourPicker),
+				def("colourSelector", &CtrlrLuaUtils::colourPicker),
+				def("colorSelector", &CtrlrLuaUtils::colourPicker)
+			]
 	];
 }

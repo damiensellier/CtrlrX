@@ -302,8 +302,13 @@ class CtrlrManager :    public ValueTree::Listener,
 		static bool isWaylandSession()
 		{
 #if JUCE_LINUX
+			// Updated v8.0.100. Any case, and WAYLAND_DISPLAY when XDG_SESSION_TYPE is not set
+			// (some setups don't export it). From John Goodland's v8.48 (706330b86).
 			const char* session = std::getenv("XDG_SESSION_TYPE");
-			return session != nullptr && String(session) == "wayland";
+			if (session != nullptr && String(session).equalsIgnoreCase("wayland"))
+				return true;
+			const char* waylandDisplay = std::getenv("WAYLAND_DISPLAY");
+			return waylandDisplay != nullptr && String(waylandDisplay).isNotEmpty();
 #else
 			return false;
 #endif

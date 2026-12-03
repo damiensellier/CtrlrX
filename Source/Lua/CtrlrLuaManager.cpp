@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "stdafx_luabind.h"
 #include "CtrlrLuaManager.h"
+#include "CtrlrLuaCallback.h"
 #include "CtrlrPanel/CtrlrPanel.h"
 #include "CtrlrPanel/CtrlrPanelEditor.h"
 #include "CtrlrLuaMultiTimer.h"
@@ -94,6 +95,9 @@ CtrlrLuaManager::CtrlrLuaManager(CtrlrPanel& _owner)
 
 CtrlrLuaManager::~CtrlrLuaManager()
 {
+	// Added v8.0.100. Drops the Lua callbacks that dialogs still wait to call, while the state is open.
+	pendingCallbacks.reset();
+
 	deleteAndZero(methodManager);
 
 	if (luaState)
@@ -129,6 +133,13 @@ void CtrlrLuaManager::createLuaState()
 	open(luaState);
 	luabind::bind_class_info(luaState);
 	set_pcall_callback(add_file_and_line);
+
+	pendingCallbacks = std::make_unique<CtrlrLuaPendingCallbacks>(luaState);
+}
+
+int CtrlrLuaManager::getNumPendingCallbacks() const
+{
+	return pendingCallbacks != nullptr ? pendingCallbacks->size() : 0;
 }
 
 void CtrlrLuaManager::createLuaStateAudio()
@@ -1471,6 +1482,7 @@ void CtrlrPanel::wrapForLua(lua_State* L)
 				.def("isLoading", &CtrlrPanel::isLoading)
 				.def("getRestoreState", &CtrlrPanel::getRestoreState)
 				.def("getBootstrapState", &CtrlrPanel::getBootstrapState)
+				.def("isWaylandSession", +[](const CtrlrPanel &) { return CtrlrManager::isWaylandSession(); })
 				.def("isRestoring", &CtrlrPanel::getRestoreState)
 				.def("setRestoreState", &CtrlrPanel::setRestoreState)
 				.def("setProgramState", &CtrlrPanel::setProgramState)

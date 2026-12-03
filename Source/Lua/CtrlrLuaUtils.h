@@ -71,6 +71,13 @@ class CtrlrLuaUtils
 		*/
 		static bool questionWindow (const String title, const String message, const String button1Text, const String button2Text);
 
+		/** @brief questionWindow() that returns at once; callback(true) for the first button, callback(false) for the second, once the window has closed
+
+			@param	callback	a Lua function
+		*/
+		static void questionWindowAsync (const String title, const String message, const String button1Text, const String button2Text,
+										luabind::object const &callback);
+
 		/** @brief Show a messge window with a text input field for the user to type in
 
 			@return Contents of the text input field
@@ -86,6 +93,22 @@ class CtrlrLuaUtils
 		static String askForTextInputWindow (const String title, const String message, const String initialInputContent,
 											const String onScreenLabel, const bool isPassword, const String button1Text,
 											const String button2Text);
+
+		/** @brief askForTextInputWindow() that returns at once; callback(text), or callback("-1") for the second button, once the window has closed
+
+			@param	callback	a Lua function
+		*/
+		static void askForTextInputWindowAsync (const String title, const String message, const String initialInputContent,
+												const String onScreenLabel, const bool isPassword, const String button1Text,
+												const String button2Text, luabind::object const &callback);
+
+		/** @brief Shows a colour selector in a call-out box next to anchorComp. When the box closes, the colour (as "ffrrggbb")
+				goes to targetLabelComp (a Label's text, or another component's name), repaintTargetComp is repainted and
+				callback(colour) runs. With liveUpdate this also happens on every change while the box is open.
+				Each argument but initialColour and liveUpdate may be nil.
+		*/
+		static void colourPicker (Component *anchorComp, Component *targetLabelComp, Component *repaintTargetComp,
+								  const Colour &initialColour, bool liveUpdate, luabind::object const &callback);
 
 		/** @brief Ask for a File to open
 

@@ -64,6 +64,7 @@ void CtrlrLuaManager::wrapJuceClasses(lua_State *L)
 	LAttributedString::wrapForLua(L);
 	LComponentPeer::wrapForLua(L);
 	LGlyphArrangement::wrapForLua(L);
+	LColourSelector::wrapForLua(L);
 	LDrawable::wrapForLua(L);
 	LRelativeCoordinate::wrapForLua(L);
 	LAlertWindow::wrapForLua(L);

@@ -4,12 +4,15 @@
 #include "JuceHeader.h"
 #include "luabind/object_fwd.hpp"
 
+struct lua_State;
+
 class LAlertWindow : public AlertWindow
 {
 	public:
 		LAlertWindow(const String &title, const String &message, AlertIconType iconType);
 		~LAlertWindow();
 		int runModalLoop();
+		void runModalLoopAsync (lua_State *L);
 		void setModalHandler(luabind::object const& _o);
 		ComboBox *getComboBoxComponent(const String &comboName);
 
