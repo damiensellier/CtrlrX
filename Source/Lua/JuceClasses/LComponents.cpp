@@ -1591,6 +1591,10 @@ void LPopupMenu::wrapForLua (lua_State *L)
                 .def("addColumnBreak", &LPopupMenu::addColumnBreak) // Added v5.6.33. @dnaldoog
 				.def("addSectionHeader", &PopupMenu::addSectionHeader)
 				.def("getNumItems", &PopupMenu::getNumItems)
+				// Added v8.0.100. Takes the Lua LookAndFeel class (LookAndFeelBase), which luabind
+				// doesn't know as a juce::LookAndFeel; nil goes back to the default. The menu holds
+				// it weakly. After John Goodland's binding (74596b9eb).
+				.def("setLookAndFeel", +[](PopupMenu &menu, LookAndFeelBase *lookAndFeel) { menu.setLookAndFeel (lookAndFeel); })
 				.def("show", (int(PopupMenu::*)(int, int, int, int))&LPopupMenu::show)
 				.def("show", (int(LPopupMenu::*)(int))&LPopupMenu::show)
 				.def("showAt", (int(LPopupMenu::*)(Component*, int)) &LPopupMenu::showAt)

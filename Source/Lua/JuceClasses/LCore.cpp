@@ -1140,6 +1140,7 @@ void LPluginHostType::wrapForLua(lua_State* L) // Added v5.6.36.
             .def("getHostPath", &PluginHostType::getHostPath)
             .def("getPluginLoadedAs", &PluginHostType::getPluginLoadedAs)
             .def("isAbletonLive", &PluginHostType::isAbletonLive)
+            .def("isArdour", &PluginHostType::isArdour)
             .def("isBitwigStudio", &PluginHostType::isBitwigStudio)
             .def("isCubase", &PluginHostType::isCubase)
             .def("isCubaseBridged", &PluginHostType::isCubaseBridged)
