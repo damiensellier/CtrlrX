@@ -550,6 +550,43 @@ TEST_F(LuaColourPicker, colour_picker_without_live_update_calls_back_once)
     EXPECT_EQ(luaString("_c"), "ff00ff00");
 }
 
+/**
+ * With an anchor, the box goes into the anchor's window and points at the anchor. The window is
+ * put on the desktop away from the screen's origin, so a screen position used as a window
+ * position would put the box far from the anchor.
+ */
+TEST_F(LuaColourPicker, colour_picker_points_at_its_anchor)
+{
+    ASSERT_NE(loadLuaPanel("fixture_lua_state.panel"), nullptr);
+    CtrlrComponent *anchor = panel->getModulator ("target")->getComponent();
+    ASSERT_NE(anchor, nullptr);
+    juce::Component *oldParent = anchor->getParentComponent();
+    const juce::Rectangle<int> oldBounds = anchor->getBounds();
+
+    juce::Component window;
+    window.setBounds (400, 300, 1000, 800);
+    window.addToDesktop (0);
+    window.setVisible (true);
+    window.addAndMakeVisible (anchor);
+    anchor->setBounds (50, 50, 72, 96);
+    ASSERT_TRUE(anchor->isShowing());
+
+    ASSERT_TRUE(runLua("utils.colourPicker(panel:getModulatorByName('target'):getComponent(), nil, nil,\n"
+                       "  Colour(0xff000000), false, nil)"));
+    juce::CallOutBox *box = openCallOutBox();
+    ASSERT_NE(box, nullptr);
+    EXPECT_EQ(box->getParentComponent(), &window);
+    EXPECT_TRUE(box->getBounds().expanded (30).intersects (anchor->getBounds()))
+        << "box " << box->getBounds().toString() << ", anchor " << anchor->getBounds().toString();
+
+    box->dismiss();
+    pump();
+    window.removeChildComponent (anchor);
+    if (oldParent != nullptr)
+        oldParent->addChildComponent (anchor);
+    anchor->setBounds (oldBounds);
+}
+
 TEST_F(LuaColourPicker, colour_picker_closed_after_its_panel_calls_nothing)
 {
     ASSERT_NE(loadLuaPanel("fixture_lua_state.panel"), nullptr);

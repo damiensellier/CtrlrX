@@ -325,8 +325,11 @@ void CtrlrLuaUtils::colourPicker (Component *anchorComp, Component *targetLabelC
 	const CtrlrLuaCallback luaCallback (callback, "utils.colourPicker");
 	auto content = std::make_unique<ColourPickerContent> (targetLabelComp, repaintTargetComp, initialColour, liveUpdate, luaCallback);
 
-	const Rectangle<int> area = anchorComp != nullptr ? anchorComp->getScreenBounds() : Rectangle<int> (0, 0, 1, 1);
+	// With a parent, CallOutBox takes the area in the parent's coordinates (John's version gave it
+	// screen coordinates, so in a plugin window the box opened away from the anchor).
 	Component *parent = anchorComp != nullptr ? anchorComp->getTopLevelComponent() : nullptr;
+	const Rectangle<int> area = anchorComp != nullptr ? parent->getLocalArea (anchorComp, anchorComp->getLocalBounds())
+													  : Rectangle<int> (0, 0, 1, 1);
 	CallOutBox::launchAsynchronously (std::move (content), area, parent);
 }
 
