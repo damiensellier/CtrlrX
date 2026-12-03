@@ -77,6 +77,7 @@ The panel. Reach controls, send MIDI, manage state.
 | `getBootstrapState()` | True during the initial **bootstrap** (first construction) — a *separate* one-time startup state. |
 | `setRestoreState(...)` | Set the restore flag (rarely needed from scripts). |
 | `isLoading()` *(5.6.36+)* | **The single "is the panel busy loading right now?" check.** Combines restore + program + bootstrap states (plus a short post-bootstrap cooldown). Not present in earlier versions of CtrlrX. |
+| `isWaylandSession()` *(8.0.100+)* | True on Linux when the desktop session is Wayland (`XDG_SESSION_TYPE` is `wayland`, or only `WAYLAND_DISPLAY` is set). Always false on Windows and macOS. |
 
 > ⚠️ **Guarding a method so it doesn't fire during load** (the common reason to check these). A method
 > that sends MIDI or touches other controls usually should **do nothing** while the panel is still
@@ -331,9 +332,39 @@ A `CtrlrMIDIDevice` offers: `openDevice()`, `closeDevice()`, `sendMidiMessage()`
 | Group | Methods |
 |---|---|
 | **Dialogs** | `warnWindow()`, `infoWindow()`, `questionWindow()`, `askForTextInputWindow()`, `openFileWindow()`, `openMultipleFilesWindow()`, `saveFileWindow()`, `getDirectoryWindow()` |
+| **Dialogs that return at once** *(8.0.100+)* | `questionWindowAsync()`, `askForTextInputWindowAsync()` (see [below](#dialogs-and-menus-that-return-at-once)) |
+| **Colour picker** *(8.0.100+)* | `colourPicker()` (also `colorPicker()`, `colourSelector()`, `colorSelector()`) |
 | **Encoding / data** | `base64_encode()`, `base64_decode()`, `packDsiData()`, `unpackDsiData()`, `get8bitSigned()`, `get16bitSigned()` |
 | **MIDI lists** | `getMidiInputDevices()`, `getMidiOutputDevices()` |
 | **Version / misc** | `getVersionMajor()`, `getVersionMinor()`, `getVersionRevision()`, `getVersionString()`, `getPi()` |
+
+### Dialogs and menus that return at once
+
+*(8.0.100+)* The dialogs above wait for the answer: the script stops until the window closes. These
+forms return at once and call a Lua function with the answer once the window has closed:
+
+| Call | The function gets |
+|---|---|
+| `utils.questionWindowAsync(title, message, button1, button2, fn)` | `true` for button 1, `false` for button 2 |
+| `utils.askForTextInputWindowAsync(title, message, text, label, isPassword, button1, button2, fn)` | the text, or `"-1"` for button 2 |
+| `menu:showAsync(fn)`, `menu:showAsync(itemThatMustBeVisible, minimumWidth, maximumNumColumns, itemHeight, fn)` | the chosen item ID; **not called** when the menu is closed without a choice |
+| `menu:showAtAsync(component, fn)`, `menu:showAtAsync(component, itemHeight, fn)` | the chosen item ID, or `0` when the menu is closed without a choice |
+| `window:runModalLoopAsync()` (an `AlertWindow`) | the function set with `window:setModalHandler(fn)` gets `(result, window)` |
+| `utils.colourPicker(anchor, target, repaintTarget, colour, liveUpdate, fn)` | the colour as `"ffrrggbb"` when the picker closes, and on every change with `liveUpdate` |
+
+> ```lua
+> utils.questionWindowAsync("Delete", "Delete this patch?", "Delete", "Cancel", function(ok)
+>     if ok then deletePatch() end
+> end)
+> -- the code here runs before the answer
+> ```
+
+- The function runs once the window has closed, never inside the call.
+- If the panel closes first, the function is not called.
+- A Lua error in the function shows a *Callback error* alert.
+- The colour picker opens next to `anchor`. When it closes, the colour goes to `target` (the text
+  of a JUCE `Label`, or the name of another component) and `repaintTarget` is repainted.
+  `anchor`, `target`, `repaintTarget` and `fn` may be `nil`.
 
 ## CtrlrLuaMultiTimer (`timer`)
 
@@ -465,11 +496,11 @@ authors:
 | Area | Classes |
 |---|---|
 | **Files & data** | `File`, `MemoryBlock`, `MemoryInputStream`, `ZipFile`, `GZIPDecompressorInputStream` |
-| **Graphics** | `Graphics`, `Image`, `Colour`, `ColourGradient`, `Font`, `Path`, `AffineTransform`, `Rectangle`, `Point`, `Line`, `Justification`, `PathStrokeType` |
+| **Graphics** | `Graphics`, `Image`, `Colour`, `ColourGradient`, `Font`, `Path`, `AffineTransform`, `Rectangle`, `Point`, `Line`, `Justification`, `PathStrokeType`, `GlyphArrangementOptions` (the last argument of `g:drawFittedText()`, 8.0.100+) |
 | **MIDI & audio** | `MidiMessage`, `MidiBuffer`, `AudioSampleBuffer`, `AudioFormatManager`, `AudioThumbnail`, audio format readers/writers |
 | **Math / util** | `Random`, `Range`, `Time`, `String`, `StringArray`, `BigInteger`, `var`, `ValueTree`, `Expression` |
 | **XML** | `XmlElement`, `XmlDocument` |
-| **UI / input** | `Component`, `PopupMenu`, `AlertWindow`, `MouseEvent`, `KeyPress`, `ModifierKeys`, `LookAndFeelBase` |
+| **UI / input** | `Component`, `PopupMenu`, `AlertWindow`, `MouseEvent`, `KeyPress`, `ModifierKeys`, `LookAndFeelBase`, `ColourSelector` (8.0.100+) |
 
 > 💡 Tip: `Colour` is handy in paint callbacks — e.g. `g:setColour(Colour(0xFF303030))`.
 
