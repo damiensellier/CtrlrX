@@ -448,8 +448,14 @@ TEST_F(LuaAsync, popup_menu_paints_with_its_lua_look_and_feel)
                        "m:addItem(1, 'One', true, false)\n"
                        "m:setLookAndFeel(lf)\n"
                        "m:showAsync(function(r) _chosen = r end)"));
-    for (int i = 0; i < 40 && luaIsNil ("_painted"); ++i)
-        pump (50);
+
+    // The menu window exists now, on the desktop. It is painted here, not by the window system:
+    // a menu also closes itself when its process loses the focus (ctest -j, CI runners).
+    auto &desktop = juce::Desktop::getInstance();
+    ASSERT_GT(desktop.getNumComponents(), 0);
+    juce::Component *menuWindow = desktop.getComponent (desktop.getNumComponents() - 1);
+    ASSERT_NE(menuWindow, nullptr);
+    menuWindow->createComponentSnapshot (menuWindow->getLocalBounds());
     EXPECT_FALSE(luaIsNil ("_painted")) << "the Lua drawPopupMenuBackground did not run";
 
     juce::PopupMenu::dismissAllActiveMenus();
