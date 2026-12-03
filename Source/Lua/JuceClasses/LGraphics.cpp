@@ -377,9 +377,8 @@ void LGlyphArrangement::wrapForLua(lua_State *L)
 			.def("stretchRangeOfGlyphs", &GlyphArrangement::stretchRangeOfGlyphs)
 			.def("justifyGlyphs", &GlyphArrangement::justifyGlyphs)
 		,
-		// Added v8.0.100. The last argument of Graphics:drawFittedText() on JUCE 8. From John
-		// Goodland's v8.31 (42f952f92), which binds the constructor; the rest is all JUCE 8.0.12
-		// has. The getters return a reference, so they are bound as lambdas.
+		// The last argument of Graphics:drawFittedText() on JUCE 8. From John Goodland's v8.31
+		// (42f952f92), which binds the constructor; the rest is all JUCE 8.0.12 has. The getters return a reference, so they are bound as lambdas.
 		class_<GlyphArrangementOptions>("GlyphArrangementOptions")
 			.def(constructor<>())
 			.def("withLineSpacing", &GlyphArrangementOptions::withLineSpacing)

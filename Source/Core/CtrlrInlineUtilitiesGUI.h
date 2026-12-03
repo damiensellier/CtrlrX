@@ -486,6 +486,29 @@ namespace AW
 
         held->enterModalState (true, juce::ModalCallbackFunction::create (finish), false);
     }
+
+    // The same for a window that someone else owns (an AlertWindow a Lua script made). The
+    // callback gets only the result: the owner may have deleted the window by then.
+    inline void runModalAsync (juce::Component &window, std::function<void (int)> callback)
+    {
+        juce::Component::SafePointer<juce::Component> safeWindow (&window);
+        const auto finish = [safeWindow, callback] (int result) {
+            if (safeWindow != nullptr)
+                safeWindow->setVisible (false);
+            callBackLater (callback, result);
+        };
+
+        if (const TestAnswer &hook = testAnswer())
+        {
+            Request request;
+            request.title = window.getName();
+            request.window = &window;
+            finish (hook (request));
+            return;
+        }
+
+        window.enterModalState (true, juce::ModalCallbackFunction::create (finish), false);
+    }
 }
 
 #endif

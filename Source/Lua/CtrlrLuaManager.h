@@ -13,6 +13,7 @@ class CtrlrLuaAudioConverter;
 class CtrlrLuaUtils;
 class CtrlrLuaMultiTimer;
 class CtrlrLuaDebugger;
+class CtrlrLuaPendingCallbacks;
 
 class CtrlrLuaManager : public ValueTree::Listener
 {
@@ -56,6 +57,7 @@ class CtrlrLuaManager : public ValueTree::Listener
 		CtrlrLuaMethodManager &getMethodManager();
         CtrlrLuaDebugger &getDebugger();
 		const bool isLuaDisabled();
+		int getNumPendingCallbacks() const;
 
 	private:
 		JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CtrlrLuaManager);
@@ -71,6 +73,7 @@ class CtrlrLuaManager : public ValueTree::Listener
 		CtrlrLuaAudioConverter *audioConverter;
 		CtrlrLuaDebugger *ctrlrLuaDebugger;
 		LAudioFormatManager *luaAudioFormatManager;
+		std::unique_ptr<CtrlrLuaPendingCallbacks> pendingCallbacks;
 };
 
 #endif

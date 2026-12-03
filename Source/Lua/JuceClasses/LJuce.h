@@ -15,6 +15,7 @@
 #include "LAudioSampleBuffer.h"
 #include "LBigInteger.h"
 #include "LColourGradient.h"
+#include "LColourSelector.h"
 #include "LColour.h"
 #include "LComponent.h"
 #include "LFile.h"

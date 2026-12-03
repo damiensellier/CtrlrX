@@ -2,6 +2,8 @@
 #include "stdafx_luabind.h"
 #include "LJuce.h"
 #include "CtrlrLog.h"
+#include "CtrlrLuaCallback.h"
+#include "CtrlrInlineUtilitiesGUI.h"
 
 LAlertWindow::LAlertWindow(const String &title, const String &message, AlertIconType iconType)
 	: AlertWindow(title,message,iconType,nullptr)
@@ -15,6 +17,7 @@ LAlertWindow::~LAlertWindow()
 // AlertWindow's Lua methods stay blocking: a script gets the answer as the return value (and
 // runModalLoop() calls the modal handler before it returns). John Goodland's (dnaldoog) JUCE 8 line
 // shows these asynchronously, or in a loop that pumps messages until the answer (his v8.04).
+// runModalLoopAsync() is the form that returns at once.
 void LAlertWindow::showMessageBox (AlertIconType iconType, const String& title, const String& message, const String& buttonText)
 {
 	AlertWindow::showMessageBox (iconType, title, message, buttonText, nullptr);
@@ -68,6 +71,21 @@ int LAlertWindow::runModalLoop()
 	return (ret);
 }
 
+// From John Goodland's v8.04 (439f42a7a, 58f0dd36a): shows the window modal and returns at
+// once. Once it has closed, it is hidden and the modal handler runs with (result,
+// window). The callback keeps the window's Lua object (argument 1), so Lua can't collect the
+// window while it is open.
+void LAlertWindow::runModalLoopAsync (lua_State *L)
+{
+	const CtrlrLuaCallback luaCallback (o, "AlertWindow modal handler", luabind::object (luabind::from_stack (L, 1)));
+	Component::SafePointer<LAlertWindow> window (this);
+	AW::runModalAsync (*this, [luaCallback, window] (int result) {
+		if (window != nullptr)
+			luaCallback.call (result, window.getComponent());
+		luaCallback.release();
+	});
+}
+
 void LAlertWindow::setModalHandler(luabind::object const& _o)
 {
 	o = _o;
@@ -102,6 +120,7 @@ void LAlertWindow::wrapForLua (lua_State *L)
 			.def("containsAnyExtraComponents", &AlertWindow::containsAnyExtraComponents)
 			.def("setModalHandler", &LAlertWindow::setModalHandler)
 			.def("runModalLoop", &LAlertWindow::runModalLoop)
+			.def("runModalLoopAsync", &LAlertWindow::runModalLoopAsync)
 			.def("exitModalState", &Component::exitModalState)
             .enum_("AlertIconType")
             [
@@ -1536,7 +1555,8 @@ LPopupMenu::LPopupMenu()
 // Lua's PopupMenu:show() and showAt() stay blocking: a script gets the chosen item as the return
 // value, and that works on JUCE 8 (JUCE_MODAL_LOOPS_PERMITTED). John Goodland's (dnaldoog) JUCE 8
 // line has forms that pump the message loop around showMenuAsync() instead (his v8.71,
-// PU::showMenuSync, showMenuSyncAtComponent and showMenuSyncAtArea).
+// PU::showMenuSync, showMenuSyncAtComponent and showMenuSyncAtArea). showAsync() and showAtAsync()
+// below are the forms that return at once.
 int LPopupMenu::show(int itemIDThatMustBeVisible,
               int minimumWidth,
               int maximumNumColumns,
@@ -1570,6 +1590,55 @@ int LPopupMenu::showAt(Rectangle<int> &areaToAttachTo, int standardItemHeight)
     return (PopupMenu::showAt (areaToAttachTo, -1, -1, -1, standardItemHeight, nullptr));
 }
 
+// John Goodland's async forms (his v8.04 to v8.21: 1dbf340e6, 30a3966b6,
+// 20722e90e), on the PU helper: the callback runs once the menu has closed. As on his line,
+// showAsync() calls back only when an item was chosen, showAtAsync() also with 0 when the menu was
+// dismissed.
+static void showMenuWithLuaCallback (const PopupMenu &menu, const PopupMenu::Options &options,
+									 const luabind::object &callback, const String &name, bool callBackOnDismiss)
+{
+	const CtrlrLuaCallback luaCallback (callback, name);
+	PU::showMenuAsync (menu, options, [luaCallback, callBackOnDismiss] (int result) {
+		if (result != 0 || callBackOnDismiss)
+			luaCallback.call (result);
+		luaCallback.release();
+	});
+}
+
+static void LPopupMenu_showAsync (const PopupMenu &menu, luabind::object const &callback)
+{
+	showMenuWithLuaCallback (menu, PopupMenu::Options(), callback, "PopupMenu:showAsync", false);
+}
+
+static void LPopupMenu_showAsyncWithOptions (const PopupMenu &menu, int itemIDThatMustBeVisible, int minimumWidth,
+											 int maximumNumColumns, int standardItemHeight, luabind::object const &callback)
+{
+	PopupMenu::Options options = PopupMenu::Options()
+									 .withMinimumWidth (minimumWidth)
+									 .withMaximumNumColumns (maximumNumColumns)
+									 .withStandardItemHeight (standardItemHeight);
+	if (itemIDThatMustBeVisible > 0)
+		options = options.withItemThatMustBeVisible (itemIDThatMustBeVisible);
+	showMenuWithLuaCallback (menu, options, callback, "PopupMenu:showAsync", false);
+}
+
+static void LPopupMenu_showAtAsync (const PopupMenu &menu, Component *target, luabind::object const &callback)
+{
+	PopupMenu::Options options;
+	if (target != nullptr)
+		options = options.withTargetComponent (target);
+	showMenuWithLuaCallback (menu, options, callback, "PopupMenu:showAtAsync", true);
+}
+
+static void LPopupMenu_showAtAsyncWithHeight (const PopupMenu &menu, Component *target, int standardItemHeight,
+											  luabind::object const &callback)
+{
+	PopupMenu::Options options = PopupMenu::Options().withStandardItemHeight (standardItemHeight);
+	if (target != nullptr)
+		options = options.withTargetComponent (target);
+	showMenuWithLuaCallback (menu, options, callback, "PopupMenu:showAtAsync", true);
+}
+
 void LPopupMenu::wrapForLua (lua_State *L)
 {
 	using namespace luabind;
@@ -1591,7 +1660,7 @@ void LPopupMenu::wrapForLua (lua_State *L)
                 .def("addColumnBreak", &LPopupMenu::addColumnBreak) // Added v5.6.33. @dnaldoog
 				.def("addSectionHeader", &PopupMenu::addSectionHeader)
 				.def("getNumItems", &PopupMenu::getNumItems)
-				// Added v8.0.100. Takes the Lua LookAndFeel class (LookAndFeelBase), which luabind
+				// Takes the Lua LookAndFeel class (LookAndFeelBase), which luabind
 				// doesn't know as a juce::LookAndFeel; nil goes back to the default. The menu holds
 				// it weakly. After John Goodland's binding (74596b9eb).
 				.def("setLookAndFeel", +[](PopupMenu &menu, LookAndFeelBase *lookAndFeel) { menu.setLookAndFeel (lookAndFeel); })
@@ -1599,6 +1668,10 @@ void LPopupMenu::wrapForLua (lua_State *L)
 				.def("show", (int(LPopupMenu::*)(int))&LPopupMenu::show)
 				.def("showAt", (int(LPopupMenu::*)(Component*, int)) &LPopupMenu::showAt)
 				.def("showAt", (int(LPopupMenu::*)(Rectangle<int> &, int)) &LPopupMenu::showAt)
+				.def("showAsync", &LPopupMenu_showAsync)
+				.def("showAsync", &LPopupMenu_showAsyncWithOptions)
+				.def("showAtAsync", &LPopupMenu_showAtAsync)
+				.def("showAtAsync", &LPopupMenu_showAtAsyncWithHeight)
 	];
 }
 
