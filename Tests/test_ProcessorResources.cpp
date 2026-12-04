@@ -4,6 +4,7 @@
 #include "CtrlrPanel/CtrlrPanelEditor.h"
 #include "CtrlrPanel/CtrlrPanelResource.h"
 #include "CtrlrPanel/CtrlrPanelResourceManager.h"
+#include "Native/CtrlrNative.h"
 
 /**
  * Resources embedded in a panel (.bpanelz, exported instance) are written to the panel's folder in
@@ -64,6 +65,17 @@ protected:
         juce::ValueTree list (Ids::resourceExportList);
         list.addChild (resource.createCopy(), -1, nullptr);
         tree.addChild (list, -1, nullptr);
+        return processor->getManager().addPanel (tree, true);
+    }
+
+    // The fixture panel under this test's UID without embedded resources: the panel of an
+    // exported instance, which takes its resources from CtrlrManager::getInstanceResourcesTree().
+    CtrlrPanel *loadInstancePanel()
+    {
+        juce::ValueTree tree = CtrlrPanel::openXmlPanel (juce::File::getCurrentWorkingDirectory().getChildFile ("fixtures/fixture_lua_values.panel"));
+        if (! tree.isValid())
+            return nullptr;
+        tree.setProperty (Ids::panelUID, uid, nullptr);
         return processor->getManager().addPanel (tree, true);
     }
 
@@ -176,4 +188,136 @@ TEST_F(PanelResources, resource_hash_is_the_hash_of_the_embedded_text)
     CtrlrPanelResource *resource = panel->getResourceManager().getResource ("settings");
     ASSERT_NE(resource, nullptr);
     EXPECT_EQ(resource->getHashCode(), (juce::int64) (int) data.toBase64Encoding().hashCode64());
+}
+
+/**
+ * An exported instance carries its resources in its binary. The first start imports them and,
+ * once the panel has loaded, writes the marker .delete_me_to_reload_resources next to the
+ * settings; later starts skip the import. The marker holds a fingerprint of the embedded
+ * resources, so the first start of a new build of the panel imports them again. Each test keeps
+ * its settings (and so the marker and the panel folders) in a temporary folder of its own.
+ */
+class InstanceResources : public PanelResources
+{
+protected:
+    // The binary's embedded resources, as CtrlrNative::getDefaultResources() reads them.
+    struct EmbeddedResources : public CtrlrNative
+    {
+        juce::MemoryBlock data;
+        const juce::Result getDefaultResources (juce::MemoryBlock &out) override
+        {
+            out = data;
+            return juce::Result::ok();
+        }
+    } binary;
+
+    juce::File settingsFolder;
+
+    void SetUp() override
+    {
+        PanelResources::SetUp();
+        settingsFolder = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                             .getChildFile ("ctrlrx_instance_" + juce::Uuid().toString());
+        ASSERT_TRUE(settingsFolder.createDirectory().wasOk());
+        juce::PropertiesFile::Options options;
+        options.applicationName = "CtrlrX";
+        options.filenameSuffix = ".settings";
+        options.folderName = settingsFolder.getFullPathName();
+        options.osxLibrarySubFolder = "Application Support";
+        processor->getManager().getCtrlrProperties().getProperties().setStorageParameters (options);
+        ASSERT_EQ(marker().getParentDirectory(), settingsFolder);
+    }
+
+    void TearDown() override
+    {
+        PanelResources::TearDown();
+        settingsFolder.deleteRecursively();
+    }
+
+    juce::File marker() { return processor->getManager().getInstanceResourcesMarkerFile(); }
+
+    // An export's resources section: the resource list, gzipped.
+    static juce::MemoryBlock exportedResources (const juce::ValueTree &resource)
+    {
+        juce::ValueTree list (Ids::resourceExportList);
+        list.addChild (resource.createCopy(), -1, nullptr);
+        juce::MemoryOutputStream out;
+        {
+            juce::GZIPCompressorOutputStream gzip (out);
+            list.writeToStream (gzip);
+        }
+        return out.getMemoryBlock();
+    }
+
+    // A start of the instance: true when it imports the embedded resources.
+    bool startImports()
+    {
+        CtrlrManager &manager = processor->getManager();
+        manager.getInstanceResourcesTree() = juce::ValueTree();
+        EXPECT_TRUE(manager.importInstanceResources (&binary).wasOk());
+        return manager.getInstanceResourcesTree().isValid();
+    }
+
+    void panelLoaded() { processor->getManager().markInstanceResourcesImported(); }
+};
+
+TEST_F(InstanceResources, a_build_imports_its_resources_once)
+{
+    binary.data = exportedResources (embedded ("settings", "settings.bin", bytes ("aaaa")));
+    EXPECT_TRUE(startImports());
+    EXPECT_FALSE(marker().exists()) << "the marker is written once the panel has loaded";
+    EXPECT_TRUE(startImports()) << "the panel never loaded: import again";
+    panelLoaded();
+    EXPECT_TRUE(marker().existsAsFile());
+    EXPECT_FALSE(startImports());
+}
+
+// An upgrade: the user installs a new build of the exported panel. 5.6.37's marker was a plain
+// file, so the new build's resources were never imported.
+TEST_F(InstanceResources, a_new_build_imports_its_resources_again)
+{
+    binary.data = exportedResources (embedded ("settings", "settings.bin", bytes ("aaaa")));
+    ASSERT_TRUE(startImports());
+    panelLoaded();
+
+    binary.data = exportedResources (embedded ("settings", "settings.bin", bytes ("bbbb")));
+    EXPECT_TRUE(startImports());
+    panelLoaded();
+    EXPECT_FALSE(startImports());
+}
+
+// The marker of an older build is an empty file: the first start of this build imports once.
+TEST_F(InstanceResources, an_older_builds_marker_imports_once)
+{
+    ASSERT_TRUE(marker().create().wasOk());
+    binary.data = exportedResources (embedded ("settings", "settings.bin", bytes ("aaaa")));
+    EXPECT_TRUE(startImports());
+    panelLoaded();
+    EXPECT_FALSE(startImports());
+}
+
+TEST_F(InstanceResources, a_deleted_marker_imports_again)
+{
+    binary.data = exportedResources (embedded ("settings", "settings.bin", bytes ("aaaa")));
+    ASSERT_TRUE(startImports());
+    panelLoaded();
+    ASSERT_TRUE(marker().deleteFile());
+    EXPECT_TRUE(startImports());
+}
+
+// The whole path: an upgrade with a changed image of the same size shows the new image.
+TEST_F(InstanceResources, an_upgrade_shows_the_new_image)
+{
+    binary.data = exportedResources (embedded ("background", "background.png", png (juce::Colours::red)));
+    ASSERT_TRUE(startImports());
+    CtrlrPanel *first = loadInstancePanel();
+    ASSERT_NE(first, nullptr);
+    ASSERT_EQ(first->getResourceManager().getResourceAsImage ("background").getPixelAt (0, 0), juce::Colours::red);
+    panelLoaded();
+
+    binary.data = exportedResources (embedded ("background", "background.png", png (juce::Colours::blue)));
+    startImports();
+    CtrlrPanel *second = loadInstancePanel();
+    ASSERT_NE(second, nullptr);
+    EXPECT_EQ(second->getResourceManager().getResourceAsImage ("background").getPixelAt (0, 0), juce::Colours::blue);
 }

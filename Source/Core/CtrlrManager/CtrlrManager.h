@@ -337,6 +337,8 @@ class CtrlrManager :    public ValueTree::Listener,
 		const bool isSingleInstance() const;
 		XmlElement *saveState();
 		Result importInstanceResources(CtrlrNative *native);
+		File getInstanceResourcesMarkerFile();
+		void markInstanceResourcesImported();
 		ValueTree &getInstanceTree();
 		ValueTree &getInstanceResourcesTree();
 		void openPanelInternal(const File &fileToOpen);
@@ -354,8 +356,6 @@ class CtrlrManager :    public ValueTree::Listener,
 		Result createInstancePanel();
 		CtrlrPanel *addPanelNoLicenseCheck(const ValueTree &savedState, const bool showUI);
 		void restoreInstanceState(const ValueTree &instanceState);
-		File getInstanceResourcesMarkerFile();
-		void markInstanceResourcesImported();
 
 		void openPanelInternal(const ValueTree &panelTree);
 		ApplicationCommandManager commandManager;
@@ -380,6 +380,7 @@ class CtrlrManager :    public ValueTree::Listener,
 		std::unique_ptr <CtrlrFontManager> ctrlrFontManager;
 		ValueTree ctrlrPlayerInstanceTree;
 		ValueTree ctrlrPlayerInstanceResources;
+		String instanceResourcesFingerprint; // of the resources in this binary; the marker holds it
 		bool instanceLicensePending = false; // the licence question of addInstancePanel() is open
 		ValueTree pendingInstanceState;     // host state that came while it was open
 		CtrlrModulator *invalidModulator;
