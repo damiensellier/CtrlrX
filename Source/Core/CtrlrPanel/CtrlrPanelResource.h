@@ -41,6 +41,7 @@ class CtrlrPanelResource : public ValueTree::Listener
 		CtrlrPanelResourceType getType();
 		const String getTypeDescription();
 		bool reloadFromSourceFile();
+		void dataFileChanged();
 		ValueTree &getResourceTree();
 		Time getLoadedTime();
 		void setProperty (const Identifier& name, const var &newValue, const bool isUndoable=true);

@@ -259,10 +259,23 @@ Result CtrlrPanelResourceManager::importResource (const ValueTree &resourceTree)
 
 		if (hit)
 		{
-			if (!memNull)
-				return Result::ok();
+			if (memNull)
+			{
+				Result added = addResource(cachedDest, resourceTree.getProperty(Ids::resourceName));
+				if (!added.wasOk())
+					return added;
+			}
 
-			return addResource(cachedDest, resourceTree.getProperty(Ids::resourceName));
+			// Updated v8.0.100. The same size is not the same content: a hit also needs the same
+			// content hash. The resource's hash is the hash of the base64 text the panel embeds
+			// (computeContentHash(), cut to an int), so no decode is needed. Different content goes
+			// on to the rewrite below.
+			const String incomingData = resourceTree.getProperty(Ids::resourceData).toString();
+			CtrlrPanelResource *cached = getResource(resourceName);
+
+			if (cached == nullptr || incomingData.isEmpty()
+				|| (int) incomingData.hashCode64() == (int) cached->getHashCode())
+				return Result::ok();
 		}
 	}
 	
@@ -284,7 +297,10 @@ Result CtrlrPanelResourceManager::importResource (const ValueTree &resourceTree)
 								+ " failed to decode base64 encoded data");
 		
 		// Only overwrite if content has actually changed
-		int64 incomingHash = (int64) resourceTree.getProperty(Ids::resourceHash);
+		// int64 incomingHash = (int64) resourceTree.getProperty(Ids::resourceHash);
+		// The stored resourceHash can be old (reloadFromSourceFile() stores a path and time hash):
+		// hash the embedded text, as the check above.
+		int64 incomingHash = (int) resourceTree.getProperty(Ids::resourceData).toString().hashCode64();
 		int64 cachedHash   = getResource(resourceName)->getHashCode();
 		_DBG("importResource: [" + resourceName + "] incomingHash=" + String(incomingHash)
 			 + " cachedHash=" + String(cachedHash));
@@ -307,6 +323,10 @@ Result CtrlrPanelResourceManager::importResource (const ValueTree &resourceTree)
 			return Result::fail("ImportResource can't replace file contents with new data, resource: "
 								+ resourceDest.getFullPathName());
 		
+		// The loaded resource read the old file: its data, size and hash (the image cache key).
+		if (getResource(resourceName)->getFile() == resourceDest)
+			getResource(resourceName)->dataFileChanged();
+
 		_DBG("importResource: [" + resourceName + "] overwritten on disk OK: "
 			 + resourceDest.getFullPathName());
 		return Result::ok();
