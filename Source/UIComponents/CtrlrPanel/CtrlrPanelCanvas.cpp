@@ -83,6 +83,10 @@ void CtrlrPanelCanvas::paint (Graphics& g)
 			g.setTiledImageFill (ctrlrPanelBackgroundImage, 0, 0, (float)getOwner().getProperty (Ids::uiPanelImageAlpha)/255.0f);
 			g.fillAll();
 		}
+		else if (ctrlrPanelBackgroundSvg != nullptr)
+		{
+			paintSvgBackground (g);
+		}
 		else
 		{
 			g.drawImageWithin (ctrlrPanelBackgroundImage,
@@ -124,6 +128,29 @@ void CtrlrPanelCanvas::paint (Graphics& g)
         lassoComponent.setColour (decltype(lassoComponent)::ColourIds::lassoOutlineColourId, findColour(PopupMenu::highlightedBackgroundColourId));
 	}
     //[/UserPaint]
+}
+
+// Added v8.0.100. An SVG background is placed as the image of its own size would be (the panel's
+// image layout), but drawn at the size it takes on screen, so it stays sharp when the panel is
+// resized or zoomed. The drawing is cached and made again only when that size changes.
+void CtrlrPanelCanvas::paintSvgBackground (Graphics &g)
+{
+	const Rectangle<float> natural (0.0f, 0.0f, (float)jmax (1, ctrlrPanelBackgroundSvg->getWidth()), (float)jmax (1, ctrlrPanelBackgroundSvg->getHeight()));
+	const Rectangle<float> area = RectanglePlacement ((int)getOwner().getProperty (Ids::uiPanelImageLayout)).appliedTo (natural, getLocalBounds().toFloat());
+	const Rectangle<int> pixels = (area * g.getInternalContext().getPhysicalPixelScaleFactor()).getSmallestIntegerContainer();
+
+	if (pixels.isEmpty())
+		return;
+
+	if (ctrlrPanelBackgroundSvgImage.getBounds().getWidth() != pixels.getWidth()
+		|| ctrlrPanelBackgroundSvgImage.getBounds().getHeight() != pixels.getHeight())
+	{
+		ctrlrPanelBackgroundSvgImage = Image (Image::ARGB, pixels.getWidth(), pixels.getHeight(), true);
+		Graphics svgGraphics (ctrlrPanelBackgroundSvgImage);
+		ctrlrPanelBackgroundSvg->drawWithin (svgGraphics, ctrlrPanelBackgroundSvgImage.getBounds().toFloat(), RectanglePlacement::stretchToFit, 1.0f);
+	}
+
+	g.drawImage (ctrlrPanelBackgroundSvgImage, area);
 }
 
 void CtrlrPanelCanvas::resized()
@@ -809,13 +836,18 @@ void CtrlrPanelCanvas::valueTreePropertyChanged (ValueTree &treeWhosePropertyHas
 {
 	if (property == Ids::uiPanelImageResource)
 	{
+		ctrlrPanelBackgroundSvgImage = Image();
+
 		if (treeWhosePropertyHasChanged.getProperty(Ids::uiPanelImageResource).toString() == COMBO_NONE_ITEM)
 		{
 			ctrlrPanelBackgroundImage = Image();
+			ctrlrPanelBackgroundSvg.reset();
 		}
 		else
 		{
 			ctrlrPanelBackgroundImage = getOwner().getOwner().getResourceManager().getResourceAsImage(treeWhosePropertyHasChanged.getProperty(Ids::uiPanelImageResource));
+			// An SVG: the image above (its own size) is for the tiled layout, the drawing for the others
+			ctrlrPanelBackgroundSvg = getOwner().getOwner().getResourceManager().getResourceAsDrawable(treeWhosePropertyHasChanged.getProperty(Ids::uiPanelImageResource));
 		}
 		repaint();
 	}

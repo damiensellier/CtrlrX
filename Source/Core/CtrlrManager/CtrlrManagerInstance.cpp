@@ -214,19 +214,24 @@ const bool CtrlrManager::isSingleInstance() const
 Result CtrlrManager::importInstanceResources(CtrlrNative *native)
 {
 	// Updated v8.0.100. The marker is written by markInstanceResourcesImported(), once the panel
-	// has loaded (after John Goodland's v8.73).
-	const File marker = getInstanceResourcesMarkerFile();
-	if (marker != File() && marker.existsAsFile())
-	{
-		return (Result::ok());
-	}
-
+	// has loaded (after John Goodland's v8.73). It holds a fingerprint of the resources in this
+	// binary, so a new build of the panel imports them again (John Goodland's v8.75). The marker
+	// of an older build is empty: its first start imports once.
 	MemoryBlock resourcesData;
 	Result resourceFetch = native->getDefaultResources (resourcesData);
 
 	if (resourceFetch.failed())
 	{
 		return (Result::fail("ImportInstanceResources getDefaultResources() failed"));
+	}
+
+	instanceResourcesFingerprint = SHA256 (resourcesData).toHexString();
+
+	const File marker = getInstanceResourcesMarkerFile();
+	if (marker != File() && marker.existsAsFile()
+		&& marker.loadFileAsString().trim() == instanceResourcesFingerprint)
+	{
+		return (Result::ok());
 	}
 
 	ctrlrPlayerInstanceResources = ValueTree::readFromGZIPData(resourcesData.getData(), resourcesData.getSize());
@@ -251,14 +256,17 @@ File CtrlrManager::getInstanceResourcesMarkerFile()
 	return (File());
 }
 
-// The resources of this instance were imported: later starts don't import them again (and don't
-// ask for the licence). Delete the marker to import them again.
+// The resources of this instance were imported: later starts of the same build don't import
+// them again (and don't ask for the licence). Delete the marker to import them again.
 void CtrlrManager::markInstanceResourcesImported()
 {
 	const File marker = getInstanceResourcesMarkerFile();
 
-	if (marker != File() && !marker.existsAsFile())
-		marker.create();
+	if (marker == File() || instanceResourcesFingerprint.isEmpty())
+		return;
+
+	if (!marker.existsAsFile() || marker.loadFileAsString().trim() != instanceResourcesFingerprint)
+		marker.replaceWithText (instanceResourcesFingerprint);
 }
 
 void CtrlrManager::restoreInstanceState(const ValueTree &instanceState)

@@ -258,6 +258,21 @@ bool CtrlrPanelResource::reloadFromSourceFile()
 	return (true);
 }
 
+// The data file was written again (a panel load with new embedded data): read it as the
+// constructor does.
+void CtrlrPanelResource::dataFileChanged()
+{
+	resourceHashCode	= computeContentHash (resourceDataFile);
+	resourceType		= owner.guessType (resourceDataFile);
+	resourceLoaded		= false;
+	data.reset();
+
+	load();
+
+	setProperty (Ids::resourceType, CtrlrPanelResourceManager::getTypeDescription (getType()), false);
+	setProperty (Ids::resourceHash, resourceHashCode, false);
+}
+
 // added for gzip support
 InputStream* CtrlrPanelResource::createInputStream()
 {

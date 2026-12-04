@@ -387,7 +387,8 @@ Run a callback repeatedly.
 |---|---|
 | `getResource(name)` | A `CtrlrPanelResource`. |
 | `getNumResources()` / `getResourceIndex(name)` | Enumerate. |
-| `getResourceAsImage(name)` / `getResourceAsFont(name)` | Typed access. |
+| `getResourceAsImage(name)` / `getResourceAsFont(name)` | Typed access. An SVG resource gives an image of the drawing's own size. |
+| `getResourceAsImage(name, width, height)` | An SVG resource drawn at that size; other images keep their size. |
 
 A `CtrlrPanelResource` can be reinterpreted: `asImage()`, `asText()`, `asFont()`, `asXml()`,
 `asData()`, `asAudioFormat()`, `getName()`, `getSize()`, `getFile()`, `createInputStream()`.
