@@ -1,9 +1,10 @@
-#include "test_ProcessorFixture.h"
+#include "test_ProcessorLuaFixture.h" // test_ProcessorFixture.h and the Lua headers
 
 #include "CtrlrPanel/CtrlrPanel.h"
 #include "CtrlrPanel/CtrlrPanelEditor.h"
 #include "CtrlrPanel/CtrlrPanelResource.h"
 #include "CtrlrPanel/CtrlrPanelResourceManager.h"
+#include "CtrlrPanel/CtrlrPanelCanvas.h"
 #include "Native/CtrlrNative.h"
 
 /**
@@ -188,6 +189,94 @@ TEST_F(PanelResources, resource_hash_is_the_hash_of_the_embedded_text)
     CtrlrPanelResource *resource = panel->getResourceManager().getResource ("settings");
     ASSERT_NE(resource, nullptr);
     EXPECT_EQ(resource->getHashCode(), (juce::int64) (int) data.toBase64Encoding().hashCode64());
+}
+
+// ----------------------------------------------------------------------------------------------
+// SVG resources as images
+// ----------------------------------------------------------------------------------------------
+
+// 40 x 20, the left half red, the right half blue. (JUCE takes a drawing's own size from its
+// viewBox.)
+static const char *const twoColourSvg =
+    "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"40\" height=\"20\" viewBox=\"0 0 40 20\">"
+    "<rect x=\"0\" y=\"0\" width=\"20\" height=\"20\" fill=\"#ff0000\"/>"
+    "<rect x=\"20\" y=\"0\" width=\"20\" height=\"20\" fill=\"#0000ff\"/></svg>";
+
+// asImage() can't decode SVG: the image properties drew nothing for an .svg resource.
+TEST_F(PanelResources, svg_resource_as_image_has_its_own_size)
+{
+    CtrlrPanel *panel = loadWith (embedded ("logo", "logo.svg", bytes (twoColourSvg)));
+    ASSERT_NE(panel, nullptr);
+    const juce::Image image = panel->getResourceManager().getResourceAsImage ("logo");
+    ASSERT_TRUE(image.isValid());
+    EXPECT_EQ(image.getWidth(), 40);
+    EXPECT_EQ(image.getHeight(), 20);
+    EXPECT_EQ(image.getPixelAt (5, 10), juce::Colours::red);
+    EXPECT_EQ(image.getPixelAt (35, 10), juce::Colours::blue);
+}
+
+TEST_F(PanelResources, svg_resource_as_image_at_a_given_size)
+{
+    CtrlrPanel *panel = loadWith (embedded ("logo", "logo.svg", bytes (twoColourSvg)));
+    ASSERT_NE(panel, nullptr);
+    const juce::Image image = panel->getResourceManager().getResourceAsImage ("logo", 200, 50);
+    ASSERT_TRUE(image.isValid());
+    EXPECT_EQ(image.getWidth(), 200);
+    EXPECT_EQ(image.getHeight(), 50);
+    EXPECT_EQ(image.getPixelAt (10, 25), juce::Colours::red);
+    EXPECT_EQ(image.getPixelAt (190, 25), juce::Colours::blue);
+}
+
+TEST_F(PanelResources, bitmap_resource_keeps_its_size)
+{
+    CtrlrPanel *panel = loadWith (embedded ("background", "background.png", png (juce::Colours::red)));
+    ASSERT_NE(panel, nullptr);
+    const juce::Image image = panel->getResourceManager().getResourceAsImage ("background", 100, 100);
+    EXPECT_EQ(image.getWidth(), 4);
+    EXPECT_EQ(image.getPixelAt (0, 0), juce::Colours::red);
+    EXPECT_EQ(panel->getResourceManager().getResourceAsDrawable ("background"), nullptr);
+}
+
+// Both forms from panel Lua: the 3-argument form must not make the 1-argument form ambiguous.
+TEST_F(PanelResources, lua_get_resource_as_image_has_both_forms)
+{
+    CtrlrPanel *panel = loadWith (embedded ("logo", "logo.svg", bytes (twoColourSvg)));
+    ASSERT_NE(panel, nullptr);
+    CtrlrLuaManager &lua = panel->getCtrlrLuaManager();
+    ASSERT_TRUE(lua.runCode ("_natural = resources:getResourceAsImage(\"logo\"):getWidth()\n"
+                             "_sized = resources:getResourceAsImage(\"logo\", 64, 16):getWidth()", "test"))
+        << lua.getLastError();
+
+    lua_State *L = lua.getLuaState();
+    lua_getglobal (L, "_natural");
+    lua_getglobal (L, "_sized");
+    EXPECT_EQ(lua_tonumber (L, -2), 40);
+    EXPECT_EQ(lua_tonumber (L, -1), 64);
+    lua_pop (L, 2);
+}
+
+// A stretched SVG panel background is drawn at the canvas size, also after the canvas grew: the
+// colour edge in the middle stays sharp. An image of the drawing's own size (40 x 20), stretched
+// 20 times, would blend the two colours over about 20 pixels.
+TEST_F(PanelResources, svg_background_stays_sharp_when_the_canvas_grows)
+{
+    CtrlrPanel *panel = loadWith (embedded ("logo", "logo.svg", bytes (twoColourSvg)));
+    ASSERT_NE(panel, nullptr);
+    CtrlrPanelEditor *editor = panel->getEditor (false);
+    ASSERT_NE(editor, nullptr);
+    CtrlrPanelCanvas *canvas = editor->getCanvas();
+    ASSERT_NE(canvas, nullptr);
+
+    canvas->setSize (40, 20);
+    editor->setProperty (Ids::uiPanelImageLayout, juce::RectanglePlacement::stretchToFit);
+    editor->setProperty (Ids::uiPanelImageResource, "logo");
+    canvas->setSize (800, 400);
+
+    const juce::Image shot = canvas->createComponentSnapshot (canvas->getLocalBounds(), false, 1.0f);
+    EXPECT_EQ(shot.getPixelAt (397, 200), juce::Colours::red);
+    EXPECT_EQ(shot.getPixelAt (403, 200), juce::Colours::blue);
+    EXPECT_EQ(shot.getPixelAt (5, 5), juce::Colours::red);
+    EXPECT_EQ(shot.getPixelAt (795, 395), juce::Colours::blue);
 }
 
 /**

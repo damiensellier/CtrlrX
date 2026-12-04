@@ -157,6 +157,24 @@ CtrlrPanelResource *CtrlrPanelResourceManager::getResource (const String &resour
 
 const Image CtrlrPanelResourceManager::getResourceAsImage (const String &resourceName)
 {
+	return (getResourceAsImage (resourceName, 0, 0));
+}
+
+// Added v8.0.100. An SVG resource is drawn into an image of the given size (0: the drawing's own
+// size); asImage() can't decode SVG and gave an invalid image. After John Goodland's v8.51.
+const Image CtrlrPanelResourceManager::getResourceAsImage (const String &resourceName, const int targetWidth, const int targetHeight)
+{
+	if (std::unique_ptr<Drawable> svg = getResourceAsDrawable (resourceName))
+	{
+		const int w = (targetWidth > 0) ? targetWidth : jmax (1, svg->getWidth());
+		const int h = (targetHeight > 0) ? targetHeight : jmax (1, svg->getHeight());
+
+		Image rasterizedSvg (Image::ARGB, w, h, true);
+		Graphics g (rasterizedSvg);
+		svg->drawWithin (g, Rectangle<float> (0.0f, 0.0f, (float)w, (float)h), RectanglePlacement::stretchToFit, 1.0f);
+		return (rasterizedSvg);
+	}
+
 	CtrlrPanelResource *res = getResource (resourceName);
 	if (res != 0)
 	{
@@ -164,6 +182,20 @@ const Image CtrlrPanelResourceManager::getResourceAsImage (const String &resourc
 	}
 
 	return (Image());
+}
+
+// The drawing of an .svg resource, or nullptr for any other resource.
+std::unique_ptr<Drawable> CtrlrPanelResourceManager::getResourceAsDrawable (const String &resourceName)
+{
+	CtrlrPanelResource *res = getResource (resourceName);
+	if (res == nullptr || !res->getFile().hasFileExtension ("svg"))
+		return (nullptr);
+
+	std::unique_ptr<const XmlElement> xml (res->asXml()); // asXml() hands over the element
+	if (xml == nullptr)
+		return (nullptr);
+
+	return (Drawable::createFromSVG (*xml));
 }
 
 const Font CtrlrPanelResourceManager::getResourceAsFont (const String &resourceName)
@@ -482,7 +514,8 @@ void CtrlrPanelResourceManager::wrapForLua(lua_State *L)
 			//.def("getResource", (CtrlrPanelResource *(CtrlrPanelResourceManager::*)(const String &))&CtrlrPanelResourceManager::getResource)
 			.def("getNumResources", &CtrlrPanelResourceManager::getNumResources)
 			.def("getResourceIndex", &CtrlrPanelResourceManager::getResourceIndex)
-			.def("getResourceAsImage", &CtrlrPanelResourceManager::getResourceAsImage)
+			.def("getResourceAsImage", (const Image (CtrlrPanelResourceManager::*)(const String &)) &CtrlrPanelResourceManager::getResourceAsImage)
+			.def("getResourceAsImage", (const Image (CtrlrPanelResourceManager::*)(const String &, const int, const int)) &CtrlrPanelResourceManager::getResourceAsImage) // Added v8.0.100. The size of an SVG resource's image
 			.def("getResourceAsFont", &CtrlrPanelResourceManager::getResourceAsFont)
 	];
 }

@@ -235,6 +235,9 @@ private:
 	bool componentWasDragged;
 	Image backgroundFill;
 	Image ctrlrPanelBackgroundImage;
+	std::unique_ptr<Drawable> ctrlrPanelBackgroundSvg; // an SVG background: drawn at its size on screen
+	Image ctrlrPanelBackgroundSvgImage;                // that drawing, made again when the size changes
+	void paintSvgBackground (Graphics &g);
 	CtrlrPopupMenuLook menuLook;
 	WeakReference <CtrlrLuaMethod>
 		paintCbk,

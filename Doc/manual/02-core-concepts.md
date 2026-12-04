@@ -108,6 +108,10 @@ self-contained and portable.
 2. Click **Add** and pick your image file (PNG is a safe choice).
 3. The image is now selectable in any property that takes an image resource.
 
+An SVG drawing works as an image resource too. It is drawn at its own size (its `viewBox`); as the
+panel background it is drawn at the size the panel's image layout gives it, so it stays sharp
+when the panel is resized.
+
 ![The Resources tab](images/resources-tab.png)
 
 > 🔗 Deeper: filmstrip images for knobs/buttons and how frames map to values are covered in
