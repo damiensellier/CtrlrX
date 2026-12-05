@@ -61,9 +61,11 @@ CtrlrLuaMethodEditArea::CtrlrLuaMethodEditArea (CtrlrLuaMethodEditor &_owner)
     addAndMakeVisible (resizer  = new StretchableLayoutResizerBar (&layoutManager, 1, false));
     debuggerPrompt              = new CtrlrLuaMethodDebuggerPrompt(owner);
 	luaConsole                  = new CtrlrLuaConsole (owner.getOwner());
+    apiInspector                = new CtrlrLuaApiInspector (owner.getOwner());
 
 	lowerTabs->addTab ("Output", Colours::lightgrey, output, true);
 	lowerTabs->addTab ("Find and replace", Colours::lightgrey, find, true);
+    lowerTabs->addTab ("API Inspector", Colours::lightgrey, apiInspector, true); // Added v8.0.100
     lowerTabs->addTab ("Debugger output", Colours::lightgrey, debuggerPrompt, true);
     lowerTabs->addTab ("Console", Colours::lightgrey, luaConsole, true);
 	lowerTabs->setTabBarDepth(owner.getOwner().getOwner().getProperty(Ids::ctrlrTabBarDepth));
@@ -172,12 +174,20 @@ void CtrlrLuaMethodEditArea::showFindDialog()
 
 void CtrlrLuaMethodEditArea::showDebuggerTab()
 {
-	lowerTabs->setCurrentTabIndex (2, true);
+	lowerTabs->setCurrentTabIndex (tabIndexOf (debuggerPrompt), true);
 }
 
 void CtrlrLuaMethodEditArea::showConsoleTab()
 {
-	lowerTabs->setCurrentTabIndex (3, true);
+	lowerTabs->setCurrentTabIndex (tabIndexOf (luaConsole), true);
+}
+
+int CtrlrLuaMethodEditArea::tabIndexOf (Component *content) const
+{
+    for (int i = 0; i < lowerTabs->getNumTabs(); ++i)
+        if (lowerTabs->getTabContentComponent (i) == content)
+            return i;
+    return -1;
 }
 
 void CtrlrLuaMethodEditArea::findNextMatch()
@@ -265,7 +275,7 @@ void CtrlrLuaMethodEditArea::setActiveOutputTab()
 CtrlrLuaMethodDebuggerPrompt *CtrlrLuaMethodEditArea::getLuaDebuggerPrompt(const bool activateDebuggerNow)
 {
     if (activateDebuggerNow)
-        lowerTabs->setCurrentTabIndex (2, true);
+        lowerTabs->setCurrentTabIndex (tabIndexOf (debuggerPrompt), true);
 
     return (debuggerPrompt);
 }

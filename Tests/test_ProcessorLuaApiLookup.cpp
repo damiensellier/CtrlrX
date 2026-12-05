@@ -687,3 +687,118 @@ TEST_F (LuaEditorShortcuts, ctrl_letter_works_with_the_lower_case_key_code_of_x1
     }
     EXPECT_EQ (code->getCodeDocument().getNumLines(), lines + 2);
 }
+
+// ----------------------------------------------------------------------------------------------
+// The Lua editor's API Inspector tab
+// ----------------------------------------------------------------------------------------------
+
+#include "CtrlrLua/MethodEditor/CtrlrLuaMethodEditArea.h"
+#include "CtrlrLua/MethodEditor/CtrlrLuaApiInspector.h"
+
+class LuaApiInspector : public LuaPanel
+{
+protected:
+    std::unique_ptr<CtrlrLuaMethodEditor> editor;
+
+    void TearDown() override
+    {
+        editor.reset();
+        LuaPanel::TearDown();
+    }
+
+    juce::TabbedComponent* lowerTabs()
+    {
+        if (editor == nullptr)
+        {
+            EXPECT_NE (loadLuaPanel ("fixture_lua_values.panel"), nullptr);
+            if (panel == nullptr)
+                return nullptr;
+            editor = std::make_unique<CtrlrLuaMethodEditor> (*panel);
+        }
+        return editor->getMethodEditArea()->getLowerTabs();
+    }
+
+    CtrlrLuaApiInspector* inspector()
+    {
+        auto* tabs = lowerTabs();
+        const int index = tabs != nullptr ? tabs->getTabNames().indexOf ("API Inspector") : -1;
+        return index >= 0 ? dynamic_cast<CtrlrLuaApiInspector*> (tabs->getTabContentComponent (index)) : nullptr;
+    }
+};
+
+TEST_F (LuaApiInspector, shows_a_class_with_its_bases_and_result_types)
+{
+    auto* inspector = this->inspector();
+    ASSERT_NE (inspector, nullptr) << "no API Inspector tab";
+
+    inspector->inspectClass ("CtrlrPanel");
+    const juce::String out = inspector->getOutputText();
+    EXPECT_TRUE (out.contains ("Object type [CtrlrPanel]")) << out;
+    EXPECT_TRUE (out.contains ("Inherits from: CtrlrLuaObject"));
+    EXPECT_TRUE (out.contains ("[Instance] isWaylandSession() -> bool"));
+    EXPECT_TRUE (out.contains ("Inherited from CtrlrLuaObject:"));
+    EXPECT_TRUE (out.contains ("[Instance] getPropertyString(String) -> String"));
+}
+
+TEST_F (LuaApiInspector, a_global_shows_the_class_of_its_object)
+{
+    auto* inspector = this->inspector();
+    ASSERT_NE (inspector, nullptr);
+
+    inspector->inspectClass ("panel");
+    const juce::String out = inspector->getOutputText();
+    EXPECT_TRUE (out.startsWith ("panel is an object of class CtrlrPanel")) << out;
+    EXPECT_TRUE (out.contains ("isWaylandSession"));
+}
+
+TEST_F (LuaApiInspector, filter_keeps_the_titles_and_the_matching_entries)
+{
+    auto* inspector = this->inspector();
+    ASSERT_NE (inspector, nullptr);
+
+    inspector->inspectClass ("CtrlrPanel");
+    inspector->setFilterText ("wayland");
+    const juce::String out = inspector->getOutputText();
+    EXPECT_TRUE (out.contains ("Object type [CtrlrPanel]")) << out;
+    EXPECT_TRUE (out.contains ("isWaylandSession"));
+    EXPECT_FALSE (out.contains ("getModulator"));
+}
+
+/** A text that is not a Lua name is never run as Lua code. */
+TEST_F (LuaApiInspector, other_text_is_not_run)
+{
+    auto* inspector = this->inspector();
+    ASSERT_NE (inspector, nullptr);
+
+    inspector->inspectClass ("no_such_global");
+    EXPECT_TRUE (inspector->getOutputText().contains ("[no_such_global] is nil")) << inspector->getOutputText();
+
+    inspector->inspectClass ("error('ran')");
+    EXPECT_TRUE (inspector->getOutputText().contains ("not a class or a Lua name")) << inspector->getOutputText();
+}
+
+TEST_F (LuaApiInspector, suggestions_put_the_exact_name_first)
+{
+    auto* inspector = this->inspector();
+    ASSERT_NE (inspector, nullptr);
+
+    EXPECT_EQ (inspector->getSuggestions ("Colour")[0], "Colour");
+    EXPECT_TRUE (inspector->getSuggestions ("ColourSel").contains ("ColourSelector"));
+    EXPECT_TRUE (inspector->getSuggestions ("C").isEmpty()) << "two characters at least";
+}
+
+/** The new tab sits before the debugger and console tabs; their menu commands still find them. */
+TEST_F (LuaApiInspector, debugger_and_console_commands_still_open_their_tabs)
+{
+    auto* tabs = lowerTabs();
+    ASSERT_NE (tabs, nullptr);
+    auto* area = editor->getMethodEditArea();
+
+    area->showConsoleTab();
+    EXPECT_EQ (tabs->getCurrentTabName(), "Console");
+    area->showDebuggerTab();
+    EXPECT_EQ (tabs->getCurrentTabName(), "Debugger output");
+    area->showConsoleTab();
+    area->getLuaDebuggerPrompt (true);
+    EXPECT_EQ (tabs->getCurrentTabName(), "Debugger output");
+}
