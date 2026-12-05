@@ -1,0 +1,407 @@
+#include "test_ProcessorLuaFixture.h"
+
+#include "stdafx_luabind.h"
+#include "CtrlrLua/MethodEditor/CtrlrLuaApiLookup.h"
+
+#include <cstdlib>
+#include <fstream>
+#include <map>
+#include <regex>
+#include <set>
+#include <sstream>
+
+/**
+ * The Lua editor's autocomplete and API inspector read CtrlrLuaApiLookup. Its table,
+ * CtrlrLuaApiLookupTable.cpp, is written from luabind's class registry by
+ * LuaApiLookup.DISABLED_write_table below, and LuaApiLookup.table_matches_the_bindings fails
+ * when a binding is added, changed or removed without writing the table again.
+ *
+ * Both walk the registry of a loaded panel's Lua state: every C++ class luabind knows, with the
+ * members it has itself. luabind copies a base class's members into the derived class's table;
+ * a member that is the same Lua value as the base's is the base's, and is listed only there.
+ */
+namespace
+{
+const char* const writeTableCommand =
+    "cd build/Tests && ./TestsProcessor --gtest_also_run_disabled_tests "
+    "--gtest_filter=LuaApiLookup.DISABLED_write_table";
+
+struct Overload
+{
+    std::string args;    // "(float, float)"
+    std::string returns; // "Colour", or empty
+};
+
+struct BoundClass
+{
+    std::set<std::string> bases;
+    std::map<std::string, std::vector<Overload>> constructors; // one key: the class name
+    std::map<std::string, std::vector<Overload>> methods;      // object:name()
+    std::map<std::string, std::vector<Overload>> statics;      // Name.name()
+    std::map<std::string, std::vector<Overload>> properties;   // object.name
+};
+
+// luabind's own types; not part of the panel API.
+const std::set<std::string> internalClasses = { "class_info_data" };
+
+luabind::detail::function_object* functionObjectAt (lua_State* L, int index)
+{
+    if (lua_type (L, index) != LUA_TFUNCTION || ! luabind::detail::is_luabind_function (L, index))
+        return nullptr;
+
+    lua_getupvalue (L, index, 1);
+    auto* fn = *static_cast<luabind::detail::function_object**> (lua_touserdata (L, -1));
+    lua_pop (L, 1);
+    return fn;
+}
+
+std::string trim (const std::string& s)
+{
+    const auto b = s.find_first_not_of (' ');
+    const auto e = s.find_last_not_of (' ');
+    return b == std::string::npos ? std::string() : s.substr (b, e - b + 1);
+}
+
+// A C++ type as luabind prints it, as a Lua user reads it: "custom [juce::Point<int>] const&"
+// -> "Point<int>", "String const&" -> "String", "char const*" -> "string".
+std::string luaTypeName (std::string t)
+{
+    const bool cString = t.find ("char") != std::string::npos && t.find ('*') != std::string::npos;
+    t = std::regex_replace (t, std::regex (R"(custom \[(.*)\])"), "$1");
+    t = std::regex_replace (t, std::regex (", *juce::DummyCriticalSection, *0>"), ">");
+    for (const char* noise : { "juce::", "luabind::adl::", "luabind::", "std::", "const", "&", "*" })
+        for (auto pos = t.find (noise); pos != std::string::npos; pos = t.find (noise))
+            t.erase (pos, std::strlen (noise));
+    t = trim (std::regex_replace (t, std::regex (" +"), " "));
+    if (cString)
+        return "string";
+    if (t == "void")
+        return "";
+    return t;
+}
+
+// Splits luabind's "Colour withAlpha(Colour const&,custom [float])" into the result and the
+// arguments a Lua caller passes (without self, and without a constructor's luabind::argument).
+Overload parseSignature (const std::string& sig, const std::string& name, bool dropFirstArgument)
+{
+    Overload o;
+    auto at = sig.find (name + "(");
+    while (at != std::string::npos && at > 0 && sig[at - 1] != ' ')
+        at = sig.find (name + "(", at + 1);
+    if (at == std::string::npos)
+        at = 0;
+    const auto argsStart = sig.find ('(', at);
+    o.returns = luaTypeName (sig.substr (0, at));
+
+    std::vector<std::string> args;
+    int depth = 0;
+    std::string current;
+    for (size_t i = argsStart + 1; i < sig.size(); ++i)
+    {
+        const char c = sig[i];
+        if (depth == 0 && (c == ',' || c == ')'))
+        {
+            // luabind passes the lua_State itself; a Lua caller doesn't
+            if (! trim (current).empty() && luaTypeName (current) != "lua_State")
+                args.push_back (luaTypeName (current));
+            current.clear();
+            if (c == ')')
+                break;
+            continue;
+        }
+        if (c == '<' || c == '[' || c == '(')
+            ++depth;
+        if (c == '>' || c == ']' || c == ')')
+            --depth;
+        current += c;
+    }
+    if (dropFirstArgument && ! args.empty())
+        args.erase (args.begin());
+
+    o.args = "(";
+    for (size_t i = 0; i < args.size(); ++i)
+        o.args += (i > 0 ? ", " : "") + args[i];
+    o.args += ")";
+    return o;
+}
+
+std::vector<Overload> overloadsOf (lua_State* L, luabind::detail::function_object* fn,
+                                   const std::string& name, bool dropFirstArgument)
+{
+    std::vector<Overload> result;
+    for (; fn != nullptr; fn = fn->next)
+    {
+        fn->format_signature (L, name.c_str());
+        result.push_back (parseSignature (lua_tostring (L, -1), name, dropFirstArgument));
+        lua_pop (L, 1);
+    }
+    std::sort (result.begin(), result.end(),
+               [] (const Overload& a, const Overload& b) { return a.args < b.args; });
+    return result;
+}
+
+// True if the value at the top of the stack, stored under the key just below it, is the same
+// Lua value a base class has under that key (luabind copied it from there).
+bool isInherited (lua_State* L, luabind::detail::class_rep* crep, bool defaultTable)
+{
+    for (auto* base : crep->bases())
+    {
+        if (base == nullptr)
+            continue;
+        if (defaultTable)
+            base->get_default_table (L);
+        else
+            base->get_table (L);
+        lua_pushvalue (L, -3); // key
+        lua_rawget (L, -2);
+        const bool same = lua_rawequal (L, -1, -3) != 0;
+        lua_pop (L, 2);
+        if (same)
+            return true;
+    }
+    return false;
+}
+
+std::map<std::string, BoundClass> collectBoundClasses (lua_State* L)
+{
+    using namespace luabind::detail;
+    std::map<std::string, BoundClass> result;
+
+    for (const auto& entry : class_registry::get_registry (L)->get_classes())
+    {
+        class_rep* crep = entry.second;
+        if (crep == nullptr || crep->get_class_type() != class_rep::cpp_class || crep->name() == nullptr
+            || internalClasses.count (crep->name()) > 0)
+            continue;
+
+        const std::string className = crep->name();
+        BoundClass& bc = result[className];
+        for (auto* base : crep->bases())
+            if (base != nullptr && base->name() != nullptr)
+                bc.bases.insert (base->name());
+
+        // Instance members, properties and constructors
+        crep->get_table (L);
+        lua_pushnil (L);
+        while (lua_next (L, -2) != 0)
+        {
+            if (lua_type (L, -2) == LUA_TSTRING && ! isInherited (L, crep, false))
+            {
+                const std::string key = lua_tostring (L, -2);
+                if (lua_tocfunction (L, -1) == &property_tag)
+                    bc.properties[key].push_back ({ "", "" });
+                else if (auto* fn = functionObjectAt (L, -1))
+                {
+                    if (key == "__init")
+                        bc.constructors[className] = overloadsOf (L, fn, key, true);
+                    else if (key.rfind ("__", 0) != 0) // operators: __eq, __tostring, ...
+                        bc.methods[key] = overloadsOf (L, fn, key, true);
+                }
+            }
+            lua_pop (L, 1);
+        }
+        lua_pop (L, 1);
+
+        // Static functions: .scope [ def (...) ]
+        crep->get_default_table (L);
+        lua_pushnil (L);
+        while (lua_next (L, -2) != 0)
+        {
+            if (lua_type (L, -2) == LUA_TSTRING && ! isInherited (L, crep, true))
+            {
+                const std::string key = lua_tostring (L, -2);
+                if (auto* fn = functionObjectAt (L, -1))
+                    if (key.rfind ("__", 0) != 0)
+                        bc.statics[key] = overloadsOf (L, fn, key, false);
+            }
+            lua_pop (L, 1);
+        }
+        lua_pop (L, 1);
+    }
+    return result;
+}
+
+// The lookup table in the same form, for the comparison.
+std::map<std::string, BoundClass> collectLookup()
+{
+    std::map<std::string, BoundClass> result;
+    auto& db = CtrlrLuaApiLookup::getInstance();
+    for (const auto& name : db.getAllClassNames())
+    {
+        const ApiClass* cls = db.getClassInfo (name);
+        BoundClass& bc = result[name.toStdString()];
+        for (const auto& b : cls->bases)
+            bc.bases.insert (b.toStdString());
+        auto add = [] (std::map<std::string, std::vector<Overload>>& to, const std::vector<ApiMethod>& from)
+        {
+            for (const auto& m : from)
+                to[m.name.toStdString()].push_back ({ m.args.toStdString(), m.returns.toStdString() });
+        };
+        add (bc.constructors, cls->constructor);
+        add (bc.methods, cls->methods);
+        add (bc.statics, cls->staticMethods);
+        add (bc.properties, cls->properties);
+    }
+    return result;
+}
+
+// What differs, one line per member: "Colour: method withAlpha: bound 1, in the table 0".
+std::vector<std::string> differences (const std::map<std::string, BoundClass>& bound,
+                                      const std::map<std::string, BoundClass>& table)
+{
+    std::vector<std::string> out;
+    std::set<std::string> names;
+    for (const auto& b : bound)
+        names.insert (b.first);
+    for (const auto& t : table)
+        names.insert (t.first);
+
+    const BoundClass none;
+    for (const auto& name : names)
+    {
+        const auto bi = bound.find (name);
+        const auto ti = table.find (name);
+        if (bi == bound.end() || ti == table.end())
+        {
+            out.push_back (name + ": " + (bi == bound.end() ? "in the table, not bound" : "bound, not in the table"));
+            continue;
+        }
+        const BoundClass& b = bi->second;
+        const BoundClass& t = ti->second;
+        if (b.bases != t.bases)
+            out.push_back (name + ": base classes differ");
+
+        auto compare = [&] (const char* what, const std::map<std::string, std::vector<Overload>>& bm,
+                            const std::map<std::string, std::vector<Overload>>& tm)
+        {
+            std::set<std::string> members;
+            for (const auto& m : bm)
+                members.insert (m.first);
+            for (const auto& m : tm)
+                members.insert (m.first);
+            for (const auto& m : members)
+            {
+                const size_t nb = bm.count (m) ? bm.at (m).size() : 0;
+                const size_t nt = tm.count (m) ? tm.at (m).size() : 0;
+                if (nb != nt)
+                    out.push_back (name + ": " + what + " " + m + ": bound " + std::to_string (nb)
+                                   + ", in the table " + std::to_string (nt));
+            }
+        };
+        compare ("constructor", b.constructors, t.constructors);
+        compare ("method", b.methods, t.methods);
+        compare ("static", b.statics, t.statics);
+        compare ("property", b.properties, t.properties);
+    }
+    return out;
+}
+
+std::string cppString (const std::string& s)
+{
+    std::string out = "\"";
+    for (char c : s)
+    {
+        if (c == '"' || c == '\\')
+            out += '\\';
+        out += c;
+    }
+    return out + "\"";
+}
+} // namespace
+
+class LuaApiLookup : public LuaPanel
+{
+protected:
+    std::map<std::string, BoundClass> bound()
+    {
+        EXPECT_NE (loadLuaPanel ("fixture_lua_values.panel"), nullptr);
+        return panel != nullptr ? collectBoundClasses (panel->getCtrlrLuaManager().getLuaState())
+                                : std::map<std::string, BoundClass>();
+    }
+};
+
+/**
+ * Every class, constructor, method, static function and property luabind registers is in the
+ * lookup table with the same number of overloads, and the table has nothing else. Argument
+ * texts are not compared: luabind prints some types differently per compiler.
+ */
+TEST_F (LuaApiLookup, table_matches_the_bindings)
+{
+    const auto registry = bound();
+    ASSERT_GT (registry.size(), 100u) << "the registry walk found almost nothing";
+
+    const auto diff = differences (registry, collectLookup());
+    std::ostringstream message;
+    for (size_t i = 0; i < diff.size() && i < 60; ++i)
+        message << "  " << diff[i] << "\n";
+    if (diff.size() > 60)
+        message << "  ... and " << diff.size() - 60 << " more\n";
+
+    EXPECT_TRUE (diff.empty()) << diff.size() << " differences between luabind and CtrlrLuaApiLookupTable.cpp:\n"
+                               << message.str() << "Write the table again: " << writeTableCommand;
+}
+
+/**
+ * Not a check: writes CtrlrLuaApiLookupTable.cpp from the registry. Run it after a binding
+ * changed (command above); CTRLRX_LUA_API_TABLE=<file> writes somewhere else.
+ */
+TEST_F (LuaApiLookup, DISABLED_write_table)
+{
+    const auto registry = bound();
+    ASSERT_GT (registry.size(), 100u);
+
+    std::string path = CTRLRX_REPO_DIR "/Source/UIComponents/CtrlrLua/MethodEditor/CtrlrLuaApiLookupTable.cpp";
+    if (const char* e = std::getenv ("CTRLRX_LUA_API_TABLE"))
+        path = e;
+
+    std::ofstream f (path, std::ios::binary);
+    ASSERT_TRUE (f.good()) << "can't write " << path;
+
+    f << "// The Lua API as luabind registers it: the data of CtrlrLuaApiLookup.\n"
+         "// Written by the test LuaApiLookup.DISABLED_write_table (Tests/test_ProcessorLuaApiLookup.cpp)\n"
+         "// from a panel's Lua state. Don't edit it: change the binding, then run\n"
+         "//   " << writeTableCommand << "\n"
+         "// LuaApiLookup.table_matches_the_bindings fails until the table matches the bindings again.\n"
+         "\n"
+         "#include \"stdafx.h\"\n"
+         "#include \"CtrlrLuaApiLookup.h\"\n"
+         "\n"
+         "// clang-format off\n"
+         "const CtrlrLuaApiLookup::Entry CtrlrLuaApiLookup::entries[] = {\n"
+         "    // class, kind ('k' class, 'b' base, 'c' constructor, 'p' property, 's' static, 'm' method), name, arguments, result\n";
+
+    int rows = 0;
+    for (const auto& [className, bc] : registry)
+    {
+        f << "\n";
+        const std::string name = className; // C++17 lambdas can't capture a structured binding
+        auto row = [&] (char kind, const std::string& member, const Overload& o)
+        {
+            f << "    { " << cppString (name) << ", '" << kind << "', " << cppString (member) << ", "
+              << cppString (o.args) << ", " << cppString (o.returns) << " },\n";
+            ++rows;
+        };
+        row ('k', "", {});
+        for (const auto& b : bc.bases)
+            row ('b', b, {});
+        for (const auto& [m, overloads] : bc.constructors)
+            for (const auto& o : overloads)
+                row ('c', "", o);
+        for (const auto& [m, overloads] : bc.properties)
+            for (const auto& o : overloads)
+                row ('p', m, o);
+        for (const auto& [m, overloads] : bc.statics)
+            for (const auto& o : overloads)
+                row ('s', m, o);
+        for (const auto& [m, overloads] : bc.methods)
+            for (const auto& o : overloads)
+                row ('m', m, o);
+    }
+
+    f << "};\n"
+         "// clang-format on\n"
+         "\n"
+         "const int CtrlrLuaApiLookup::numEntries = (int) (sizeof (entries) / sizeof (entries[0]));\n";
+    ASSERT_TRUE (f.good());
+    std::cout << "wrote " << rows << " rows for " << registry.size() << " classes to " << path << "\n";
+}
