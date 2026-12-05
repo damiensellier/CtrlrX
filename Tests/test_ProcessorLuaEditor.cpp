@@ -563,3 +563,122 @@ TEST_F (LuaEditorCommentKeys, ctrl_shift_slash_comments_the_line_with_either_key
         EXPECT_EQ (text.indexOf ("--[["), text.lastIndexOf ("--[[")) << "commented once";
     }
 }
+
+/**
+ * Ctrl+Shift+/ toggles both ways. On a line it puts "--[[" and "--]]" on lines of their own
+ * around it, with the line's indent and line break; again, with the caret still there or on a
+ * marker line, it takes them away. The caret stays on its text, and one undo takes the change
+ * back. Before, the second press wrapped the line once more, the next line's code ended up
+ * behind "--]]", the caret moved one character too far, and one undo took back only half.
+ */
+class LuaEditorLongComment : public LuaEditorCommentKeys
+{
+protected:
+    CtrlrLuaMethodCodeEditor* code = nullptr;
+
+    void SetUp() override
+    {
+        LuaEditorCommentKeys::SetUp();
+        appEditor.reset (dynamic_cast<CtrlrEditor*> (processor->createEditor()));
+        ASSERT_NE (appEditor, nullptr);
+        ASSERT_NE (loadLuaPanel ("fixture_lua_editor.panel"), nullptr);
+        auto* lua = dynamic_cast<CtrlrLuaMethodEditor*> (panel->getWindowManager().getContent (CtrlrPanelWindowManager::LuaMethodEditor));
+        ASSERT_NE (lua, nullptr);
+        lua->createNewTab (panel->getCtrlrLuaManager().getMethodManager().getMethodByName ("add"));
+        code = lua->getCurrentEditor();
+        ASSERT_NE (code, nullptr);
+    }
+
+    juce::CodeDocument& document() { return code->getCodeDocument(); }
+    juce::CodeEditorComponent& component() { return *code->getCodeComponent(); }
+
+    void setText (const juce::String& text, int line, int index)
+    {
+        document().replaceAllContent (text);
+        component().moveCaretTo (juce::CodeDocument::Position (document(), line, index), false);
+    }
+
+    juce::String caret()
+    {
+        const auto pos = component().getCaretPos();
+        return juce::String (pos.getLineNumber()) + ":" + juce::String (pos.getIndexInLine());
+    }
+};
+
+TEST_F (LuaEditorLongComment, toggles_the_caret_line_on_and_off)
+{
+    const juce::String original = "a = 1\n  b = 2\nc = 3\n";
+    setText (original, 1, 3);
+
+    code->toggleLongLineComment();
+    EXPECT_EQ (document().getAllContent(), "a = 1\n  --[[\n  b = 2\n  --]]\nc = 3\n");
+    EXPECT_EQ (caret(), "2:3") << "the caret stays on its text";
+
+    code->toggleLongLineComment();
+    EXPECT_EQ (document().getAllContent(), original);
+    EXPECT_EQ (caret(), "1:3");
+}
+
+TEST_F (LuaEditorLongComment, a_marker_line_takes_the_block_away)
+{
+    const juce::String commented = "x()\n--[[\ny()\nz()\n--]]\nw()\n";
+
+    setText (commented, 4, 2); // on "--]]"
+    code->toggleLongLineComment();
+    EXPECT_EQ (document().getAllContent(), "x()\ny()\nz()\nw()\n");
+
+    setText (commented, 1, 0); // on "--[["
+    code->toggleLongLineComment();
+    EXPECT_EQ (document().getAllContent(), "x()\ny()\nz()\nw()\n");
+
+    setText (commented, 3, 1); // inside
+    code->toggleLongLineComment();
+    EXPECT_EQ (document().getAllContent(), "x()\ny()\nz()\nw()\n");
+}
+
+TEST_F (LuaEditorLongComment, selected_lines_are_wrapped_and_unwrapped)
+{
+    const juce::String original = "a()\nb()\nc()\n";
+    setText (original, 0, 0);
+    component().setHighlightedRegion ({ 0, juce::CodeDocument::Position (document(), 2, 0).getPosition() });
+
+    code->toggleLongLineComment();
+    EXPECT_EQ (document().getAllContent(), "--[[\na()\nb()\n--]]\nc()\n") << "the line the selection ends at the start of is not taken";
+
+    code->toggleLongLineComment();
+    EXPECT_EQ (document().getAllContent(), original);
+}
+
+TEST_F (LuaEditorLongComment, one_line_blocks_and_other_long_brackets)
+{
+    setText ("--[[ y() --]]\n", 0, 6);
+    code->toggleLongLineComment();
+    EXPECT_EQ (document().getAllContent(), "y()\n");
+
+    // A type comment in the function line above is not a block around the caret
+    setText ("function f(--[[ CtrlrModulator --]] mod)\n  x = 1\nend\n", 1, 2);
+    code->toggleLongLineComment();
+    EXPECT_EQ (document().getAllContent(), "function f(--[[ CtrlrModulator --]] mod)\n  --[[\n  x = 1\n  --]]\nend\n");
+
+    // The line's own line break
+    setText ("a\r\nb\r\n", 0, 0);
+    code->toggleLongLineComment();
+    EXPECT_EQ (document().getAllContent(), "--[[\r\na\r\n--]]\r\nb\r\n");
+}
+
+TEST_F (LuaEditorLongComment, one_undo_takes_the_change_back)
+{
+    const juce::String original = "a = 1\nb = 2\n";
+    setText (original, 0, 0);
+
+    code->toggleLongLineComment();
+    ASSERT_NE (document().getAllContent(), original);
+    component().undo();
+    EXPECT_EQ (document().getAllContent(), original);
+
+    setText ("--[[\na = 1\n--]]\n", 1, 0);
+    code->toggleLongLineComment();
+    ASSERT_EQ (document().getAllContent(), "a = 1\n");
+    component().undo();
+    EXPECT_EQ (document().getAllContent(), "--[[\na = 1\n--]]\n");
+}
