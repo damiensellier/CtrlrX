@@ -1065,7 +1065,7 @@ TEST_F(LuaEditorDialogs, code_editor_reset_waits_for_the_answer)
     const auto resetIn = [] (juce::Component &settings) -> juce::Button * {
         for (auto *child : settings.getChildren())
             if (auto *b = dynamic_cast<juce::TextButton *> (child))
-                if (b->getButtonText() == "Reset")
+                if (b->getButtonText() == "Defaults")
                     return b;
         return nullptr;
     };

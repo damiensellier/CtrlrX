@@ -93,31 +93,11 @@ void CtrlrEditor::performLuaEditorCommand(const int commandID) // Added v5.6.34.
                 
                 _DBG("Attempting to show modal dialog.");
 
-                // Updated v8.0.100. Asynchronous: the settings are stored when the window has
-                // closed, if the Lua editor and the panel still exist.
-                Component::SafePointer<CtrlrLuaMethodEditor> safeEditor (luaMethodEditor);
-                WeakReference<CtrlrPanel> safePanel (activePanel);
+                // Updated v8.0.100. The window's OK and Apply buttons store the settings. Closing it
+                // with X or Escape is Cancel: what was not applied is dropped, so nothing is
+                // stored here any more.
                 CtrlrDialogWindow::showModalDialogAsync ("Code editor preferences", std::move (settings), false, luaMethodEditor,
-                                                         [safeEditor, safePanel] (int, Component &content)
-                {
-                _DBG("Modal dialog returned.");
-
-                CtrlrLuaMethodEditor *luaMethodEditor = safeEditor.getComponent();
-                auto *s = dynamic_cast<CtrlrLuaMethodCodeEditorSettings *> (&content);
-                if (luaMethodEditor == nullptr || s == nullptr)
-                    return;
-
-                if (CtrlrPanel *activePanel = safePanel.get())
-                {
-                    auto& manager = activePanel->getCtrlrManagerOwner();
-
-                    luaMethodEditor->getComponentTree().setProperty (Ids::luaMethodEditorFont, manager.getFontManager().getStringFromFont (s->getFont()), nullptr);
-                    luaMethodEditor->getComponentTree().setProperty (Ids::luaMethodEditorBgColour, COLOUR2STR (s->getBgColour()), nullptr);
-                    luaMethodEditor->getComponentTree().setProperty (Ids::luaMethodEditorLineNumbersBgColour, COLOUR2STR(s->getLineNumbersBgColour()), nullptr);
-                    luaMethodEditor->getComponentTree().setProperty (Ids::luaMethodEditorLineNumbersColour, COLOUR2STR(s->getLineNumbersColour()), nullptr);
-                    luaMethodEditor->updateTabs();
-                }
-                });
+                                                         nullptr);
             }
             else if (commandID == LuaMethodEditorCommandIDs::editSingleLineComment)
             {

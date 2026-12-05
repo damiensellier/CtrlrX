@@ -84,6 +84,7 @@ void CtrlrLuaMethodEditor::valueTreePropertyChanged (ValueTree &treeWhosePropert
     if (property == Ids::luaMethodEditorFont
         || property == Ids::luaMethodEditorBgColour
         || property == Ids::luaMethodEditorLineNumbersColour
+        || property == Ids::luaMethodEditorLineNumbersBgColour // Added v8.0.100 Apply of this colour alone did nothing
         || property == Ids::luaMethodEditorFontColour)
     {
         for (int i=0; i<methodEditArea->getTabs()->getNumTabs(); i++)
