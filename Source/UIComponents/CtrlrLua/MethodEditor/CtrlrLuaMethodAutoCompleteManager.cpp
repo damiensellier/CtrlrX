@@ -1,7 +1,6 @@
 #include "CtrlrLuaMethodAutoCompleteManager.h"
 
-// This is required to access BinaryData::LuaAPI_xml
-#include "BinaryData.h"
+#include "CtrlrLuaApiLookup.h"
 #include "CtrlrMacros.h"
 #include "CtrlrLog.h"
 
@@ -20,6 +19,7 @@ void CtrlrLuaMethodAutoCompleteManager::loadDefinitions()
     allMethodNames.clear();
     utilityMethodNames.clear();
 
+#if 0 // Updated v8.0.100 LuaAPI.xml is removed: section 1 reads CtrlrLuaApiLookup below
     // 1. Load the MAIN API from XML
     if (BinaryData::LuaAPI_xml != nullptr)
     {
@@ -136,8 +136,101 @@ void CtrlrLuaMethodAutoCompleteManager::loadDefinitions()
             }
         }
     }
+#endif
+
+    // 1. Load the MAIN API from CtrlrLuaApiLookup (what luabind registers)
+    auto& db = CtrlrLuaApiLookup::getInstance();
+    for (const auto& className : db.getAllClassNames())
+    {
+        LuaClass lc;
+        lc.name = className;
+
+        // The lookup lists a class's own members. The inherited ones are added here, because
+        // parentClass names only one base and some classes have two. A member of a nearer
+        // class hides one of the same name further up, as in Lua.
+        juce::StringArray chain { className };
+        juce::StringArray seenMethods, seenStatics;
+        for (int level = 0; level < chain.size(); ++level)
+        {
+            const ApiClass* apiClass = db.getClassInfo (chain[level]);
+            if (apiClass == nullptr)
+                continue;
+            for (const auto& base : apiClass->bases)
+                chain.addIfNotAlreadyThere (base);
+
+            juce::StringArray levelMethods, levelStatics;
+            for (const auto& m : apiClass->methods)
+            {
+                if (seenMethods.contains (m.name))
+                    continue;
+                levelMethods.addIfNotAlreadyThere (m.name);
+
+                LuaMethod lm;
+                lm.name = m.name;
+                lm.parameters = m.args;
+                lm.isStatic = false;
+
+                // If the class is CtrlrLuaUtils, also treat these as static
+                // so they show up after a dot (utils.)
+                if (lc.name == "CtrlrLuaUtils") {
+                    lm.isStatic = true;
+                    lc.staticMethods.add(lm);
+                }
+
+                lc.methods.add(lm);
+
+                if (m.name != "string" && m.name != "math" && m.name != "table")
+                    allMethodNames.add(m.name);
+            }
+
+            for (const auto& s : apiClass->staticMethods)
+            {
+                if (seenStatics.contains (s.name))
+                    continue;
+                levelStatics.addIfNotAlreadyThere (s.name);
+
+                LuaMethod sm;
+                sm.name = s.name;
+                sm.parameters = s.args;
+                sm.isStatic = true;
+                lc.staticMethods.add(sm);
+
+                // IMPORTANT: Also add to methods list so getMethodParams can find them!
+                lc.methods.add(sm);
+
+                if (s.name != "string" && s.name != "math" && s.name != "table")
+                    allMethodNames.add(s.name);
+            }
+
+            for (const auto& p : apiClass->properties)
+                lc.properties.addIfNotAlreadyThere (p.name);
+
+            if (level == 0)
+            {
+                for (const auto& c : apiClass->constructor)
+                {
+                    lc.constructors.add (c.args);
+
+                    LuaMethod lm;
+                    lm.name = lc.name; // Use the class name for the constructor
+                    lm.parameters = c.args;
+                    lm.isStatic = true;
+
+                    lc.methods.add(lm);
+                    lc.staticMethods.add(lm); // Add to static so it shows after a dot
+                }
+            }
+
+            seenMethods.addArray (levelMethods);
+            seenStatics.addArray (levelStatics);
+        }
+
+        classes.set(lc.name, lc);
+        classNames.add(lc.name);
+    }
 
 	// 2. Manual Injection of Base Classes
+#if 0 // The lookup has the real MemoryBlock; this replaced it with one method
 	if (!classes.contains("LMemoryBlock")) {
 		LuaClass mbClass;
 		mbClass.name = "MemoryBlock";
@@ -154,6 +247,7 @@ void CtrlrLuaMethodAutoCompleteManager::loadDefinitions()
 		classNames.addIfNotAlreadyThere("MemoryBlock");
 		classNames.addIfNotAlreadyThere("LMemoryBlock");
 	}
+#endif
 	
 	if (!classes.contains("Listener")) {
         LuaClass l; l.name = "Listener";
@@ -187,6 +281,7 @@ void CtrlrLuaMethodAutoCompleteManager::loadDefinitions()
         classNames.add(comp.name);
     }
 
+#if 0 // Not a Lua class: the lookup has CtrlrLuaObject, the real base of CtrlrPanel, CtrlrModulator and CtrlrComponent
     if (!classes.contains("CtrlrObject")) {
         LuaClass obj; obj.name = "CtrlrObject";
         obj.parentClass = "Component";
@@ -201,6 +296,7 @@ void CtrlrLuaMethodAutoCompleteManager::loadDefinitions()
         classes.set(obj.name, obj);
         classNames.add(obj.name);
     }
+#endif
 	
 	if (!classes.contains("CtrlrMidiMessage")) {
 		LuaClass m; m.name = "CtrlrMidiMessage";
@@ -209,6 +305,7 @@ void CtrlrLuaMethodAutoCompleteManager::loadDefinitions()
 	}
 	auto& mid = classes.getReference("CtrlrMidiMessage");
 	mid.constructors.clear();
+#if 0 // The lookup has all of CtrlrMidiMessage's methods; don't replace them with these six
 	mid.methods.clear();
 	mid.constructors.add("(String hexData)");
 	mid.constructors.add("({byteTable})");
@@ -220,6 +317,7 @@ void CtrlrLuaMethodAutoCompleteManager::loadDefinitions()
 		mid.methods.add(lm);
 		allMethodNames.addIfNotAlreadyThere(n);
 	}
+#endif
 	
 	// Setup Justification
 	if (!classes.contains("Justification")) {
@@ -260,7 +358,7 @@ void CtrlrLuaMethodAutoCompleteManager::loadDefinitions()
 	// 3. HARD-FIX SPECIFIC INSTANCES
 	if (classes.contains("CtrlrPanel")) {
         auto& panel = classes.getReference("CtrlrPanel");
-        panel.parentClass = "Component";
+        // panel.parentClass = "Component"; // Not a Component in Lua; section 1 adds the real base's methods
         juce::StringArray missing = {
             "getModulatorByName", "getModulator", "getModulatorByIndex", "getNumModulators",
             "sendMidiMessageNow", "getCanvas", "getPanelEditor", "getGlobalVariable", "setGlobalVariable"
@@ -438,9 +536,11 @@ void CtrlrLuaMethodAutoCompleteManager::loadDefinitions()
         allMethodNames.addIfNotAlreadyThere("init");
     }
 
+#if 0 // Section 1 adds the methods of the real base, CtrlrLuaObject
     if (classes.contains("CtrlrModulator")) {
         classes.getReference("CtrlrModulator").parentClass = "CtrlrObject";
     }
+#endif
 
     // 7. Finalize and Sort
     allMethodNames.removeDuplicates(false);

@@ -405,3 +405,92 @@ TEST_F (LuaApiLookup, DISABLED_write_table)
     ASSERT_TRUE (f.good());
     std::cout << "wrote " << rows << " rows for " << registry.size() << " classes to " << path << "\n";
 }
+
+// ----------------------------------------------------------------------------------------------
+// The autocomplete reads the lookup
+// ----------------------------------------------------------------------------------------------
+
+#include "CtrlrLua/MethodEditor/CtrlrLuaMethodAutoCompleteManager.h"
+
+namespace
+{
+// The names in a suggestion list ("getSize ()" -> "getSize").
+std::set<std::string> suggestionNames (const std::vector<SuggestionItem>& items)
+{
+    std::set<std::string> names;
+    for (const auto& item : items)
+        names.insert (item.text.upToFirstOccurrenceOf (" ", false, false).toStdString());
+    return names;
+}
+} // namespace
+
+/** Every class of the lookup is a class of the autocomplete. */
+TEST (LuaAutoComplete, knows_every_class_of_the_lookup)
+{
+    CtrlrLuaMethodAutoCompleteManager manager;
+    const auto known = manager.getClassNames();
+    for (const auto& name : CtrlrLuaApiLookup::getInstance().getAllClassNames())
+        EXPECT_TRUE (known.contains (name)) << name;
+}
+
+/** panel: lists CtrlrPanel's own methods and those of its base CtrlrLuaObject, not Component's. */
+TEST (LuaAutoComplete, panel_colon_lists_own_and_inherited_methods)
+{
+    CtrlrLuaMethodAutoCompleteManager manager;
+    const auto names = suggestionNames (manager.getMethodSuggestionsForClass ("CtrlrPanel", "", true, false, false));
+
+    for (const char* m : { "isWaylandSession", "getModulatorByName", "sendMidiMessageNow", "getProperty", "setProperty" })
+        EXPECT_EQ (names.count (m), 1u) << m;
+    EXPECT_EQ (names.count ("setBounds"), 0u) << "a panel is no Component in Lua";
+}
+
+/** A class with two bases gets the methods of both (CtrlrSlider: CtrlrComponent, CtrlrLuaObject). */
+TEST (LuaAutoComplete, both_bases_are_followed)
+{
+    CtrlrLuaMethodAutoCompleteManager manager;
+    const auto names = suggestionNames (manager.getMethodSuggestionsForClass ("CtrlrSlider", "", true, false, false));
+
+    EXPECT_EQ (names.count ("getOwner"), 1u) << "from CtrlrComponent";
+    EXPECT_EQ (names.count ("setBounds"), 1u) << "from Component, through CtrlrComponent";
+    EXPECT_EQ (names.count ("getProperty"), 1u) << "from CtrlrLuaObject";
+}
+
+/** The bindings of the async dialogs, the colour picker and the SVG resources are listed. */
+TEST (LuaAutoComplete, lists_recent_bindings)
+{
+    CtrlrLuaMethodAutoCompleteManager manager;
+    const auto utils = suggestionNames (manager.getMethodSuggestionsForClass ("CtrlrLuaUtils", "", false, true, true));
+    for (const char* m : { "questionWindowAsync", "askForTextInputWindowAsync", "colourPicker" })
+        EXPECT_EQ (utils.count (m), 1u) << "utils." << m;
+
+    const auto menu = suggestionNames (manager.getMethodSuggestionsForClass ("PopupMenu", "show", true, false, false));
+    EXPECT_EQ (menu.count ("showAsync"), 1u);
+    EXPECT_EQ (menu.count ("showAtAsync"), 1u);
+
+    EXPECT_EQ (manager.getMethodParams ("CtrlrPanelResourceManager", "getResourceAsImage").isNotEmpty(), true);
+}
+
+/** What the lookup can't know stays: Justification's constants and Lua's own libraries. */
+TEST (LuaAutoComplete, keeps_the_hand_written_additions)
+{
+    CtrlrLuaMethodAutoCompleteManager manager;
+    const auto j = suggestionNames (manager.getMethodSuggestionsForClass ("Justification", "", false, true, true));
+    EXPECT_EQ (j.count ("centred"), 1u);
+
+    EXPECT_EQ (suggestionNames (manager.getMethodSuggestionsForClass ("string", "", false, true, true)).count ("format"), 1u);
+    EXPECT_EQ (suggestionNames (manager.getMethodSuggestionsForClass ("math", "", false, true, true)).count ("floor"), 1u);
+    EXPECT_EQ (suggestionNames (manager.getMethodSuggestionsForClass ("table", "", false, true, true)).count ("insert"), 1u);
+}
+
+/** MemoryBlock and CtrlrMidiMessage keep all their methods (hand-written lists replaced them before). */
+TEST (LuaAutoComplete, real_classes_are_not_replaced)
+{
+    CtrlrLuaMethodAutoCompleteManager manager;
+    const auto mb = suggestionNames (manager.getMethodSuggestionsForClass ("MemoryBlock", "", true, false, false));
+    for (const char* m : { "init", "getSize", "toHexString", "append", "getByte" })
+        EXPECT_EQ (mb.count (m), 1u) << "MemoryBlock:" << m;
+
+    const auto mid = suggestionNames (manager.getMethodSuggestionsForClass ("CtrlrMidiMessage", "", true, false, false));
+    for (const char* m : { "getSize", "getValue", "setValue", "toString" })
+        EXPECT_EQ (mid.count (m), 1u) << "CtrlrMidiMessage:" << m;
+}
