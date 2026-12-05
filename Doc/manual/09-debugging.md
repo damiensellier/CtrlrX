@@ -7,7 +7,8 @@
 > **TL;DR**
 > - **MIDI Monitor** (Tools menu) shows every byte in/out — your first stop for "is it sending?".
 > - **Lua console** (Panel → LUA Console, or the LUA Editor's **Console** tab) runs Lua live and prints `console(...)` output.
-> - `how()` lists all classes bound to Lua; `what(obj)` lists the methods of one object.
+> - `how()` lists all classes bound to Lua; `what(obj)` lists the methods of one object. The LUA
+>   Editor's **API Inspector** tab shows the same with argument and result types.
 > - The **Lua debugger** stops a method at `pause()`, so you can look at variables and step through it.
 > - Most "it doesn't work" cases are: wrong mode, unassigned Lua method, or a MIDI device not selected.
 > - **CtrlrPanelProbe** checks a panel's behaviour from a script, with no hardware and no window.
@@ -66,6 +67,33 @@ what(mod:getComponent())-- prints all methods on its component
 ```
 
 This is the most reliable reference of all, because it reflects *exactly* what your build exposes.
+
+### The API Inspector tab
+
+The **API Inspector** tab at the bottom of the LUA Editor shows the same information in a
+readable form, without running anything in your panel:
+
+1. Type a class name (`Colour`, `CtrlrSlider`, `MemoryBlock`) or a global (`panel`, `utils`) in
+   **Class / Object**. Suggestions appear after two letters; pick one with the arrow keys and
+   Enter, or click it.
+2. The tab lists the class's constructors, static functions (`Colour.fromRGB(...)`), methods
+   (`object:method(...)`) and properties, each with its argument types and, after `->`, its result.
+   **Inherits from** names the base classes, and the members of each base follow under
+   **Inherited from**.
+3. Type in **Filter** to keep only the matching lines.
+4. Double-click a method to filter for it; double-click a class name (a result type, a base) to
+   inspect that class. **List All Classes** lists every class.
+
+### Autocomplete in the LUA Editor
+
+While you type, the editor suggests what can follow. **Edit → Preferences** has two checkboxes:
+**Autocomplete lua methods** switches it on or off, and **Autocomplete Full (on)/Light (off)**
+chooses when the list opens:
+
+| Mode | The list opens |
+|---|---|
+| **Light** (default) | after `:` or `.` with the methods of the object (`panel:`, `utils.`, `c:` after `c = Colour(0xff000000)`), and after `=` with the class names |
+| **Full** | also anywhere else, with every keyword, class and method name |
 
 > 🔗 Deeper: a curated, readable version of the same surface is the
 > [Lua reference](lua/02-lua-reference.md).
