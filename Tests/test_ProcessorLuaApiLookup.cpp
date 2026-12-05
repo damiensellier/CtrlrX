@@ -639,3 +639,51 @@ TEST_F (LuaAutoCompleteTrigger, only_assignments_before_the_caret_count)
     type ("\nx:");
     EXPECT_GT (shownRows(), 0) << "x is a Colour here";
 }
+
+// ----------------------------------------------------------------------------------------------
+// Lua editor shortcuts on Linux (a bug in 5.6.37 too)
+// ----------------------------------------------------------------------------------------------
+
+#include "CtrlrApplicationWindow/CtrlrEditor.h"
+
+class LuaEditorShortcuts : public LuaPanel
+{
+protected:
+    std::unique_ptr<CtrlrEditor> appEditor;
+
+    void TearDown() override
+    {
+        appEditor.reset();
+        LuaPanel::TearDown();
+    }
+};
+
+/**
+ * Ctrl+D duplicates the line. Windows and macOS report the letter key in upper case, X11 in
+ * lower case: the Lua editor compared with 'D' only, so on Linux none of its Ctrl shortcuts
+ * (Save, Find, Replace, Go to line ...) did anything.
+ */
+TEST_F (LuaEditorShortcuts, ctrl_letter_works_with_the_lower_case_key_code_of_x11)
+{
+    appEditor.reset (dynamic_cast<CtrlrEditor*> (processor->createEditor()));
+    ASSERT_NE (appEditor, nullptr);
+    ASSERT_NE (loadLuaPanel ("fixture_lua_values.panel"), nullptr);
+    ASSERT_EQ (appEditor->getActivePanel(), panel) << "the editor's commands go to the active panel";
+
+    // getContent() creates the editor's window without showing it
+    auto* lua = dynamic_cast<CtrlrLuaMethodEditor*> (panel->getWindowManager().getContent (CtrlrPanelWindowManager::LuaMethodEditor));
+    ASSERT_NE (lua, nullptr);
+    lua->createNewTab (panel->getCtrlrLuaManager().getMethodManager().getMethodByName ("onTargetChange"));
+    CtrlrLuaMethodCodeEditor* code = lua->getCurrentEditor();
+    ASSERT_NE (code, nullptr);
+    code->getCodeComponent()->moveCaretToTop (false); // a line with its newline
+    const int lines = code->getCodeDocument().getNumLines();
+
+    for (const juce::juce_wchar key : { 'D', 'd' })
+    {
+        juce::Thread::sleep (25); // CtrlrEditor::perform() drops a command within 20 ms of the one before
+        EXPECT_TRUE (lua->keyPressed (juce::KeyPress (key, juce::ModifierKeys::commandModifier, 0), code->getCodeComponent()))
+            << "key code '" << (char) key << "'";
+    }
+    EXPECT_EQ (code->getCodeDocument().getNumLines(), lines + 2);
+}
