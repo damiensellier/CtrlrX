@@ -1054,8 +1054,9 @@ TEST_F(AlertHelpers, dialog_window_owns_the_content_and_calls_back_later)
     EXPECT_TRUE(deleted);
 }
 
-// Code editor preferences, "Reset": the reset waits for the answer, and nothing happens when the
-// window went before it.
+// Code editor preferences, "Defaults": the question waits for the double-click time, the reset
+// waits for the answer, and nothing happens when the window went before the question or before
+// the answer.
 TEST_F(LuaEditorDialogs, code_editor_reset_waits_for_the_answer)
 {
     CtrlrPanel *panel = loadPanel ("fixture_lua_values.panel");
@@ -1079,18 +1080,38 @@ TEST_F(LuaEditorDialogs, code_editor_reset_waits_for_the_answer)
             size = slider;
     ASSERT_NE(size, nullptr);
     size->setValue (20.0, juce::dontSendNotification);
+
+    const AW::TestAnswer alerts = AW::testAnswer();
+    float heightWhenAsked = 0.0f;
+    bool deleteWhenAsked = false;
+    AW::testAnswer() = [&, alerts] (const AW::Request &request) {
+        heightWhenAsked = settings != nullptr ? settings->getFont().getHeight() : 0.0f;
+        const int result = alerts (request);
+        if (deleteWhenAsked)
+            settings.reset();
+        return result;
+    };
+
     buttonsToPress = { "OK" };
     settings->buttonClicked (reset);
+    EXPECT_TRUE(askedTitles.isEmpty()) << "the question waits for the double-click time";
+    EXPECT_TRUE(pumpUntil ([&] { return settings->getFont().getHeight() == 14.0f; }));
     EXPECT_EQ(askedTitles, juce::StringArray ("Reset Editor"));
-    EXPECT_EQ(settings->getFont().getHeight(), 20.0f) << "not reset before the answer";
-    pump();
-    EXPECT_EQ(settings->getFont().getHeight(), 14.0f);
+    EXPECT_EQ(heightWhenAsked, 20.0f) << "not reset before the answer";
 
     settings = std::make_unique<CtrlrLuaMethodCodeEditorSettings> (*editor, searchTabs);
     buttonsToPress = { "OK" };
     settings->buttonClicked (resetIn (*settings));
     settings.reset();
-    pump(); // must not touch the deleted settings
+    pump(); // the window went before the question: no question, and the deleted settings are not touched
+    EXPECT_EQ(askedTitles.size(), 1);
+
+    settings = std::make_unique<CtrlrLuaMethodCodeEditorSettings> (*editor, searchTabs);
+    buttonsToPress = { "OK" };
+    deleteWhenAsked = true;
+    settings->buttonClicked (resetIn (*settings));
+    EXPECT_TRUE(pumpUntil ([&] { return settings == nullptr; }));
+    pump(); // the window went before the answer: the deleted settings are not touched
     EXPECT_EQ(askedTitles.size(), 2);
 }
 

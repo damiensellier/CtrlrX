@@ -518,26 +518,34 @@ void CtrlrLuaMethodCodeEditorSettings::buttonClicked(Button* buttonThatWasClicke
 	{
 		// Updated v8.0.100 Defaults resets and applies, and keeps the window open. While its
 		// question is open the button is off, so a second click can't ask again (John Goodland).
+		// The question waits for the double-click time: the second click of a double-click
+		// would raise this window over a question that is already shown.
 		if (resetDialogOpen)
 			return;
 		resetDialogOpen = true;
 		resetButton->setEnabled(false);
 
 		Component::SafePointer<CtrlrLuaMethodCodeEditorSettings> safeThis (this);
-		AW::showOkCancelBox(AlertWindow::QuestionIcon,
-							"Reset Editor",
-							"Reset Editor to default?",
-							String(), String(), nullptr,
-							[safeThis] (bool ok)
+		Timer::callAfterDelay (MouseEvent::getDoubleClickTimeout(), [safeThis]
 		{
 			if (safeThis == nullptr)
 				return;
 
-			safeThis->resetDialogOpen = false;
-			safeThis->resetButton->setEnabled(true);
+			AW::showOkCancelBox(AlertWindow::QuestionIcon,
+								"Reset Editor",
+								"Reset Editor to default?",
+								String(), String(), nullptr,
+								[safeThis] (bool ok)
+			{
+				if (safeThis == nullptr)
+					return;
 
-			if (ok)
-				safeThis->resetEditorSettingsToDefaults();
+				safeThis->resetDialogOpen = false;
+				safeThis->resetButton->setEnabled(true);
+
+				if (ok)
+					safeThis->resetEditorSettingsToDefaults();
+			});
 		});
 		return;
 	}

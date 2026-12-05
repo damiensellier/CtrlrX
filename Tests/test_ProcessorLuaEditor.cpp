@@ -186,8 +186,10 @@ TEST_F (LuaEditorPreferences, apply_keeps_the_window_open_ok_closes_it)
 }
 
 /**
- * Defaults asks first. A second click while the question is open asks nothing (on X11 the
- * question looped). Cancel changes nothing; OK resets, stores the reset and keeps the window open.
+ * Defaults asks first, after the double-click time: the second click of a double-click raised the
+ * preferences window over a question that was already shown. A second click while the question
+ * is coming or open asks nothing (on X11 the question looped). Cancel changes nothing; OK resets,
+ * stores the reset and keeps the window open.
  */
 TEST_F (LuaEditorPreferences, defaults_asks_once_then_resets_and_stays_open)
 {
@@ -210,16 +212,26 @@ TEST_F (LuaEditorPreferences, defaults_asks_once_then_resets_and_stays_open)
         return answer;
     };
 
+    // Until the question count is reached, then a little longer for the answer's callback
+    const auto waitForQuestion = [&] (int count) {
+        for (int i = 0; i < 200 && questions < count; ++i)
+            pumpInputThreads (25);
+        pumpInputThreads (100);
+    };
+
     settings->buttonClicked (defaults);
     settings->buttonClicked (defaults);
-    EXPECT_EQ (questions, 1) << "no second question while the first is open";
-    pumpInputThreads (100);
+    EXPECT_EQ (questions, 0) << "the question waits for the double-click time";
+    EXPECT_FALSE (defaults->isEnabled());
+    waitForQuestion (1);
+    EXPECT_EQ (questions, 1) << "no second question for the second click";
     EXPECT_EQ (storedFontHeight (editor), 20.0f) << "Cancel resets nothing";
+    EXPECT_TRUE (defaults->isEnabled());
 
     answer = 1; // OK
     settings->buttonClicked (defaults);
+    waitForQuestion (2);
     EXPECT_EQ (questions, 2) << "asks again once the first question is answered";
-    pumpInputThreads (100);
     EXPECT_EQ (storedFontHeight (editor), 14.0f) << "the reset is stored";
     EXPECT_TRUE (window.isVisible()) << "Defaults keeps the window open";
     EXPECT_TRUE (defaults->isEnabled());
