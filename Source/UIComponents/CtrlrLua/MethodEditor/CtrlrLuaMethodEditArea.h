@@ -27,6 +27,7 @@
 #include "CtrlrLuaMethodCodeEditor.h"
 #include "CtrlrLuaMethodDebuggerPrompt.h"
 #include "../CtrlrLuaConsole.h"
+#include "CtrlrLuaApiInspector.h"
 class CtrlrLuaMethodEditor;
 //[/Headers]
 
@@ -57,6 +58,7 @@ public:
     void showFindDialog();
     void showDebuggerTab();
     void showConsoleTab();
+    int tabIndexOf (Component *content) const;
     void findNextMatch();
     void replaceNextMatch();
     void closeTabWithMethod(const ValueTree &item);
@@ -83,6 +85,7 @@ private:
     CtrlrLuaMethodFind *find;
     CtrlrLuaMethodDebuggerPrompt *debuggerPrompt;
     CtrlrLuaConsole *luaConsole;
+    CtrlrLuaApiInspector *apiInspector;
     juce::Value searchTabsValue; // This will be shared between toggles
     //[/UserVariables]
 

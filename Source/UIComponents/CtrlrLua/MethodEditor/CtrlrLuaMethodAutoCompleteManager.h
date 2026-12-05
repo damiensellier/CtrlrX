@@ -44,6 +44,9 @@ public:
     /** Global suggestions (Classes, Keywords, Globals) */
     std::vector<SuggestionItem> getGlobalSuggestions(const juce::String& prefix);
 
+    /** The classes only, for the right side of '=': Foo() and Foo. entries */
+    std::vector<SuggestionItem> getClassSuggestions(const juce::String& prefix);
+
     /** * Context-Aware Suggestions:
      * If user types ':', includeInstance should be true.
      * If user types '.', includeStatic and includeProperties should be true.
@@ -57,7 +60,7 @@ public:
     /** Returns parameter string for bubble tips, checking methods AND constructors */
     juce::String getMethodParams(const juce::String& className, const juce::String& methodNameOrClass);
 
-	juce::String getClassNameForVariable(const juce::String& varName, const juce::String& currentDocumentText);
+	juce::String getClassNameForVariable(const juce::String& varName, const juce::String& currentDocumentText, int depth = 0);
 	
 	/** Predicts the return type of a method to allow for chained autocomplete */
     juce::String resolveReturnType(const juce::String& className, const juce::String& methodName);

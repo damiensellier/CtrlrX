@@ -347,6 +347,17 @@ GTEST_OUTPUT="xml:test-results/" ctest -j 8 --output-on-failure --output-junit t
 
 `--ctest-junit` also catches a test that crashed or timed out: such a test writes no gtest XML.
 
+**After a change to the Lua bindings**, `LuaApiLookup.table_matches_the_bindings` fails until the
+Lua editor's API table (`Source/UIComponents/CtrlrLua/MethodEditor/CtrlrLuaApiLookupTable.cpp`,
+used by the autocomplete and the API Inspector) is written again from the new bindings:
+
+```bash
+cd build/Tests
+./TestsProcessor --gtest_also_run_disabled_tests --gtest_filter=LuaApiLookup.DISABLED_write_table
+```
+
+Then rebuild and commit the changed table with the binding.
+
 > 🔗 **Deeper:** [Tests/test_ProcessorFixture.h](../../Tests/test_ProcessorFixture.h) holds the
 > shared helpers, and `Tests/mock_MidiDevice*.cpp` fakes the platform MIDI layer at link time so
 > tests need no hardware.

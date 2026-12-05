@@ -580,7 +580,7 @@ void CtrlrLuaMethodCodeEditor::codeDocumentTextInserted(const juce::String& newT
     const bool autoCompleteEnabled = ((int)owner.getComponentTree()
         .getProperty(Ids::luaMethodEditorAutoComplete, 1)) != 0;
     const bool autoCompleteOpts = ((int)owner.getComponentTree()
-        .getProperty(Ids::luaMethodEditorAutoCompleteOpt, 1)) != 0;
+        .getProperty(Ids::luaMethodEditorAutoCompleteOpt, 0)) != 0; // Updated v8.0.100 Light by default, as the settings checkbox shows
 
     if (!autoCompleteEnabled)
         return;
@@ -680,7 +680,10 @@ void CtrlrLuaMethodCodeEditor::codeDocumentTextInserted(const juce::String& newT
         if (expressionToResolve.isNotEmpty() && expressionToResolve != "." && expressionToResolve != ":")
         {
             _DBG("AUTOCOMPLETE: Calling getClassNameForVariable...");
-            className = manager.getClassNameForVariable(expressionToResolve, document.getAllContent());
+            // Only the code before the caret: an assignment further down doesn't apply here yet
+            const auto codeBeforeCaret = document.getTextBetween(juce::CodeDocument::Position(document, 0),
+                                                                 juce::CodeDocument::Position(document, searchOrigin));
+            className = manager.getClassNameForVariable(expressionToResolve, codeBeforeCaret);
             _DBG("AUTOCOMPLETE: Class resolved: [" + className + "]");
 
             // --- UPDATED: Class Name Check ---
@@ -711,11 +714,28 @@ void CtrlrLuaMethodCodeEditor::codeDocumentTextInserted(const juce::String& newT
         }
     }
 
+    // --- 3b. LIGHT: THE CLASS LIST AFTER '=' ---
+    // Updated v8.0.100 Light (the checkbox off) opens the list only after ':' '.' (above) and
+    // after '=': then it lists the classes. Nothing elsewhere. (John Goodland's rule, chosen for
+    // the Lua editor on issue #342.) Full keeps the global list everywhere.
+    if (!autoCompleteOpts && separator != ':' && separator != '.')
+    {
+        const juce::CodeDocument::Position wordPos (document, caretPosInt - currentWord.length());
+        const juce::CodeDocument::Position lineStart (document, wordPos.getLineNumber(), 0);
+        const juce::String before = document.getTextBetween (lineStart, wordPos).trimEnd();
+        const bool afterAssignment = before.endsWithChar ('=') && !before.endsWith ("==") && !before.endsWith ("~=")
+                                     && !before.endsWith ("<=") && !before.endsWith (">=");
+
+        if (afterAssignment)
+            matches = manager.getClassSuggestions (currentWord);
+    }
+
     // --- 4. GLOBAL FALLBACK ---
-    if (matches.empty() && currentWord.length() >= 1)
+    if (autoCompleteOpts && matches.empty() && currentWord.length() >= 1)
     {
         if (separator != ':' && separator != '.')
         {
+#if 0 // Light is section 4 above
             if (!autoCompleteOpts)
             {
                 bool definitelyRhs = (separator == '=' || separator == '(' || separator == ',');
@@ -748,6 +768,7 @@ void CtrlrLuaMethodCodeEditor::codeDocumentTextInserted(const juce::String& newT
                     }
                 }
             }
+#endif
             _DBG("AUTOCOMPLETE: Fetching Global Suggestions for [" + currentWord + "]");
             matches = manager.getGlobalSuggestions(currentWord);
         }
