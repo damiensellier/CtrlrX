@@ -494,3 +494,102 @@ TEST (LuaAutoComplete, real_classes_are_not_replaced)
     for (const char* m : { "getSize", "getValue", "setValue", "toString" })
         EXPECT_EQ (mid.count (m), 1u) << "CtrlrMidiMessage:" << m;
 }
+
+// ----------------------------------------------------------------------------------------------
+// When the popup opens: Light (the default) after ':' '.' and '=', Full everywhere
+// ----------------------------------------------------------------------------------------------
+
+#include "CtrlrLua/MethodEditor/CtrlrLuaMethodEditor.h"
+#include "CtrlrLua/MethodEditor/CtrlrLuaMethodCodeEditor.h"
+
+class LuaAutoCompleteTrigger : public LuaPanel
+{
+protected:
+    std::unique_ptr<CtrlrLuaMethodEditor> editor;
+    CtrlrLuaMethodCodeEditor* code = nullptr;
+
+    void TearDown() override
+    {
+        code = nullptr;
+        editor.reset();
+        LuaPanel::TearDown();
+    }
+
+    // Opens a method in the Lua editor, caret on a new last line. full: the "Autocomplete Full"
+    // checkbox on; otherwise the property is not set at all, as for a new user.
+    void openEditor (bool full)
+    {
+        ASSERT_NE (loadLuaPanel ("fixture_lua_values.panel"), nullptr);
+        editor = std::make_unique<CtrlrLuaMethodEditor> (*panel);
+        if (full)
+            editor->getComponentTree().setProperty (Ids::luaMethodEditorAutoCompleteOpt, true, nullptr);
+
+        CtrlrLuaMethod* method = panel->getCtrlrLuaManager().getMethodManager().getMethodByName ("onTargetChange");
+        ASSERT_NE (method, nullptr);
+        editor->createNewTab (method);
+        code = editor->getCurrentEditor();
+        ASSERT_NE (code, nullptr);
+        code->getCodeComponent()->moveCaretToEnd (false);
+        code->getCodeComponent()->insertTextAtCaret ("\n");
+    }
+
+    // Types one character at a time, as the keyboard does.
+    void type (const juce::String& text)
+    {
+        for (auto c : text)
+            code->getCodeComponent()->insertTextAtCaret (juce::String::charToString (c));
+    }
+
+    // Rows in the suggestion popup; 0 if it is hidden. The popup is the code editor's child
+    // that holds a ListBox.
+    int shownRows()
+    {
+        for (auto* child : code->getChildren())
+            for (auto* inner : child->getChildren())
+                if (auto* list = dynamic_cast<juce::ListBox*> (inner))
+                    return child->isVisible() && list->getModel() != nullptr ? list->getModel()->getNumRows() : 0;
+        ADD_FAILURE() << "no suggestion popup";
+        return -1;
+    }
+};
+
+TEST_F (LuaAutoCompleteTrigger, light_lists_members_after_a_colon)
+{
+    openEditor (false);
+    type ("panel:");
+    EXPECT_GT (shownRows(), 50);
+    type ("isWay");
+    EXPECT_EQ (shownRows(), 1) << "isWaylandSession";
+}
+
+TEST_F (LuaAutoCompleteTrigger, light_lists_the_classes_after_an_equals_sign)
+{
+    openEditor (false);
+    CtrlrLuaMethodAutoCompleteManager manager;
+
+    type ("local c = ");
+    EXPECT_EQ (shownRows(), (int) manager.getClassSuggestions ("").size());
+    type ("Colour");
+    EXPECT_EQ (shownRows(), (int) manager.getClassSuggestions ("Colour").size());
+    EXPECT_GT (shownRows(), 0);
+}
+
+TEST_F (LuaAutoCompleteTrigger, light_shows_nothing_elsewhere)
+{
+    openEditor (false);
+    type ("pan");
+    EXPECT_EQ (shownRows(), 0) << "start of a statement";
+    type ("\nif x == ");
+    EXPECT_EQ (shownRows(), 0) << "a comparison is no assignment";
+    type ("\nfoo(Col");
+    EXPECT_EQ (shownRows(), 0) << "an argument";
+}
+
+TEST_F (LuaAutoCompleteTrigger, full_lists_globals_everywhere)
+{
+    openEditor (true);
+    type ("pan");
+    EXPECT_GT (shownRows(), 0);
+    type ("\nfoo(Col");
+    EXPECT_GT (shownRows(), 0);
+}

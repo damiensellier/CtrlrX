@@ -44,6 +44,9 @@ public:
     /** Global suggestions (Classes, Keywords, Globals) */
     std::vector<SuggestionItem> getGlobalSuggestions(const juce::String& prefix);
 
+    /** The classes only, for the right side of '=': Foo() and Foo. entries */
+    std::vector<SuggestionItem> getClassSuggestions(const juce::String& prefix);
+
     /** * Context-Aware Suggestions:
      * If user types ':', includeInstance should be true.
      * If user types '.', includeStatic and includeProperties should be true.
