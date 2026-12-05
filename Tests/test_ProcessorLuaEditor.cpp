@@ -280,3 +280,138 @@ TEST_F (LuaEditorPreferences, apply_updates_the_line_numbers_background_of_open_
 
     EXPECT_EQ (code->getCodeComponent()->findColour (juce::CodeEditorComponent::lineNumberBackgroundId), picked);
 }
+
+// ----------------------------------------------------------------------------------------------
+// Lua editor tabs: folder tooltip, drag to move, "Reveal in Method Tree"
+// ----------------------------------------------------------------------------------------------
+
+#include "CtrlrLua/MethodEditor/CtrlrLuaMethodEditorTabs.h"
+#include "CtrlrValueTreeEditor.h"
+
+class LuaEditorTabs : public LuaPanel
+{
+protected:
+    std::unique_ptr<CtrlrLuaMethodEditor> editor;
+    CtrlrLuaMethodEditorTabs* tabs = nullptr;
+
+    void TearDown() override
+    {
+        editor.reset();
+        LuaPanel::TearDown();
+    }
+
+    // The Lua editor, laid out, with a tab for each method in `names`, in that order.
+    void openTabs (const juce::StringArray& names)
+    {
+        ASSERT_NE (loadLuaPanel ("fixture_lua_editor.panel"), nullptr);
+        editor = std::make_unique<CtrlrLuaMethodEditor> (*panel);
+        editor->setSize (1200, 700);
+        for (const auto& name : names)
+        {
+            CtrlrLuaMethod* m = panel->getCtrlrLuaManager().getMethodManager().getMethodByName (name);
+            ASSERT_NE (m, nullptr) << name;
+            editor->createNewTab (m);
+        }
+        tabs = dynamic_cast<CtrlrLuaMethodEditorTabs*> (editor->getTabs());
+        ASSERT_NE (tabs, nullptr);
+        ASSERT_EQ (tabs->getNumTabs(), names.size());
+    }
+
+    juce::StringArray tabMethods() const
+    {
+        juce::StringArray names;
+        for (int i = 0; i < tabs->getNumTabs(); ++i)
+            names.add (tabs->getMethodForTab (i) != nullptr ? tabs->getMethodForTab (i)->getName() : juce::String ("?"));
+        return names;
+    }
+
+    // The open methods as the editor saved them, by name, in order.
+    juce::StringArray savedOpenMethods()
+    {
+        juce::StringArray uuids;
+        uuids.addTokens (editor->getComponentTree().getProperty (Ids::luaMethodEditor).toString().fromLastOccurrenceOf (";", false, false), ":", "");
+        juce::StringArray names;
+        for (const auto& uuid : uuids)
+            if (auto* m = panel->getCtrlrLuaManager().getMethodManager().getMethodByUuid (juce::Uuid (uuid)))
+                names.add (m->getName());
+        return names;
+    }
+
+    static juce::MouseEvent mouseAt (juce::Component& c, juce::Point<float> pos, juce::Point<float> downPos, juce::ModifierKeys mods)
+    {
+        const auto now = juce::Time::getCurrentTime();
+        return juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), pos, mods,
+                                 juce::MouseInputSource::defaultPressure, juce::MouseInputSource::defaultOrientation,
+                                 juce::MouseInputSource::defaultRotation, juce::MouseInputSource::defaultTiltX,
+                                 juce::MouseInputSource::defaultTiltY, &c, &c, now, downPos, now, 1, pos != downPos);
+    }
+};
+
+/** A tab's tooltip is the method's folder in the method tree; empty at the top level. */
+TEST_F (LuaEditorTabs, tooltip_is_the_folder_of_the_method)
+{
+    openTabs ({ "onCutoff", "add" });
+
+    EXPECT_EQ (tabs->getTabbedButtonBar().getTabButton (0)->getTooltip(), "COMPONENT/TVF");
+    EXPECT_EQ (tabs->getTabbedButtonBar().getTabButton (1)->getTooltip(), "");
+}
+
+/**
+ * Dragging a tab past a quarter of the next one moves it there. The saved list of open methods
+ * follows, and the moved tab's close button closes that tab's method.
+ */
+TEST_F (LuaEditorTabs, drag_moves_the_tab_and_its_close_button_follows)
+{
+    openTabs ({ "add", "loadResources", "onDrag" });
+    auto& bar = tabs->getTabbedButtonBar();
+    juce::TabBarButton* dragged = bar.getTabButton (0);
+    ASSERT_GT (bar.getTabButton (1)->getWidth(), 0) << "the tab bar is laid out";
+
+    // Down in the middle of the first tab, then to the middle of the second one
+    const juce::Point<float> down = dragged->getLocalBounds().getCentre().toFloat();
+    const juce::Point<float> target = dragged->getLocalPoint (bar.getTabButton (1), bar.getTabButton (1)->getLocalBounds().getCentre()).toFloat();
+    const auto left = juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier);
+    juce::MouseListener& mouse = *dragged; // Button's handlers are protected, MouseListener's public
+    mouse.mouseDown (mouseAt (*dragged, down, down, left));
+    mouse.mouseDrag (mouseAt (*dragged, target, down, left));
+    mouse.mouseUp (mouseAt (*dragged, target, down, juce::ModifierKeys()));
+
+    EXPECT_EQ (tabMethods().joinIntoString (","), "loadResources,add,onDrag");
+    EXPECT_EQ (savedOpenMethods().joinIntoString (","), "loadResources,add,onDrag") << "saved in tab order";
+
+    // The close button of the moved tab ("add", now the second) closes "add"
+    juce::Component* close = bar.getTabButton (1)->getExtraComponent();
+    ASSERT_NE (close, nullptr);
+    static_cast<juce::MouseListener*> (close)->mouseDown (mouseAt (*close, {}, {}, left));
+    pumpInputThreads (100);
+    EXPECT_EQ (tabMethods().joinIntoString (","), "loadResources,onDrag");
+}
+
+/** "Reveal in Method Tree" opens the groups above the method and selects it. */
+TEST_F (LuaEditorTabs, reveal_opens_the_groups_and_selects_the_method)
+{
+    openTabs ({ "onCutoff" });
+    CtrlrLuaMethod* method = tabs->getMethodForTab (0);
+    ASSERT_NE (method, nullptr);
+
+    editor->revealMethodInTree (method);
+
+    juce::TreeView* tree = nullptr;
+    std::function<void (juce::Component&)> find = [&] (juce::Component& c) {
+        for (auto* child : c.getChildren())
+        {
+            if (auto* t = dynamic_cast<juce::TreeView*> (child))
+                tree = t;
+            else
+                find (*child);
+        }
+    };
+    find (*editor);
+    ASSERT_NE (tree, nullptr);
+    ASSERT_EQ (tree->getNumSelectedItems(), 1);
+    auto* selected = dynamic_cast<CtrlrValueTreeEditorItem*> (tree->getSelectedItem (0));
+    ASSERT_NE (selected, nullptr);
+    EXPECT_EQ (selected->getTree(), method->getMethodTree());
+    for (auto* item = selected->getParentItem(); item != nullptr; item = item->getParentItem())
+        EXPECT_TRUE (item->isOpen());
+}

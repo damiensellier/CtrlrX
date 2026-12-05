@@ -974,6 +974,44 @@ void CtrlrLuaMethodEditor::saveSettings()
     }
 }
 
+// Added v8.0.100 "Reveal in Method Tree" of a tab's right-click menu: opens the groups above the
+// method in the tree, selects the method and scrolls to it (John Goodland).
+void CtrlrLuaMethodEditor::revealMethodInTree (CtrlrLuaMethod *method)
+{
+    auto *rootItem = methodTree != nullptr ? dynamic_cast<CtrlrValueTreeEditorItem *> (methodTree->getRootItem()) : nullptr;
+    if (method == nullptr || rootItem == nullptr)
+        return;
+
+    // The trees from the method up to the tree's root
+    Array<ValueTree> path;
+    for (ValueTree t = method->getMethodTree(); t.isValid(); t = t.getParent())
+    {
+        path.add (t);
+        if (t == rootItem->getTree())
+            break;
+    }
+    if (path.isEmpty() || path.getLast() != rootItem->getTree())
+        return;
+
+    // Down from the root, opening each group on the way
+    TreeViewItem *item = rootItem;
+    for (int i = path.size() - 2; i >= 0; --i)
+    {
+        item->setOpen (true); // makes its sub-items
+        TreeViewItem *next = nullptr;
+        for (int j = 0; j < item->getNumSubItems() && next == nullptr; ++j)
+            if (auto *child = dynamic_cast<CtrlrValueTreeEditorItem *> (item->getSubItem (j)))
+                if (child->getTree() == path[i])
+                    next = child;
+        if (next == nullptr)
+            return;
+        item = next;
+    }
+
+    item->setSelected (true, true);
+    methodTree->scrollToKeepItemVisible (item);
+}
+
 // Value tree GUI stuff
 const String CtrlrLuaMethodEditor::getUniqueName (const ValueTree &item) const
 {
