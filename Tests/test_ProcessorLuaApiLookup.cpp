@@ -593,3 +593,49 @@ TEST_F (LuaAutoCompleteTrigger, full_lists_globals_everywhere)
     type ("\nfoo(Col");
     EXPECT_GT (shownRows(), 0);
 }
+
+// ----------------------------------------------------------------------------------------------
+// Which class a variable has: the look-back at its assignment (bugs in 5.6.37 too)
+// ----------------------------------------------------------------------------------------------
+
+/** a = b, b = a: the look-back used to recurse until the stack overflowed (Lua editor crash). */
+TEST (LuaAutoComplete, alias_cycle_resolves_to_nothing)
+{
+    CtrlrLuaMethodAutoCompleteManager manager;
+    EXPECT_EQ (manager.getClassNameForVariable ("a", "a = b\nb = a\n"), juce::String());
+}
+
+/** Only an assignment to the whole name counts: "dev = Colour()" says nothing about v. */
+TEST (LuaAutoComplete, assignment_to_a_longer_name_does_not_count)
+{
+    CtrlrLuaMethodAutoCompleteManager manager;
+    EXPECT_EQ (manager.getClassNameForVariable ("v", "dev = Colour()\n"), juce::String());
+    EXPECT_EQ (manager.getClassNameForVariable ("v", "obj.v = Colour()\n"), juce::String());
+}
+
+/** Any spacing around '=' and 'local' are an assignment; '==' is not. */
+TEST (LuaAutoComplete, assignment_with_any_spacing)
+{
+    CtrlrLuaMethodAutoCompleteManager manager;
+    EXPECT_EQ (manager.getClassNameForVariable ("v", "local v  =  Colour()\n"), "Colour");
+    EXPECT_EQ (manager.getClassNameForVariable ("v", "v=Colour()\n"), "Colour");
+    EXPECT_EQ (manager.getClassNameForVariable ("v", "v = Colour()\nif v == Path() then end\n"), "Colour");
+    EXPECT_EQ (manager.getClassNameForVariable ("v", "v = MemoryBlock()\n"), "MemoryBlock") << "the lookup's name";
+}
+
+/** x: above "x = Colour()" doesn't know x yet: only the code before the caret counts. */
+TEST_F (LuaAutoCompleteTrigger, only_assignments_before_the_caret_count)
+{
+    openEditor (false);
+    type ("\n\nlocal x = Colour()");
+    auto* cc = code->getCodeComponent();
+    const int blankLine = code->getCodeDocument().getNumLines() - 2;
+    cc->moveCaretTo (juce::CodeDocument::Position (code->getCodeDocument(), blankLine, 0), false);
+
+    type ("x:");
+    EXPECT_EQ (shownRows(), 0) << "x is assigned below the caret";
+
+    cc->moveCaretToEnd (false);
+    type ("\nx:");
+    EXPECT_GT (shownRows(), 0) << "x is a Colour here";
+}

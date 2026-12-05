@@ -680,7 +680,10 @@ void CtrlrLuaMethodCodeEditor::codeDocumentTextInserted(const juce::String& newT
         if (expressionToResolve.isNotEmpty() && expressionToResolve != "." && expressionToResolve != ":")
         {
             _DBG("AUTOCOMPLETE: Calling getClassNameForVariable...");
-            className = manager.getClassNameForVariable(expressionToResolve, document.getAllContent());
+            // Only the code before the caret: an assignment further down doesn't apply here yet
+            const auto codeBeforeCaret = document.getTextBetween(juce::CodeDocument::Position(document, 0),
+                                                                 juce::CodeDocument::Position(document, searchOrigin));
+            className = manager.getClassNameForVariable(expressionToResolve, codeBeforeCaret);
             _DBG("AUTOCOMPLETE: Class resolved: [" + className + "]");
 
             // --- UPDATED: Class Name Check ---

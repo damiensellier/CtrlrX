@@ -964,8 +964,13 @@ juce::StringArray CtrlrLuaMethodAutoCompleteManager::getClassNames() const
     return names;
 }
 
-juce::String CtrlrLuaMethodAutoCompleteManager::getClassNameForVariable(const juce::String& varName, const juce::String& code)
+juce::String CtrlrLuaMethodAutoCompleteManager::getClassNameForVariable(const juce::String& varName, const juce::String& code, int depth)
 {
+    // Updated v8.0.100 Guards against alias cycles such as a=b / b=a, which recursed until the
+    // stack overflowed and crashed the editor (John Goodland's fix)
+    if (depth > 8)
+        return "";
+
     // 1. Static/Global Shortcuts (Priority)
     if (varName == "panel")                       return "CtrlrPanel";
     if (varName == "mod")                         return "CtrlrModulator";
@@ -975,7 +980,7 @@ juce::String CtrlrLuaMethodAutoCompleteManager::getClassNameForVariable(const ju
     if (varName == "math")                        return "math";
     if (varName == "table")                       return "table";
     if (varName == "string")                      return "string";
-    if (varName == "MemoryBlock" || varName == "memoryBlock") return "LMemoryBlock";
+    if (varName == "MemoryBlock" || varName == "memoryBlock") return "MemoryBlock"; // the lookup's name; LMemoryBlock is no Lua class
     if (varName == "CtrlrMidiMessage")            return "CtrlrMidiMessage";
     if (varName.equalsIgnoreCase("Path"))         return "Path";
     
@@ -991,7 +996,7 @@ juce::String CtrlrLuaMethodAutoCompleteManager::getClassNameForVariable(const ju
         {
             juce::String segment = tokens[i].upToFirstOccurrenceOf("(", false, false).trim();
             if (i == 0)
-                currentType = getClassNameForVariable(segment, code);
+                currentType = getClassNameForVariable(segment, code, depth + 1);
             else
                 currentType = resolveReturnType(currentType, segment);
             
@@ -1012,6 +1017,17 @@ juce::String CtrlrLuaMethodAutoCompleteManager::getClassNameForVariable(const ju
         
         if (foundIdx != -1 && foundIdx <= searchStartIdx)
         {
+            // Whole name only: not "item" for m, not "obj.m" or "obj:m"
+            if (foundIdx > 0)
+            {
+                const juce::juce_wchar prev = code[foundIdx - 1];
+                if (juce::CharacterFunctions::isLetterOrDigit(prev) || prev == '_' || prev == '.' || prev == ':')
+                {
+                    searchStartIdx = foundIdx - 1;
+                    continue;
+                }
+            }
+
             // Check for assignment sign '='
             int nextCharPos = foundIdx + varLen;
             while (nextCharPos < code.length() && juce::CharacterFunctions::isWhitespace(code[nextCharPos]))
@@ -1055,14 +1071,14 @@ juce::String CtrlrLuaMethodAutoCompleteManager::getClassNameForVariable(const ju
         
         for (auto& name : classNames) {
             if (name.equalsIgnoreCase(potentialClass)) {
-                if (name.equalsIgnoreCase("MemoryBlock") || name.equalsIgnoreCase("LMemoryBlock"))
-                    return "LMemoryBlock";
+                // if (name.equalsIgnoreCase("MemoryBlock") || name.equalsIgnoreCase("LMemoryBlock"))
+                //     return "LMemoryBlock"; // the lookup's class is MemoryBlock
                 return name;
             }
         }
         
         if (potentialClass.equalsIgnoreCase("MemoryBlock") || potentialClass.equalsIgnoreCase("LMemoryBlock"))
-            return "LMemoryBlock";
+            return "MemoryBlock";
         
         // RECURSIVE ALIAS/CHAIN RESOLUTION
         if (rhs != varName && rhs.isNotEmpty())
@@ -1073,12 +1089,12 @@ juce::String CtrlrLuaMethodAutoCompleteManager::getClassNameForVariable(const ju
                     if (name.equalsIgnoreCase(base)) return name;
                 }
             }
-            return getClassNameForVariable(rhs, code);
+            return getClassNameForVariable(rhs, code, depth + 1);
         }
     }
     
     // 4. Static Fallbacks (If no assignment found, guess by name)
-    if (varName == "m" || varName == "mb" || varName == "mem" || varName == "memoryBlock") return "LMemoryBlock";
+    if (varName == "m" || varName == "mb" || varName == "mem" || varName == "memoryBlock") return "MemoryBlock";
     if (varName == "f") return "File";
     
     return "";

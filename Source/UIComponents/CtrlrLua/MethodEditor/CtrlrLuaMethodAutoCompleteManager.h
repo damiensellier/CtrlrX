@@ -60,7 +60,7 @@ public:
     /** Returns parameter string for bubble tips, checking methods AND constructors */
     juce::String getMethodParams(const juce::String& className, const juce::String& methodNameOrClass);
 
-	juce::String getClassNameForVariable(const juce::String& varName, const juce::String& currentDocumentText);
+	juce::String getClassNameForVariable(const juce::String& varName, const juce::String& currentDocumentText, int depth = 0);
 	
 	/** Predicts the return type of a method to allow for chained autocomplete */
     juce::String resolveReturnType(const juce::String& className, const juce::String& methodName);
