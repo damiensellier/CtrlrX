@@ -87,10 +87,11 @@ one of the control's **callbacks**.
 2. In Properties, find the callback you want — for value changes it's the **Called when the modulator
    value changes** callback (`luaModulatorValueChange`).
 3. Click **Add new method**, name it `cutoffChanged`, and click **OK**.
-4. **Select the new method in the dropdown** for that callback (it isn't auto-assigned!).
+4. **Select the new method in the dropdown** for that callback (it isn't auto-assigned!). It is
+   listed as `[C] cutoffChanged`.
 5. Click **Edit selected method** to open the Lua editor, and write:
    ```lua
-   cutoffChanged = function(mod, value)
+   cutoffChanged = function(mod, value, source)
        console("cutoff = " .. value)
    end
    ```
@@ -105,6 +106,19 @@ Each callback is a named hook CtrlrX calls at the right moment. You don't change
 parameter list — it's pre-wired to receive the relevant arguments (here `mod` and `value`). Your job
 is the body. The same mechanism powers panel-load hooks, MIDI-received hooks, mouse/paint callbacks,
 and more.
+
+The dropdown lists the panel's methods by kind, then by name. The tag tells the kind from the
+method's parameters:
+
+| Tag | Kind | How CtrlrX knows |
+|---|---|---|
+| `[C]` | callback of a modulator | a `source` parameter, or the template's `--[[ CtrlrModulator --]]` |
+| `[E]` | mouse event | an `event` parameter, or `--[[ MouseEvent --]]` |
+| `[S]` | built-in utility | `what`, `how`, `table_dump`, … |
+| `[U]` | any other method | |
+
+A method without a function (a table of data) is not listed. The tag is only in the list: the panel
+stores the plain method name.
 
 > ⚠️ Gotcha: Creating a method does **not** assign it. You must pick it in the callback's dropdown,
 > or it never runs. This is the single most common "why isn't my script firing?" mistake.

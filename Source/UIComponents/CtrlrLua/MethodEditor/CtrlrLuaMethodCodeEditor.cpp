@@ -1834,6 +1834,13 @@ bool GenericCodeEditorComponent::keyPressed(const juce::KeyPress& key)
         return true;
 
     // --- 4. DEFAULT JUCE TYPING ---
+    // Updated v8.0.100 With Ctrl (Cmd) held a key is a shortcut, not text. X11 gives Ctrl+Shift+/ the
+    // text '?', which JUCE typed, so the Lua editor's shortcut handler never saw it. Without its text
+    // JUCE still does its own shortcuts (copy, paste, undo) and passes the rest on. Not with Alt:
+    // AltGr is Ctrl+Alt on Windows and types characters.
+    if (key.getModifiers().isCommandDown() && !key.getModifiers().isAltDown() && key.getTextCharacter() >= ' ')
+        return juce::CodeEditorComponent::keyPressed(juce::KeyPress(key.getKeyCode(), key.getModifiers(), 0));
+
     return juce::CodeEditorComponent::keyPressed(key);
 }
 
@@ -1938,91 +1945,150 @@ void CtrlrLuaMethodCodeEditor::toggleLineComment() // Updated v5.6.36
     documentChanged(false, false);
 }
 
+// Updated v8.0.100 Works on whole lines and toggles both ways. On: "--[[" and "--]]" on lines of
+// their own around the selected lines (or the caret's line), with the first line's indent. Off:
+// with the caret or the selection inside such a block, or on one of its lines, the two marker
+// lines go (or the markers of a one-line "--[[ ... --]]"). One undo step; the caret and the
+// selection stay on the same text.
 void CtrlrLuaMethodCodeEditor::toggleLongLineComment()
 {
     if (!editorComponent)
         return;
 
-    Range<int> selection = editorComponent->getHighlightedRegion();
-    CodeDocument::Position startPos(document, selection.getStart());
-    CodeDocument::Position endPos(document, selection.getEnd());
+    const String open ("--[[");
+    const String close ("--]]");
 
-    // If no selection, select the current line
-    if (selection.isEmpty())
+    const Range<int> selection = editorComponent->getHighlightedRegion();
+    CodeDocument::Position caret (editorComponent->getCaretPos());
+    CodeDocument::Position selectionStart (document, selection.getStart());
+    CodeDocument::Position selectionEnd (document, selection.getEnd());
+
+    const int firstLine = selectionStart.getLineNumber();
+    int lastLine = selectionEnd.getLineNumber();
+
+    // A selection that ends at the start of a line doesn't take that line
+    if (lastLine > firstLine && selectionEnd.getIndexInLine() == 0)
+        --lastLine;
+
+    auto trimmed = [this] (int line) { return document.getLine (line).trim(); };
+    auto lineStart = [this] (int line) { return CodeDocument::Position (document, line, 0).getPosition(); };
+    auto lineEnd = [this] (int line) { return CodeDocument::Position (document, line, std::numeric_limits<int>::max()).getPosition(); };
+    // The searches for the block's marker lines stop at any other long bracket
+    auto hasLongBracket = [&] (int line) { return trimmed (line).contains ("[[") || trimmed (line).contains ("]]"); };
+
+    int openLine = -1;
+    if (trimmed (firstLine).startsWith (open))
+        openLine = firstLine;
+    else
+        for (int line = firstLine - 1; line >= 0; --line)
+        {
+            if (trimmed (line) == open)
+            {
+                openLine = line;
+                break;
+            }
+            if (hasLongBracket (line))
+                break;
+        }
+
+    int closeLine = -1;
+    if (trimmed (lastLine).endsWith (close))
+        closeLine = lastLine;
+    else
+        for (int line = lastLine + 1; line < document.getNumLines(); ++line)
+        {
+            if (trimmed (line) == close)
+            {
+                closeLine = line;
+                break;
+            }
+            if (hasLongBracket (line))
+                break;
+        }
+
+    // The insert and delete listeners start a new undo step after each change; not here
+    const ScopedValueSetter<bool> replacing (isReplacingText, true);
+    document.newTransaction();
+
+    if (openLine >= 0 && closeLine >= openLine)
     {
-        int currentLine = startPos.getLineNumber();
-        startPos = CodeDocument::Position(document, currentLine, 0);
-        endPos = CodeDocument::Position(document, currentLine + 1, 0);
-        selection = Range<int>(startPos.getPosition(), endPos.getPosition());
+        caret.setPositionMaintained (true);
+        selectionStart.setPositionMaintained (true);
+        selectionEnd.setPositionMaintained (true);
+
+        auto deleteLine = [&] (int line)
+        {
+            if (line + 1 < document.getNumLines())
+                document.deleteSection (lineStart (line), lineStart (line + 1));
+            else if (line > 0)
+                document.deleteSection (lineEnd (line - 1), lineEnd (line));
+            else
+                document.deleteSection (lineStart (line), lineEnd (line));
+        };
+
+        // The closing marker first: removing it doesn't move the opening one
+        if (openLine != closeLine && trimmed (closeLine) == close)
+            deleteLine (closeLine);
+        else
+        {
+            const String text = document.getLine (closeLine);
+            int index = text.lastIndexOf (close);
+            int length = close.length();
+            if (index > 0 && text[index - 1] == ' ')
+            {
+                --index;
+                ++length;
+            }
+            document.deleteSection (lineStart (closeLine) + index, lineStart (closeLine) + index + length);
+        }
+
+        if (openLine != closeLine && trimmed (openLine) == open)
+            deleteLine (openLine);
+        else
+        {
+            const String text = document.getLine (openLine);
+            const int index = text.indexOf (open);
+            const int length = open.length() + (text[index + open.length()] == ' ' ? 1 : 0);
+            document.deleteSection (lineStart (openLine) + index, lineStart (openLine) + index + length);
+        }
+
+        caret.setPositionMaintained (false);
+        selectionStart.setPositionMaintained (false);
+        selectionEnd.setPositionMaintained (false);
+    }
+    else
+    {
+        const String first = document.getLine (firstLine);
+        const String indent = first.initialSectionContainingOnly (" \t");
+        // The line's own line break: method code has "\n", while Enter types JUCE's "\r\n"
+        const String lineBreak = first.substring (first.trimCharactersAtEnd ("\r\n").length());
+        const String newLine = lineBreak.isNotEmpty() ? lineBreak : document.getNewLineCharacters();
+
+        document.insertText (lineEnd (lastLine), newLine + indent + close);
+        document.insertText (lineStart (firstLine), indent + open + newLine);
+
+        // The block's lines moved one line down, the lines after it two
+        auto shifted = [&] (const CodeDocument::Position& p)
+        {
+            const int line = p.getLineNumber();
+            const int by = line < firstLine ? 0 : (line <= lastLine ? 1 : 2);
+            return CodeDocument::Position (document, line + by, p.getIndexInLine());
+        };
+        caret = shifted (caret);
+        selectionStart = shifted (selectionStart);
+        selectionEnd = shifted (selectionEnd);
     }
 
     document.newTransaction();
 
-    // Get the selected text
-    String selectedText = document.getTextBetween(startPos, endPos);
-
-    // Check if the selection is already block commented
-    String trimmedStart = selectedText.trimStart();
-    String trimmedEnd = selectedText.trimEnd();
-
-    bool isBlockCommented = trimmedStart.startsWith("--[[") && trimmedEnd.endsWith("--]]");
-
-    // Store the original caret position
-    CodeDocument::Position originalCaret = editorComponent->getCaretPos();
-
-    if (isBlockCommented)
-    {
-        // Uncomment: Remove --[[ from start and --]] from end
-        String uncommentedText = selectedText;
-
-        // Remove --[[ from the beginning
-        int startCommentPos = uncommentedText.indexOf("--[[");
-        if (startCommentPos >= 0)
-        {
-            uncommentedText = uncommentedText.substring(0, startCommentPos) +
-                uncommentedText.substring(startCommentPos + 4);
-        }
-
-        // Remove --]] from the end
-        int endCommentPos = uncommentedText.lastIndexOf("--]]");
-        if (endCommentPos >= 0)
-        {
-            uncommentedText = uncommentedText.substring(0, endCommentPos) +
-                uncommentedText.substring(endCommentPos + 4);
-        }
-
-        // Replace the selected text
-        document.replaceSection(startPos.getPosition(), endPos.getPosition(), uncommentedText);
-
-        // Adjust caret position (moved back by the length of removed comment markers)
-        int caretAdjustment = -8; // Length of "--[[" + "--]]"
-        if (originalCaret.getPosition() > startPos.getPosition())
-        {
-            int newCaretPos = jmax(startPos.getPosition(), originalCaret.getPosition() + caretAdjustment);
-            CodeDocument::Position newCaret(document, newCaretPos);
-            editorComponent->moveCaretTo(newCaret, false);
-        }
-    }
+    if (selection.isEmpty())
+        editorComponent->moveCaretTo (caret, false);
     else
-    {
-        // Comment: Add --[[ at start and --]] at end
-        String commentedText = "--[[\n" + selectedText + "\n--]]";
+        editorComponent->setHighlightedRegion (Range<int> (selectionStart.getPosition(), selectionEnd.getPosition()));
 
-        // Replace the selected text
-        document.replaceSection(startPos.getPosition(), endPos.getPosition(), commentedText);
-
-        // Adjust caret position (moved forward by the length of added comment markers)
-        int caretAdjustment = 6; // Length of "--[[\n"
-        if (originalCaret.getPosition() >= startPos.getPosition())
-        {
-            int newCaretPos = originalCaret.getPosition() + caretAdjustment;
-            CodeDocument::Position newCaret(document, newCaretPos);
-            editorComponent->moveCaretTo(newCaret, false);
-        }
-    }
-
-    documentChanged(false, false);
+    documentChanged (false, false);
 }
+
 void CtrlrLuaMethodCodeEditor::valueChanged(Value& value)
 {
     if (value.refersToSameSourceAs(sharedSearchTabsValue))

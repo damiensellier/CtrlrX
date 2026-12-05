@@ -43,10 +43,12 @@ The console runs Lua statements immediately against the loaded panel — perfect
 
 **Steps**
 1. Open it via **Panel → LUA Console**, or the **Console** tab at the bottom of the LUA Editor.
-2. Type a statement and run it:
+2. Type a statement and press **Enter** to run it:
    ```lua
    panel:getModulatorByName("filterCutoff"):getValue()
    ```
+   **Shift+Enter** (or **Ctrl+Enter**) starts a new line, for code of several lines. **Ctrl+Up** and
+   **Ctrl+Down** bring back the commands you ran before.
 3. Use `console(...)` (or `print(...)`) inside methods to log while a panel runs.
 
 ![The Lua console](images/lua-console.png)
@@ -94,6 +96,18 @@ chooses when the list opens:
 |---|---|
 | **Light** (default) | after `:` or `.` with the methods of the object (`panel:`, `utils.`, `c:` after `c = Colour(0xff000000)`), and after `=` with the class names |
 | **Full** | also anywhere else, with every keyword, class and method name |
+
+### Tabs, comments and preferences in the LUA Editor
+
+- **Tabs:** drag a tab left or right to move it. Hover over a tab: the tooltip shows the folder of
+  its method in the method tree, for example `COMPONENT/TVF`. Right-click a tab and choose
+  **Reveal in Method Tree** to open that folder and select the method.
+- **Comments:** **Ctrl+/** puts `--` before the line or the selected lines; **Ctrl+Shift+/** puts
+  them in `--[[ … --]]`. Press the key again to remove the comment. (Cmd on macOS.)
+- **Edit → Preferences:** **Apply** stores the settings and keeps the window open, **OK** stores
+  them and closes it. **Defaults** asks first, then resets the font, the colours, the syntax colours
+  and the checkboxes, and stores that. Closing the window with its X or Escape drops what you did
+  not apply. The checkboxes and the syntax colours take effect at once.
 
 > 🔗 Deeper: a curated, readable version of the same surface is the
 > [Lua reference](lua/02-lua-reference.md).
