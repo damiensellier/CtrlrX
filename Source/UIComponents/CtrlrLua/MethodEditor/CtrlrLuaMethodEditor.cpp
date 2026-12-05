@@ -202,7 +202,7 @@ bool CtrlrLuaMethodEditor::keyPressed (const KeyPress& key, Component* originati
             commandID = LuaMethodEditorCommandIDs::editGoToLine;
         else if (code == '/' && !modifiers.isShiftDown())
             commandID = LuaMethodEditorCommandIDs::editSingleLineComment;
-        else if (code == '/' && modifiers.isShiftDown())
+        else if ((code == '/' || code == '?') && modifiers.isShiftDown()) // Updated v8.0.100 X11 reports Shift+/ as '?'
             commandID = LuaMethodEditorCommandIDs::editMultiLineComment;
     }
     else if (key.getKeyCode() == KeyPress::F7Key)

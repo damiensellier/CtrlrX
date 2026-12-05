@@ -498,3 +498,56 @@ TEST_F (LuaConsoleKeys, ctrl_up_and_down_walk_the_history)
     EXPECT_TRUE (press (juce::KeyPress::downKey, juce::ModifierKeys::ctrlModifier));
     EXPECT_EQ (input->getDocument().getAllContent(), "typing") << "back to what was typed";
 }
+
+// ----------------------------------------------------------------------------------------------
+// Ctrl+Shift+/ (multi-line comment) on every platform
+// ----------------------------------------------------------------------------------------------
+
+class LuaEditorCommentKeys : public LuaPanel
+{
+protected:
+    std::unique_ptr<CtrlrEditor> appEditor;
+
+    void TearDown() override
+    {
+        appEditor.reset();
+        LuaPanel::TearDown();
+    }
+};
+
+/**
+ * Ctrl+Shift+/ puts the line in --[[ ... --]]. Windows and macOS report the key as '/'; X11 as
+ * '?' (the shifted character), with '?' as its text. A key goes to the focused code editor
+ * first and, if it doesn't use it, to its parent, where the Lua editor's shortcut handler
+ * listens. On Linux the code editor typed the '?', so the handler never saw the key.
+ */
+TEST_F (LuaEditorCommentKeys, ctrl_shift_slash_comments_the_line_with_either_key_code)
+{
+    appEditor.reset (dynamic_cast<CtrlrEditor*> (processor->createEditor()));
+    ASSERT_NE (appEditor, nullptr);
+    ASSERT_NE (loadLuaPanel ("fixture_lua_editor.panel"), nullptr);
+    auto* lua = dynamic_cast<CtrlrLuaMethodEditor*> (panel->getWindowManager().getContent (CtrlrPanelWindowManager::LuaMethodEditor));
+    ASSERT_NE (lua, nullptr);
+    lua->createNewTab (panel->getCtrlrLuaManager().getMethodManager().getMethodByName ("add"));
+    CtrlrLuaMethodCodeEditor* code = lua->getCurrentEditor();
+    ASSERT_NE (code, nullptr);
+    juce::Component& codeComponent = *code->getCodeComponent();
+    const juce::String original = code->getCodeDocument().getAllContent();
+
+    const auto ctrlShift = juce::ModifierKeys::commandModifier | juce::ModifierKeys::shiftModifier;
+    for (const auto& key : { juce::KeyPress ('/', ctrlShift, 0), juce::KeyPress ('?', ctrlShift, '?') })
+    {
+        const juce::String name = juce::String::charToString ((juce::juce_wchar) key.getKeyCode());
+        code->getCodeDocument().replaceAllContent (original);
+        code->getCodeComponent()->moveCaretToTop (false);
+        juce::Thread::sleep (25); // CtrlrEditor::perform() drops a command within 20 ms of the one before
+
+        EXPECT_FALSE (codeComponent.keyPressed (key)) << "key code '" << name << "': the code editor passes it on";
+        EXPECT_EQ (code->getCodeDocument().getAllContent(), original) << "key code '" << name << "': nothing typed";
+
+        EXPECT_TRUE (lua->keyPressed (key, &codeComponent)) << "key code '" << name << "'";
+        const juce::String text = code->getCodeDocument().getAllContent();
+        EXPECT_TRUE (text.startsWith ("--[[\n")) << "key code '" << name << "': " << text;
+        EXPECT_EQ (text.indexOf ("--[["), text.lastIndexOf ("--[[")) << "commented once";
+    }
+}

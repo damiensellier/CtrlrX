@@ -1834,6 +1834,13 @@ bool GenericCodeEditorComponent::keyPressed(const juce::KeyPress& key)
         return true;
 
     // --- 4. DEFAULT JUCE TYPING ---
+    // Updated v8.0.100 With Ctrl (Cmd) held a key is a shortcut, not text. X11 gives Ctrl+Shift+/ the
+    // text '?', which JUCE typed, so the Lua editor's shortcut handler never saw it. Without its text
+    // JUCE still does its own shortcuts (copy, paste, undo) and passes the rest on. Not with Alt:
+    // AltGr is Ctrl+Alt on Windows and types characters.
+    if (key.getModifiers().isCommandDown() && !key.getModifiers().isAltDown() && key.getTextCharacter() >= ' ')
+        return juce::CodeEditorComponent::keyPressed(juce::KeyPress(key.getKeyCode(), key.getModifiers(), 0));
+
     return juce::CodeEditorComponent::keyPressed(key);
 }
 
