@@ -86,8 +86,9 @@ public:
     void setFilterText (const juce::String& text);
     juce::String getOutputText() const { return outputDisplay.getText(); }
 
-    /** The class names the search box suggests for a text, best first. */
-    juce::StringArray getSuggestions (const juce::String& query) const;
+    /** What the search box suggests for a text, best first: the text itself if it is a global
+        that holds an object of a class (panel, utils), then class names. */
+    juce::StringArray getSuggestions (const juce::String& query);
 
 private:
     void textEditorTextChanged (juce::TextEditor& editor) override;

@@ -269,7 +269,7 @@ void CtrlrLuaApiInspector::textEditorFocusLost (juce::TextEditor& editor)
         hideSuggestions();
 }
 
-juce::StringArray CtrlrLuaApiInspector::getSuggestions (const juce::String& query) const
+juce::StringArray CtrlrLuaApiInspector::getSuggestions (const juce::String& query)
 {
     if (query.length() < 2)
         return {};
@@ -298,7 +298,9 @@ juce::StringArray CtrlrLuaApiInspector::getSuggestions (const juce::String& quer
     std::stable_sort (matches.begin(), matches.end(), [] (const Match& a, const Match& b) { return a.score > b.score; });
 
     juce::StringArray items;
-    for (size_t i = 0; i < std::min<size_t> (matches.size(), 8); ++i)
+    if (!CtrlrLuaApiLookup::getInstance().hasClass (query) && classOfGlobal (query).isNotEmpty())
+        items.add (query); // Enter inspects the global, not the class most like its name
+    for (size_t i = 0; items.size() < 8 && i < matches.size(); ++i)
         items.add (matches[i].name);
     return items;
 }

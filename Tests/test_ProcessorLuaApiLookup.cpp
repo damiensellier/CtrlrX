@@ -547,7 +547,7 @@ protected:
         for (auto* child : code->getChildren())
             for (auto* inner : child->getChildren())
                 if (auto* list = dynamic_cast<juce::ListBox*> (inner))
-                    return child->isVisible() && list->getModel() != nullptr ? list->getModel()->getNumRows() : 0;
+                    return child->isVisible() && list->getListBoxModel() != nullptr ? list->getListBoxModel()->getNumRows() : 0;
         ADD_FAILURE() << "no suggestion popup";
         return -1;
     }
@@ -785,6 +785,17 @@ TEST_F (LuaApiInspector, suggestions_put_the_exact_name_first)
     EXPECT_EQ (inspector->getSuggestions ("Colour")[0], "Colour");
     EXPECT_TRUE (inspector->getSuggestions ("ColourSel").contains ("ColourSelector"));
     EXPECT_TRUE (inspector->getSuggestions ("C").isEmpty()) << "two characters at least";
+}
+
+/** A global that holds an object comes first, so Enter inspects it and not a class like it. */
+TEST_F (LuaApiInspector, suggestions_offer_a_global_first)
+{
+    auto* inspector = this->inspector();
+    ASSERT_NE (inspector, nullptr);
+
+    EXPECT_EQ (inspector->getSuggestions ("panel")[0], "panel");
+    EXPECT_EQ (inspector->getSuggestions ("utils")[0], "utils");
+    EXPECT_FALSE (inspector->getSuggestions ("pane").contains ("pane")) << "no such global";
 }
 
 /** The new tab sits before the debugger and console tabs; their menu commands still find them. */
