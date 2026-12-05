@@ -1177,6 +1177,7 @@ CtrlrLuaMethodProperty::CtrlrLuaMethodProperty (const Value &_valeToControl, con
     methodSelectorCombo->setJustificationType (Justification::centredLeft);
     methodSelectorCombo->setTextWhenNothingSelected ("");
     methodSelectorCombo->setTextWhenNoChoicesAvailable (L"(no choices)");
+    methodSelectorCombo->setTooltip ("[C] Callback, [E] Mouse event, [S] System, [U] User");
     methodSelectorCombo->addListener (this);
 
     addAndMakeVisible (editMethodButton = gui::createDrawableButton("Edit Metod", BIN2STR(edit_svg)));
@@ -1218,19 +1219,33 @@ void CtrlrLuaMethodProperty::resized()
     deleteMethodButton->setBounds (48, 0, 24, getHeight() - 0);
 }
 
+// The method name without the kind tag of the combo's list ("[C] myMethod" -> "myMethod").
+static String cleanMethodName (const String& comboText)
+{
+    if (comboText.startsWith ("[") && comboText.indexOf ("] ") == 2)
+        return comboText.substring (4);
+    return comboText;
+}
+
 void CtrlrLuaMethodProperty::comboBoxChanged (ComboBox* comboBoxThatHasChanged)
 {
     if (comboBoxThatHasChanged == methodSelectorCombo)
     {
-		valeToControl = methodSelectorCombo->getText();
+        // Updated v8.0.100 The list shows "[C] myMethod", the property stores "myMethod" and the
+        // closed combo shows it too (John Goodland).
+        const String name = cleanMethodName (methodSelectorCombo->getText());
+        valeToControl = name;
+        methodSelectorCombo->setText (name, dontSendNotification);
     }
 }
 
 void CtrlrLuaMethodProperty::buttonClicked (Button* buttonThatWasClicked)
 {
+    const String selectedMethod = cleanMethodName (methodSelectorCombo->getText());
+
     if (buttonThatWasClicked == editMethodButton)
     {
-		if (methodSelectorCombo->getText() == "" || methodSelectorCombo->getText() == COMBO_NONE_ITEM)
+		if (selectedMethod == "" || selectedMethod == COMBO_NONE_ITEM)
 		{
 			return;
 		}
@@ -1240,7 +1255,7 @@ void CtrlrLuaMethodProperty::buttonClicked (Button* buttonThatWasClicked)
 			CtrlrLuaMethodEditor *ed = dynamic_cast<CtrlrLuaMethodEditor*>(owner->getPanelWindowManager().getContent(CtrlrPanelWindowManager::LuaMethodEditor));
 			if (ed != nullptr)
 			{
-				ed->setEditedMethod (methodSelectorCombo->getText());
+				ed->setEditedMethod (selectedMethod);
 			}
 		}
     }
@@ -1273,7 +1288,7 @@ void CtrlrLuaMethodProperty::buttonClicked (Button* buttonThatWasClicked)
     {
 		if (owner)
 		{
-			owner->getCtrlrLuaManager().getMethodManager().deleteMethod(methodSelectorCombo->getText());
+			owner->getCtrlrLuaManager().getMethodManager().deleteMethod(selectedMethod);
 		}
 
 		refresh();
@@ -1287,7 +1302,9 @@ void CtrlrLuaMethodProperty::refresh()
 	methodSelectorCombo->clear();
 	methodSelectorCombo->addItem (COMBO_NONE_ITEM, 1);
 	methodSelectorCombo->addItemList (owner->getCtrlrLuaManager().getMethodManager().getMethodList(), 2);
-	methodSelectorCombo->setText (valeToControl.toString(), sendNotification);
+
+	// The list has tags, the property the plain name: show the name, and don't write it back.
+	methodSelectorCombo->setText (valeToControl.toString(), dontSendNotification);
 }
 
 CtrlrModulatorListProperty::CtrlrModulatorListProperty(const Value &_valueToControl, CtrlrPanel *_owner)

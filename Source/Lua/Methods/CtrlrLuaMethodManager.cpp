@@ -456,16 +456,151 @@ const String CtrlrLuaMethodManager::getTemplateForProperty(const String &methodN
 	return ("");
 }
 
+namespace
+{
+// The index after a Lua long bracket ([[ ... ]], [=[ ... ]=]) that opens at s[i], or npos if none opens there.
+size_t skipLongBracket (const std::string& s, size_t i)
+{
+    if (i >= s.size() || s[i] != '[')
+        return std::string::npos;
+
+    size_t j = i + 1;
+    while (j < s.size() && s[j] == '=')
+        ++j;
+    if (j >= s.size() || s[j] != '[')
+        return std::string::npos;
+
+    const std::string close = "]" + std::string (j - i - 1, '=') + "]";
+    const size_t end = s.find (close, j + 1);
+    return end == std::string::npos ? s.size() : end + close.size();
+}
+
+// The index after the comment or string that starts at s[i], or i if none starts there.
+size_t skipCommentOrString (const std::string& s, size_t i)
+{
+    if (s.compare (i, 2, "--") == 0)
+    {
+        const size_t afterLong = skipLongBracket (s, i + 2);
+        if (afterLong != std::string::npos)
+            return afterLong;
+        const size_t eol = s.find ('\n', i);
+        return eol == std::string::npos ? s.size() : eol + 1;
+    }
+
+    if (s[i] == '"' || s[i] == '\'')
+    {
+        size_t j = i + 1;
+        while (j < s.size() && s[j] != s[i] && s[j] != '\n')
+            j += (s[j] == '\\') ? 2 : 1;
+        return std::min (j + 1, s.size());
+    }
+
+    const size_t afterLong = skipLongBracket (s, i);
+    return afterLong != std::string::npos ? afterLong : i;
+}
+
+// The text between the parentheses of the first function in Lua code. False if the code has no
+// function: a table or a value. Comments and strings before the function don't count.
+bool getFirstFunctionParameters (const std::string& s, std::string& parameters)
+{
+    auto isWordChar = [] (char c) { return std::isalnum ((unsigned char) c) || c == '_'; };
+
+    for (size_t i = 0; i < s.size();)
+    {
+        const size_t skipped = skipCommentOrString (s, i);
+        if (skipped != i)
+        {
+            i = skipped;
+            continue;
+        }
+
+        if (!isWordChar (s[i]))
+        {
+            ++i;
+            continue;
+        }
+
+        size_t j = i;
+        while (j < s.size() && isWordChar (s[j]))
+            ++j;
+
+        if (s.compare (i, j - i, "function") == 0)
+        {
+            const size_t open = s.find ('(', j);
+            if (open == std::string::npos)
+                return false;
+
+            size_t close = open + 1;
+            while (close < s.size() && s[close] != ')')
+            {
+                const size_t next = skipCommentOrString (s, close);
+                close = next != close ? next : close + 1;
+            }
+            parameters = s.substr (open + 1, close - open - 1);
+            return true;
+        }
+        i = j;
+    }
+    return false;
+}
+
+// [C] callback of a modulator, [E] mouse event or [U] user method, from the parameter list.
+// The method templates name the parameter types in comments: --[[ CtrlrModulator --]] mod.
+String getMethodKindTag (const std::string& parameters)
+{
+    StringArray types;
+    std::string names;
+    for (size_t i = 0; i < parameters.size();)
+    {
+        const size_t skipped = skipCommentOrString (parameters, i);
+        if (skipped != i)
+        {
+            types.add (String (parameters.substr (i, skipped - i)).removeCharacters ("-[]=").trim());
+            i = skipped;
+        }
+        else
+        {
+            names += parameters[i++];
+        }
+    }
+
+    StringArray nameList;
+    nameList.addTokens (String (names), ",", "");
+    nameList.trim();
+
+    if (types.contains ("CtrlrModulator") || nameList.contains ("source"))
+        return "[C] ";
+    if (types.contains ("MouseEvent") || nameList.contains ("event"))
+        return "[E] ";
+    return "[U] ";
+}
+} // namespace
+
+// Updated v8.0.100 For the property editor's method combo: tables left out, each name tagged with
+// its kind ([C] callback, [E] mouse event, [S] built-in utility, [U] user), sorted. Idea and tags
+// by John Goodland; the kind is read from the parameter names, not from words anywhere in the code.
 const StringArray CtrlrLuaMethodManager::getMethodList()
 {
-	StringArray ret;
+    StringArray ret;
+    StringArray utilities;
+    for (int i = 0; i < getNumUtilities(); i++)
+        utilities.add (getUtilityName (i));
 
-	for (int i=0; i<methods.size(); i++)
-	{
-		ret.add (methods[i]->getName());
-	}
+    for (int i=0; i<methods.size(); i++)
+    {
+        if (methods[i] == nullptr)
+            continue;
 
-	return (ret);
+        const String name = methods[i]->getName();
+        std::string parameters;
+        if (!getFirstFunctionParameters (methods[i]->getCode().toStdString(), parameters))
+            continue;
+
+        ret.add ((utilities.contains (name) ? String ("[S] ") : getMethodKindTag (parameters)) + name);
+    }
+
+    ret.sortNatural();
+    return (ret);
 }
 
 const StringArray CtrlrLuaMethodManager::getTemplateList()
