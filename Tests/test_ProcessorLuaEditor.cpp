@@ -415,3 +415,86 @@ TEST_F (LuaEditorTabs, reveal_opens_the_groups_and_selects_the_method)
     for (auto* item = selected->getParentItem(); item != nullptr; item = item->getParentItem())
         EXPECT_TRUE (item->isOpen());
 }
+
+// ----------------------------------------------------------------------------------------------
+// Lua console: Enter runs, Shift+Enter and Ctrl+Enter insert a new line
+// ----------------------------------------------------------------------------------------------
+
+#include "CtrlrLua/CtrlrLuaConsole.h"
+
+class LuaConsoleKeys : public LuaPanel
+{
+protected:
+    std::unique_ptr<CtrlrLuaConsole> console;
+    juce::CodeEditorComponent* input = nullptr;
+
+    void TearDown() override
+    {
+        console.reset();
+        LuaPanel::TearDown();
+    }
+
+    void openConsole()
+    {
+        ASSERT_NE (loadLuaPanel ("fixture_lua_editor.panel"), nullptr);
+        console = std::make_unique<CtrlrLuaConsole> (*panel);
+        for (auto* child : console->getChildren())
+            if (child->getName() == "luaConsoleInput")
+                input = dynamic_cast<juce::CodeEditorComponent*> (child);
+        ASSERT_NE (input, nullptr);
+    }
+
+    void type (const juce::String& text)
+    {
+        input->getDocument().replaceAllContent (text);
+        input->moveCaretToEnd (false);
+    }
+
+    bool press (int key, juce::ModifierKeys mods = {})
+    {
+        return console->keyPressed (juce::KeyPress (key, mods, 0), input);
+    }
+};
+
+TEST_F (LuaConsoleKeys, shift_or_ctrl_enter_inserts_a_new_line_and_runs_nothing)
+{
+    openConsole();
+
+    for (const auto mods : { juce::ModifierKeys::shiftModifier, juce::ModifierKeys::ctrlModifier })
+    {
+        type ("_ran = 1");
+        EXPECT_TRUE (press (juce::KeyPress::returnKey, mods));
+        EXPECT_EQ (input->getDocument().getAllContent(), "_ran = 1\n") << "modifier " << mods;
+    }
+    EXPECT_TRUE (luaIsNil ("_ran")) << "nothing ran";
+}
+
+TEST_F (LuaConsoleKeys, enter_runs_the_input)
+{
+    openConsole();
+
+    type ("_ran = 1\n_ran = _ran + 1");
+    EXPECT_TRUE (press (juce::KeyPress::returnKey));
+    EXPECT_EQ (luaNumber ("_ran"), 2.0);
+}
+
+/** Ctrl+Up and Ctrl+Down walk the commands that ran, as before. */
+TEST_F (LuaConsoleKeys, ctrl_up_and_down_walk_the_history)
+{
+    openConsole();
+    for (const juce::String code : { "_a = 1", "_b = 2" })
+    {
+        type (code);
+        press (juce::KeyPress::returnKey);
+    }
+
+    type ("typing");
+    EXPECT_TRUE (press (juce::KeyPress::upKey, juce::ModifierKeys::ctrlModifier));
+    EXPECT_EQ (input->getDocument().getAllContent(), "_b = 2");
+    EXPECT_TRUE (press (juce::KeyPress::upKey, juce::ModifierKeys::ctrlModifier));
+    EXPECT_EQ (input->getDocument().getAllContent(), "_a = 1");
+    EXPECT_TRUE (press (juce::KeyPress::downKey, juce::ModifierKeys::ctrlModifier));
+    EXPECT_EQ (input->getDocument().getAllContent(), "_b = 2");
+    EXPECT_TRUE (press (juce::KeyPress::downKey, juce::ModifierKeys::ctrlModifier));
+    EXPECT_EQ (input->getDocument().getAllContent(), "typing") << "back to what was typed";
+}

@@ -35,8 +35,8 @@ CtrlrLuaConsole::CtrlrLuaConsole (CtrlrPanel &_owner)
 
     addAndMakeVisible (resizer = new StretchableLayoutResizerBar (&layoutManager, 1, false));
 
-	layoutManager.setItemLayout (0, -0.001, -1.0, -0.69);
- 	layoutManager.setItemLayout (1, -0.001, -0.01, -0.01);
+	layoutManager.setItemLayout (0, -0.001, -1.0, -0.65); // Updated v8.0.100 was -0.69
+ 	layoutManager.setItemLayout (1, 12, 24, 22); // Updated v8.0.100 was -0.001, -0.01, -0.01. A bar that holds the key hint (John Goodland)
  	layoutManager.setItemLayout (2, -0.001, -1.0, -0.30);
 
 	luaConsoleInput->setFont (Font(owner.getCtrlrManagerOwner().getFontManager().getDefaultMonoFontName(), 15, Font::plain));
@@ -61,10 +61,10 @@ CtrlrLuaConsole::CtrlrLuaConsole (CtrlrPanel &_owner)
 	
 	 // inputHintLabel. Added v5.6.36. Thanks to @dnaldoog
 	addAndMakeVisible(inputHintLabel);
-	inputHintLabel.setText("RUN CODE WINDOW :: Enter: Run    Ctrl+Enter: New line", dontSendNotification);
-	inputHintLabel.setJustificationType(Justification::centredRight);
-	inputHintLabel.setFont(Font(12.0f, Font::plain));
-	inputHintLabel.setColour(Label::textColourId, Colours::grey.withAlpha(0.8f));
+	inputHintLabel.setText("RUN CODE WINDOW :: Enter: Run    Shift+Enter: New line", dontSendNotification); // Updated v8.0.100 was Ctrl+Enter, which still works
+	inputHintLabel.setJustificationType(Justification::centred);
+	inputHintLabel.setFont(Font(12.0f, Font::bold));
+	inputHintLabel.setColour(Label::textColourId, Colours::darkgrey);
 	inputHintLabel.setColour(Label::backgroundColourId, Colours::transparentBlack);
 	inputHintLabel.setInterceptsMouseClicks(false, false); // clicks pass through to the editor underneath
 
@@ -110,7 +110,8 @@ void CtrlrLuaConsole::resized()
     layoutManager.layOutComponents (comps, 3, 0, 0, getWidth(), getHeight(), true, true);
     
     // Overlay the hint in the top-right corner of the input editor, on top of it. Added v5.6.36. Thanks to @dnaldoog
-    inputHintLabel.setBounds(luaConsoleInput->getRight() - 220, luaConsoleInput->getY() + 2, 216, 16);
+    // Updated v8.0.100 The hint is inside the resizer bar, so it covers no code.
+    inputHintLabel.setBounds(resizer->getBounds().reduced(8, 0));
     inputHintLabel.toFront(false);
 }
 
@@ -121,7 +122,10 @@ bool CtrlrLuaConsole::keyPressed (const KeyPress& key)
 
 bool CtrlrLuaConsole::keyPressed (const KeyPress& key, Component* originatingComponent)
 {
-	if (key.getKeyCode() == 13 && originatingComponent == luaConsoleInput && !key.getModifiers().isCtrlDown())
+	// Updated v8.0.100 Shift+Enter inserts a new line too, as Ctrl+Enter did (John Goodland)
+	const bool newLineModifier = key.getModifiers().isCtrlDown() || key.getModifiers().isShiftDown();
+
+	if (key.getKeyCode() == 13 && originatingComponent == luaConsoleInput && !newLineModifier)
 	{
 		runCode(inputDocument.getAllContent());
 
@@ -131,7 +135,7 @@ bool CtrlrLuaConsole::keyPressed (const KeyPress& key, Component* originatingCom
 		}
 		return (true);
 	}
-	else if (key.getKeyCode() == 13 && originatingComponent == luaConsoleInput && key.getModifiers().isCtrlDown())
+	else if (key.getKeyCode() == 13 && originatingComponent == luaConsoleInput && newLineModifier)
 	{
 		luaConsoleInput->insertTextAtCaret ("\n");
 		return (true);
