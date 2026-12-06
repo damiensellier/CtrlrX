@@ -653,6 +653,9 @@ void CtrlrEditor::getCommandInfo (CommandID commandID, ApplicationCommandInfo &r
         case LuaMethodEditorCommandIDs::editMultiLineComment:
             result.setInfo("Toggle Multi-Line Comment", "Toggles multi-line comments on the selection", luaCategory, 0);
             result.addDefaultKeypress('/', ModifierKeys::commandModifier | ModifierKeys::shiftModifier); // Cmd+Shift+/
+#if JUCE_LINUX
+            result.addDefaultKeypress('?', ModifierKeys::commandModifier | ModifierKeys::shiftModifier); // Added v8.0.100 X11 reports Shift+/ as '?'
+#endif
             result.setActive(isPanelActive());
             break;
             

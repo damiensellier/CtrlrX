@@ -107,6 +107,7 @@ class CtrlrLuaMethodEditor  : public CtrlrChildWindowContent,
         var getDragSourceDescription(Array <ValueTree> &selectedTreeItems);
         void setCurrentTab (CtrlrLuaMethod *methodToSetAsCurrent);
         void saveSettings();
+        void revealMethodInTree (CtrlrLuaMethod *method);
         ValueTree &getComponentTree();
         StringArray getMenuBarNames();
         PopupMenu getMenuForIndex(int topLevelMenuIndex, const String &menuName);

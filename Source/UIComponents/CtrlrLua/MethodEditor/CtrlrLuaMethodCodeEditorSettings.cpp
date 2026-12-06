@@ -111,11 +111,11 @@ CtrlrLuaMethodCodeEditorSettings::CtrlrLuaMethodCodeEditorSettings (CtrlrLuaMeth
       autoCompleteButton (0), // added DAM
       autoCompleteOptionsButton (0) // added JG
 {
-    label0 = std::make_unique<Label>("new label", TRANS("Font:")); // Added v.5.6.31
-    addAndMakeVisible(label0.get());
-    label0->setFont(Font(14.00f)); // Added v.5.6.31
-    label0->setJustificationType(Justification::centredLeft); // Added v.5.6.31
-    label0->setEditable(false, false, false); // Added v.5.6.31
+    labelFont = std::make_unique<Label>("new label", TRANS("Font:")); // Added v.5.6.31
+    addAndMakeVisible(labelFont.get());
+    labelFont->setFont(Font(14.00f)); // Added v.5.6.31
+    labelFont->setJustificationType(Justification::centredLeft); // Added v.5.6.31
+    labelFont->setEditable(false, false, false); // Added v.5.6.31
     
     addAndMakeVisible (fontTypeface = new ComboBox (""));
     fontTypeface->setEditableText (false);
@@ -143,23 +143,23 @@ CtrlrLuaMethodCodeEditorSettings::CtrlrLuaMethodCodeEditorSettings (CtrlrLuaMeth
     resetToPreviousButton->addListener(this);
     resetToPreviousButton->setColour(TextButton::buttonColourId, findColour(TextButton::buttonColourId));
 	
-    label1 = std::make_unique<Label>("new label", TRANS("Editor background:")); // Added v.5.6.31
-    addAndMakeVisible(label1.get());
-    label1->setFont(Font(14.00f)); // Added v.5.6.31
-    label1->setJustificationType(Justification::centredLeft); // Added v.5.6.31
-    label1->setEditable(false, false, false); // Added v.5.6.31
+    labelEditorBG = std::make_unique<Label>("new label", TRANS("Editor background:")); // Added v.5.6.31
+    addAndMakeVisible(labelEditorBG.get());
+    labelEditorBG->setFont(Font(14.00f)); // Added v.5.6.31
+    labelEditorBG->setJustificationType(Justification::centredLeft); // Added v.5.6.31
+    labelEditorBG->setEditable(false, false, false); // Added v.5.6.31
 
-    label2 = std::make_unique<Label>("new label", TRANS("Line numbers background:")); // Added v.5.6.31
-    addAndMakeVisible(label2.get());
-    label2->setFont(Font(14.00f)); // Added v.5.6.31
-    label2->setJustificationType(Justification::centredLeft); // Added v.5.6.31
-    label2->setEditable(false, false, false); // Added v.5.6.31
+    labelLineNumBG = std::make_unique<Label>("new label", TRANS("Line numbers background:")); // Added v.5.6.31
+    addAndMakeVisible(labelLineNumBG.get());
+    labelLineNumBG->setFont(Font(14.00f)); // Added v.5.6.31
+    labelLineNumBG->setJustificationType(Justification::centredLeft); // Added v.5.6.31
+    labelLineNumBG->setEditable(false, false, false); // Added v.5.6.31
  
-    label3 = std::make_unique<Label>("new label", TRANS("Line numbers:")); // Added v.5.6.31
-    addAndMakeVisible(label3.get());
-    label3->setFont(Font(14.00f)); // Added v.5.6.31
-    label3->setJustificationType(Justification::centredLeft); // Added v.5.6.31
-    label3->setEditable(false, false, false); // Added v.5.6.31
+    labelLineNumFontCol = std::make_unique<Label>("new label", TRANS("Line numbers:")); // Added v.5.6.31
+    addAndMakeVisible(labelLineNumFontCol.get());
+    labelLineNumFontCol->setFont(Font(14.00f)); // Added v.5.6.31
+    labelLineNumFontCol->setJustificationType(Justification::centredLeft); // Added v.5.6.31
+    labelLineNumFontCol->setEditable(false, false, false); // Added v.5.6.31
 
     addAndMakeVisible (fontTest = new CodeEditorComponent (codeDocument, &luaTokeniser));
 
@@ -224,12 +224,16 @@ CtrlrLuaMethodCodeEditorSettings::CtrlrLuaMethodCodeEditorSettings (CtrlrLuaMeth
     syntaxTokenColor->setJustificationType(Justification::centredLeft);
     syntaxTokenColor->addListener(this);
 
-    addAndMakeVisible(resetButton = new TextButton("Reset")); // Added JG
+    addAndMakeVisible(resetButton = new TextButton("Defaults")); // Added JG. Updated v8.0.100 was "Reset"
     resetButton->addListener(this);
     resetButton->setColour(TextButton::buttonColourId, findColour(TextButton::buttonColourId)); // Will follow the main LnF
     resetButton->setColour(TextButton::buttonOnColourId, findColour(TextButton::buttonOnColourId)); // Will follow the main LnF
     resetButton->setColour(TextButton::textColourOffId, findColour(TextButton::textColourOffId)); // Will follow the main LnF
     resetButton->setColour(TextButton::textColourOnId, findColour(TextButton::textColourOnId)); // Will follow the main LnF
+
+    addAndMakeVisible(okButton = new TextButton("OK"));
+    okButton->addListener(this);
+    okButton->setColour(TextButton::buttonColourId, findColour(TextButton::buttonColourId));
 
     addAndMakeVisible(applyButton = new TextButton("Apply"));
     applyButton->addListener(this);
@@ -259,12 +263,12 @@ CtrlrLuaMethodCodeEditorSettings::CtrlrLuaMethodCodeEditorSettings (CtrlrLuaMeth
 	
 	codeFont = owner.getOwner().getCtrlrManagerOwner().getFontManager().getFontFromString(owner.getComponentTree().getProperty(Ids::luaMethodEditorFont, owner.getOwner().getCtrlrManagerOwner().getFontManager().getStringFromFont(Font("<Monospaced>", 14.0f, Font::plain))));
 	
-    label1->setColour(TextEditor::textColourId, findColour(TextEditor::textColourId));
-    label1->setColour(TextEditor::backgroundColourId, Colour(0x00000000));
-    label2->setColour(TextEditor::textColourId, findColour(TextEditor::textColourId));
-    label2->setColour(TextEditor::backgroundColourId, Colour(0x00000000));
-    label3->setColour(TextEditor::textColourId, findColour(TextEditor::textColourId));
-    label3->setColour(TextEditor::backgroundColourId, Colour(0x00000000));
+    labelEditorBG->setColour(TextEditor::textColourId, findColour(TextEditor::textColourId));
+    labelEditorBG->setColour(TextEditor::backgroundColourId, Colour(0x00000000));
+    labelLineNumBG->setColour(TextEditor::textColourId, findColour(TextEditor::textColourId));
+    labelLineNumBG->setColour(TextEditor::backgroundColourId, Colour(0x00000000));
+    labelLineNumFontCol->setColour(TextEditor::textColourId, findColour(TextEditor::textColourId));
+    labelLineNumFontCol->setColour(TextEditor::backgroundColourId, Colour(0x00000000));
 	
     Colour defaultBgColour = VAR2COLOUR(owner.getComponentTree().getProperty(Ids::luaMethodEditorBgColour, Colours::white.toString()));
     bgColour->setSelectedId(findColourIndex(defaultBgColour), dontSendNotification);
@@ -351,6 +355,7 @@ CtrlrLuaMethodCodeEditorSettings::~CtrlrLuaMethodCodeEditorSettings()
     deleteAndZero(autoCompleteButton);
     deleteAndZero(autoCompleteOptionsButton);
     deleteAndZero(resetButton);
+    deleteAndZero(okButton);
     deleteAndZero(applyButton);
 }
 
@@ -371,7 +376,7 @@ void CtrlrLuaMethodCodeEditorSettings::resized()
         fontTest->setBounds(marginLeft, marginTop, sampleWidth, sampleHeight);
 	
 	// Font type
-    label0->setBounds(marginLeft - 4, marginTop + sampleHeight + 8, sampleWidth, 24);
+    labelFont->setBounds(marginLeft - 4, marginTop + sampleHeight + 8, sampleWidth, 24);
     fontTypeface->setBounds(marginLeft, marginTop + sampleHeight + 24 + 8, sampleWidth, 24);
 	
 	//Font style
@@ -385,15 +390,15 @@ void CtrlrLuaMethodCodeEditorSettings::resized()
 	fontSize->setBounds(marginLeft + 224, marginTop + sampleHeight + 24 + 40, 88, 24);
 	
 	// Editor background
-    label1->setBounds(marginLeft - 4, marginTop + sampleHeight + 24 + 72, sampleWidth, 24);
+    labelEditorBG->setBounds(marginLeft - 4, marginTop + sampleHeight + 24 + 72, sampleWidth, 24);
     bgColour->setBounds(marginLeft, marginTop + sampleHeight + 24 + 72 + 24, sampleWidth, 24);
 	
 	// Line numbers background
-    label2->setBounds(marginLeft - 4, marginTop + sampleHeight + 24 + 72 + 24 + 32, sampleWidth, 24);
+    labelLineNumBG->setBounds(marginLeft - 4, marginTop + sampleHeight + 24 + 72 + 24 + 32, sampleWidth, 24);
     lineNumbersBgColour->setBounds(marginLeft, marginTop + sampleHeight + 24 + 72 + 2 * 24 + 32, sampleWidth, 24);
 	
 	// Line numbers
-    label3->setBounds(marginLeft - 4, marginTop + sampleHeight + 24 + 72 + 2 * 24 + 2 * 32, sampleWidth, 24);
+    labelLineNumFontCol->setBounds(marginLeft - 4, marginTop + sampleHeight + 24 + 72 + 2 * 24 + 2 * 32, sampleWidth, 24);
     lineNumbersColour->setBounds(marginLeft, marginTop + sampleHeight + 24 + 72 + 3 * 24 + 2 * 32, sampleWidth, 24);
 
 	// Highlights
@@ -414,11 +419,13 @@ void CtrlrLuaMethodCodeEditorSettings::resized()
     // Add horizontal line above buttons
     int buttonY = syntaxY + 128+24;
 
-    // Position the three buttons in a row: RESET  APPLY  CANCEL
-    int buttonWidth = (sampleWidth - 16) / 2; // Account for spacing between buttons
-    resetButton->setBounds(marginLeft, buttonY, (sampleWidth - 8) / 2, 42); // 42px high is the default JUCE buttons height
-    // cancelButton->setBounds(marginLeft + buttonWidth + 8, buttonY, buttonWidth, 24);
-    applyButton->setBounds(marginLeft + (sampleWidth - 8) / 2 + 8, buttonY, (sampleWidth - 8) / 2, 42);
+    // Updated v8.0.100 Defaults on the left, OK and Apply on the right (John Goodland's layout)
+    auto row = juce::Rectangle<int>(marginLeft, buttonY, sampleWidth, 42); // 42px high is the default JUCE buttons height
+    const int buttonWidth = 80;
+    resetButton->setBounds(row.removeFromLeft(buttonWidth));
+    applyButton->setBounds(row.removeFromRight(buttonWidth));
+    row.removeFromRight(8);
+    okButton->setBounds(row.removeFromRight(buttonWidth));
 }
 
 void CtrlrLuaMethodCodeEditorSettings::comboBoxChanged(ComboBox* comboBoxThatHasChanged)
@@ -500,73 +507,47 @@ void CtrlrLuaMethodCodeEditorSettings::buttonClicked(Button* buttonThatWasClicke
 	}
 	else if (buttonThatWasClicked == applyButton)
 	{
+		applySettings(); // Updated v8.0.100 Apply keeps the window open, OK closes it
+	}
+	else if (buttonThatWasClicked == okButton)
+	{
 		applySettings();
 		closeWindow(); // Added to apply and close settings window
 	}
 	else if (buttonThatWasClicked == resetButton)
 	{
-		// Updated v8.0.100. Asynchronous: the code after the blocking question, to the end of
-		// buttonClicked, runs in the callback.
-		Component::SafePointer<CtrlrLuaMethodCodeEditorSettings> safeThis (this);
-		AW::showOkCancelBox(AlertWindow::QuestionIcon,
-							"Reset Editor",
-							"Reset Editor to default?",
-							String(), String(), nullptr,
-							[this, safeThis, buttonThatWasClicked] (bool ok)
-		{
-		if (safeThis == nullptr)
+		// Updated v8.0.100 Defaults resets and applies, and keeps the window open. While its
+		// question is open the button is off, so a second click can't ask again (John Goodland).
+		// The question waits for the double-click time: the second click of a double-click
+		// would raise this window over a question that is already shown.
+		if (resetDialogOpen)
 			return;
-		
-		if (ok)
+		resetDialogOpen = true;
+		resetButton->setEnabled(false);
+
+		Component::SafePointer<CtrlrLuaMethodCodeEditorSettings> safeThis (this);
+		Timer::callAfterDelay (MouseEvent::getDoubleClickTimeout(), [safeThis]
 		{
-			// Reset to defaults
-			// fontTypeface->setText(getDefaultFont(), dontSendNotification);
-			fontTypeface->setText("<Monospaced>", dontSendNotification); // "Courrier New" ???
-			fontBold->setToggleState(false, dontSendNotification);
-			fontItalic->setToggleState(false, dontSendNotification);
-			openSearchTabs->setToggleState(false, dontSendNotification);
-            autoCompleteButton->setToggleState(false, dontSendNotification);
-			fontSize->setValue(14.0f, dontSendNotification);
-			bgColour->setSelectedId(findColourIndex(Colours::white), dontSendNotification);
-			lineNumbersBgColour->setSelectedId(findColourIndex(Colours::cornflowerblue), dontSendNotification);
-			lineNumbersColour->setSelectedId(findColourIndex(Colours::black), dontSendNotification);
-			
-			customSyntaxColors.clear();
-			clearSyntaxColorSettings();
-			String currentToken = getCurrentSelectedTokenType();
-			updateTokenColorDisplay(currentToken);
-			updateSyntaxColors();
-			
-			previousFont = getFont();
-			resetToPreviousButton->setEnabled(true);
-			changeListenerCallback(nullptr);
-			closeWindow(); // Added to apply and close settings window
-		}
-		else if (buttonThatWasClicked == fontBold || buttonThatWasClicked == fontItalic)
-		{
-			// For style changes, also enable reset and store previous
-			if (!resetToPreviousButton->isEnabled())
+			if (safeThis == nullptr)
+				return;
+
+			AW::showOkCancelBox(AlertWindow::QuestionIcon,
+								"Reset Editor",
+								"Reset Editor to default?",
+								String(), String(), nullptr,
+								[safeThis] (bool ok)
 			{
-				previousFont = getFont(); // Store current before style change
-				resetToPreviousButton->setEnabled(true);
-			}
-		}
-		else if (buttonThatWasClicked == openSearchTabs)
-		{
-			bool currentState = openSearchTabs->getToggleState();
-			owner.setOpenSearchTabsEnabled(currentState);
-			owner.getComponentTree().setProperty(Ids::openSearchTabsState, currentState, nullptr);
-		}
-        else if (buttonThatWasClicked == autoCompleteButton)
-        {
-            bool currentState = autoCompleteButton->getToggleState();
-            owner.getComponentTree().setProperty(Ids::luaMethodEditorAutoComplete, currentState, nullptr);
-        }
-		
-		changeListenerCallback(nullptr);
+				if (safeThis == nullptr)
+					return;
+
+				safeThis->resetDialogOpen = false;
+				safeThis->resetButton->setEnabled(true);
+
+				if (ok)
+					safeThis->resetEditorSettingsToDefaults();
+			});
 		});
 		return;
-		
 	}
 	
 	changeListenerCallback(nullptr);
@@ -952,5 +933,31 @@ void CtrlrLuaMethodCodeEditorSettings::closeWindow()
     {
         parentWindow->closeButtonPressed();
     }
+}
+
+// The reset of the Defaults button (it was in buttonClicked), then Apply. The autocomplete boxes
+// get their first-start values: on, Light.
+void CtrlrLuaMethodCodeEditorSettings::resetEditorSettingsToDefaults()
+{
+    fontTypeface->setText("<Monospaced>", dontSendNotification); // "Courrier New" ???
+    fontBold->setToggleState(false, dontSendNotification);
+    fontItalic->setToggleState(false, dontSendNotification);
+    openSearchTabs->setToggleState(false, dontSendNotification);
+    autoCompleteButton->setToggleState(true, dontSendNotification);
+    autoCompleteOptionsButton->setToggleState(false, dontSendNotification);
+    fontSize->setValue(14.0f, dontSendNotification);
+    bgColour->setSelectedId(findColourIndex(Colours::white), dontSendNotification);
+    lineNumbersBgColour->setSelectedId(findColourIndex(Colours::cornflowerblue), dontSendNotification);
+    lineNumbersColour->setSelectedId(findColourIndex(Colours::black), dontSendNotification);
+
+    customSyntaxColors.clear();
+    clearSyntaxColorSettings();
+    updateTokenColorDisplay(getCurrentSelectedTokenType());
+    updateSyntaxColors();
+
+    previousFont = getFont();
+    resetToPreviousButton->setEnabled(true);
+    changeListenerCallback(nullptr);
+    applySettings();
 }
 

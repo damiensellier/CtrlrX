@@ -92,14 +92,15 @@ private:
     ToggleButton* autoCompleteButton;
     ToggleButton* autoCompleteOptionsButton;
     TextButton* applyButton;
+    TextButton* okButton = nullptr;
     TextButton* cancelButton;
     TextButton* resetButton;
     TextButton* resetToPreviousButton;
     Slider* fontSize;
-    std::unique_ptr<Label> label0; // Updated v5.6.34. Thanks to @dnaldoog
-    std::unique_ptr<Label> label1; // Updated v5.6.34. Thanks to @dnaldoog
-    std::unique_ptr<Label> label2; // Updated v5.6.34. Thanks to @dnaldoog
-    std::unique_ptr<Label> label3; // Updated v5.6.34. Thanks to @dnaldoog
+    std::unique_ptr<Label> labelFont; // Updated v5.6.34. Thanks to @dnaldoog
+    std::unique_ptr<Label> labelEditorBG; // Updated v5.6.34. Thanks to @dnaldoog
+    std::unique_ptr<Label> labelLineNumBG; // Updated v5.6.34. Thanks to @dnaldoog
+    std::unique_ptr<Label> labelLineNumFontCol; // Updated v5.6.34. Thanks to @dnaldoog
     std::unique_ptr<Label> syntaxLabel; // Updated v5.6.34. Thanks to @dnaldoog
     CodeEditorComponent* fontTest;
 
@@ -114,6 +115,9 @@ private:
     bool originalOpenSearchTabs;
     bool originalAutoComplete;
     bool originalAutoCompleteOpt;
+
+    bool resetDialogOpen = false; // the Defaults question is open: a second click asks nothing
+    void resetEditorSettingsToDefaults();
 
 
     juce::Value& sharedSearchTabsValue;
