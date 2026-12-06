@@ -229,6 +229,7 @@ void CtrlrLuaMethod::triggerSourceChangeFromEditor(const bool recompile)
 	{
 		// replace the contents of the file with the editors content
 		getSourceFile().replaceWithText (methodCodeEditor->getCodeDocument().getAllContent());
+		owner.getOwner().scriptFileWritten (getSourceFile()); // not a change from outside for external editing
 	}
 	else
 	{

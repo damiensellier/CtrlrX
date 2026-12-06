@@ -855,6 +855,31 @@ void CtrlrLuaMethodCodeEditor::saveAndCompileDocument()
     documentChanged(true, true);
 }
 
+// Added v8.0.100. Shows the method's code again after it changed outside the editor (external
+// editing). A tab with unsaved changes keeps them: returns false then.
+bool CtrlrLuaMethodCodeEditor::reloadFromMethod()
+{
+    if (method == nullptr)
+        return true;
+
+    const String code = method->getCode();
+    if (document.getAllContent() == code)
+        return true;
+
+    if (document.hasChangedSinceSavePoint())
+        return false;
+
+    const int caret = editorComponent->getCaretPos().getPosition();
+    {
+        const ScopedValueSetter<bool> replacing (isReplacingText, true);
+        document.replaceAllContent (code);
+    }
+    document.setSavePoint();
+    editorComponent->moveCaretTo (CodeDocument::Position (document, jmin (caret, document.getNumCharacters())), false);
+    documentChanged (false, false);
+    return true;
+}
+
 const bool CtrlrLuaMethodCodeEditor::isMouseOverUrl(CodeDocument::Position& position, String* url)
 {
     if (position.getPosition() >= document.getNumCharacters())

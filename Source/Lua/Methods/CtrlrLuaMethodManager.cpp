@@ -721,6 +721,11 @@ void CtrlrLuaMethodManager::setMethodEditor(CtrlrLuaMethodEditor *_currentMethod
 	currentMethodEditor = _currentMethodEditor;
 }
 
+CtrlrLuaMethodEditor *CtrlrLuaMethodManager::getMethodEditor()
+{
+	return (currentMethodEditor.get());
+}
+
 void CtrlrLuaMethodManager::removeMethod (const Uuid methodUuid)
 {
 	CtrlrLuaMethod *method = getMethodByUuid(methodUuid);

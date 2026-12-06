@@ -39,6 +39,7 @@ public:
     CtrlrLuaMethodEditor& getCtrlrLuaMethodEditor() { return (owner); }
     void saveDocument();
     void saveAndCompileDocument();
+    bool reloadFromMethod();
     void handleAsyncUpdate();
     void setErrorLine(const int lineNumber);
     void setFontAndColour(const Font newFont, const Colour newColour);

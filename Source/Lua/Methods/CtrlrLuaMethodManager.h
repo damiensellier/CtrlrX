@@ -44,6 +44,7 @@ class CtrlrLuaMethodManager : public ValueTree::Listener
 		void setEditedMethod(const Uuid &methodUid);
 		void setEditedMethod(const String &methodName);
 		void setMethodEditor(CtrlrLuaMethodEditor *_currentMethodEditor);
+		CtrlrLuaMethodEditor *getMethodEditor();
 		const String getTemplateForProperty(const String &methodName, const String &propertyName);
 		void valueTreePropertyChanged (ValueTree &treeWhosePropertyHasChanged, const Identifier &property);
 		void valueTreeChildrenChanged (ValueTree &treeWhoseChildHasChanged){}

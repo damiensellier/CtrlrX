@@ -3,6 +3,9 @@
 #include "CtrlrInlineUtilitiesGUI.h"
 #include "CtrlrPanel/CtrlrPanelEditor.h"
 #include "Methods/CtrlrLuaMethod.h"
+#include "CtrlrLua/MethodEditor/CtrlrLuaMethodEditor.h"
+#include "CtrlrLua/MethodEditor/CtrlrLuaMethodCodeEditor.h"
+#include "CtrlrLua/MethodEditor/CtrlrLuaPanelScriptWatcher.h"
 
 /**
  * External editing (panel property ctrlrLuaExternalEditorEnabled): the panel's Lua methods are
@@ -292,4 +295,162 @@ TEST_F (LuaExternalEditor, a_loaded_panel_with_the_flag_starts_in_its_own_folder
 
     EXPECT_TRUE (workspace().getChildFile ("add.lua").existsAsFile());
     EXPECT_TRUE (inFile (method ("add")));
+}
+
+// ----------------------------------------------------------------------------------------------
+// A file changed outside CtrlrX
+// ----------------------------------------------------------------------------------------------
+
+/**
+ * The watcher looks at the folder once a second. The tests call its checkNow() for each look;
+ * one test waits for the timer.
+ */
+class LuaExternalEdits : public LuaExternalEditor
+{
+protected:
+    std::unique_ptr<CtrlrLuaMethodEditor> editor;
+
+    void SetUp() override
+    {
+        LuaExternalEditor::SetUp();
+        ASSERT_NE (load(), nullptr);
+        setExternal (panel, true);
+        ASSERT_NE (watcher(), nullptr);
+    }
+
+    void TearDown() override
+    {
+        editor.reset();
+        LuaExternalEditor::TearDown();
+    }
+
+    CtrlrLuaPanelScriptWatcher* watcher() { return panel->getCtrlrLuaManager().getScriptWatcher(); }
+
+    // The file of `add`, written as an external editor would: a new size, so a look sees it even
+    // within one tick of the file system's clock.
+    juce::File writeAdd (const juce::String& code)
+    {
+        const juce::File file = workspace().getChildFile ("add.lua");
+        EXPECT_TRUE (file.replaceWithText (code, false, false, nullptr));
+        return file;
+    }
+
+    double addResult()
+    {
+        EXPECT_TRUE (runLua ("_sum = add(2, 3)"));
+        return luaNumber ("_sum");
+    }
+
+    CtrlrLuaMethodCodeEditor* openTab (const juce::String& name)
+    {
+        editor = std::make_unique<CtrlrLuaMethodEditor> (*panel);
+        editor->setSize (1200, 700);
+        editor->createNewTab (panel->getCtrlrLuaManager().getMethodManager().getMethodByName (name));
+        return editor->getCurrentEditor();
+    }
+
+    juce::String tabName (int index) { return editor->getTabs()->getTabNames()[index]; }
+};
+
+/** The method takes the file's code and is compiled. */
+TEST_F (LuaExternalEdits, a_changed_file_is_compiled)
+{
+    ASSERT_EQ (addResult(), 5.0);
+
+    const juce::String multiply = "function add(a, b)\n\treturn a * b\nend\n";
+    writeAdd (multiply);
+    watcher()->checkNow();
+
+    EXPECT_EQ (addResult(), 6.0);
+    EXPECT_EQ (panel->getCtrlrLuaManager().getMethodManager().getMethodByName ("add")->getCode(), multiply);
+}
+
+/** Without a call: the timer looks once a second. */
+TEST_F (LuaExternalEdits, the_timer_looks_once_a_second)
+{
+    writeAdd ("function add(a, b)\n\treturn a - b\nend\n");
+    pumpInputThreads (1600);
+    EXPECT_EQ (addResult(), -1.0);
+}
+
+/** An open tab of the method shows the new code, without the unsaved mark. */
+TEST_F (LuaExternalEdits, an_open_tab_shows_the_new_code)
+{
+    CtrlrLuaMethodCodeEditor* tab = openTab ("add");
+    ASSERT_NE (tab, nullptr);
+
+    const juce::String multiply = "function add(a, b)\n\treturn a * b\nend\n";
+    writeAdd (multiply);
+    watcher()->checkNow();
+
+    EXPECT_EQ (tab->getCodeDocument().getAllContent(), multiply);
+    EXPECT_FALSE (tab->getCodeDocument().hasChangedSinceSavePoint());
+    EXPECT_EQ (tabName (0), "add");
+}
+
+/**
+ * A tab with unsaved changes keeps them (the method is compiled from the file all the same):
+ * the user chooses by saving the tab or closing it without saving.
+ */
+TEST_F (LuaExternalEdits, a_tab_with_unsaved_changes_keeps_them)
+{
+    CtrlrLuaMethodCodeEditor* tab = openTab ("add");
+    ASSERT_NE (tab, nullptr);
+    tab->getCodeDocument().insertText (0, "-- mine\n");
+    const juce::String edited = tab->getCodeDocument().getAllContent();
+
+    writeAdd ("function add(a, b)\n\treturn a * b\nend\n");
+    watcher()->checkNow();
+
+    EXPECT_EQ (tab->getCodeDocument().getAllContent(), edited);
+    EXPECT_TRUE (tab->getCodeDocument().hasChangedSinceSavePoint());
+    EXPECT_EQ (addResult(), 6.0);
+}
+
+/**
+ * Save in the Lua editor writes the file. That is not a change from outside: the method is not
+ * compiled a second time (Save without compile stays that).
+ */
+TEST_F (LuaExternalEdits, a_save_in_the_editor_is_not_taken_as_an_outside_change)
+{
+    writeAdd ("_loads = (_loads or 0) + 1\nfunction add(a, b)\n\treturn a + b\nend\n");
+    watcher()->checkNow();
+    ASSERT_EQ (luaNumber ("_loads"), 1.0);
+
+    CtrlrLuaMethodCodeEditor* tab = openTab ("add");
+    ASSERT_NE (tab, nullptr);
+    tab->getCodeDocument().insertText (0, "-- saved in CtrlrX\n");
+    tab->saveDocument();
+    ASSERT_TRUE (workspace().getChildFile ("add.lua").loadFileAsString().startsWith ("-- saved in CtrlrX"));
+
+    watcher()->checkNow();
+    EXPECT_EQ (luaNumber ("_loads"), 1.0);
+}
+
+/**
+ * A file deleted outside takes its method away, and the method's tab. Only after two looks: an
+ * editor that saves by delete and rename leaves a gap.
+ */
+TEST_F (LuaExternalEdits, a_deleted_file_takes_its_method_away)
+{
+    CtrlrLuaMethodCodeEditor* tab = openTab ("add");
+    ASSERT_NE (tab, nullptr);
+    ASSERT_EQ (editor->getTabs()->getNumTabs(), 1);
+
+    ASSERT_TRUE (workspace().getChildFile ("add.lua").deleteFile());
+    watcher()->checkNow();
+    EXPECT_NE (panel->getCtrlrLuaManager().getMethodManager().getMethodByName ("add"), nullptr) << "one look";
+
+    watcher()->checkNow();
+    EXPECT_EQ (panel->getCtrlrLuaManager().getMethodManager().getMethodByName ("add"), nullptr);
+    EXPECT_FALSE (method ("add").isValid());
+    EXPECT_EQ (editor->getTabs()->getNumTabs(), 0);
+    EXPECT_NE (panel->getCtrlrLuaManager().getMethodManager().getMethodByName ("onTabChanged"), nullptr);
+}
+
+/** Switched off: no watcher. */
+TEST_F (LuaExternalEdits, switching_off_stops_the_watcher)
+{
+    setExternal (panel, false);
+    EXPECT_EQ (watcher(), nullptr);
 }

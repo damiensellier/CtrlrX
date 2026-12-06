@@ -46,6 +46,10 @@
 
 #include "luabind/class_info.hpp"
 #include "CtrlrInlineUtilitiesGUI.h"
+#include "CtrlrLua/MethodEditor/CtrlrLuaPanelScriptWatcher.h"
+#include "CtrlrLua/MethodEditor/CtrlrLuaMethodEditor.h"
+#include "CtrlrLua/MethodEditor/CtrlrLuaMethodEditArea.h"
+#include "CtrlrLua/MethodEditor/CtrlrLuaMethodCodeEditor.h"
 
 namespace
 {
@@ -110,6 +114,8 @@ CtrlrLuaManager::~CtrlrLuaManager()
 	// Added v8.0.100. Drops the Lua callbacks that dialogs still wait to call, while the state is open.
 	pendingCallbacks.reset();
 
+	// The watcher calls into the method manager: it goes first.
+	scriptWatcher.reset();
 	workspaceUsers().removeAllInstancesOf(this);
 
 	deleteAndZero(methodManager);
@@ -202,14 +208,77 @@ void CtrlrLuaManager::setExternalScriptSyncEnabled(const bool enabled)
 			return;
 		}
 
+		scriptWatcher = std::make_unique<CtrlrLuaPanelScriptWatcher>(workspace, [this](const File &changedFile) {
+			reloadScriptFromDisk(changedFile);
+		});
+
 		if (notes.size() > 0)
 			AW::showMessageBox(MessageBoxIconType::InfoIcon, "External editing", notes.joinIntoString("\n"));
 	}
 	else
 	{
+		scriptWatcher.reset();
 		workspaceUsers().removeAllInstancesOf(this);
 		workspaceInUse = File();
 	}
+}
+
+// A script file changed outside CtrlrX: its method takes the new code and is compiled, and its
+// open tab shows the code, unless the tab has unsaved changes. A file gone from the folder takes
+// its method away, as Delete in the Lua editor does.
+void CtrlrLuaManager::reloadScriptFromDisk(const File &changedFile)
+{
+	CtrlrLuaMethodManager &methods = getMethodManager();
+	CtrlrLuaMethod *method = nullptr;
+
+	for (int i = 0; i < methods.getNumMethods(); i++)
+	{
+		CtrlrLuaMethod *candidate = methods.getMethodByIndex(i);
+		if (candidate != nullptr && candidate->isSourceInFile() && candidate->getSourceFile() == changedFile)
+		{
+			method = candidate;
+			break;
+		}
+	}
+
+	if (method == nullptr)
+		return;
+
+	CtrlrLuaMethodEditor *editor = methods.getMethodEditor();
+
+	if (!changedFile.existsAsFile())
+	{
+		if (editor != nullptr)
+			editor->getMethodEditArea()->closeTabWithMethod(method->getMethodTree());
+
+		methods.removeMethod(method->getUuid());
+		owner.luaManagerChanged();
+
+		if (editor != nullptr)
+			editor->updateRootItem();
+		return;
+	}
+
+	method->reload();
+
+	if (editor != nullptr)
+	{
+		CtrlrLuaMethodCodeEditor *tab = method->getCodeEditor();
+		if (tab != nullptr && !tab->reloadFromMethod())
+		{
+			editor->getMethodEditArea()->insertOutput(changedFile.getFileName() + " changed on disk, but its tab has unsaved changes and keeps them. "
+													  "Save the tab to keep its code, or close it without saving to see the file.\n",
+													  Colours::darkred);
+		}
+		editor->getMethodEditArea()->insertOutput(method->getLastError());
+		editor->updateTabs();
+	}
+}
+
+void CtrlrLuaManager::scriptFileWritten(const File &file)
+{
+	if (scriptWatcher != nullptr)
+		scriptWatcher->fileWritten(file);
 }
 
 void CtrlrLuaManager::createLuaStateAudio()
