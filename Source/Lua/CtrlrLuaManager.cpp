@@ -47,6 +47,18 @@
 #include "luabind/class_info.hpp"
 #include "CtrlrInlineUtilitiesGUI.h"
 
+namespace
+{
+// The Lua managers whose panel has external editing on. One list for the process: plugin
+// instances in one host share it, and two of them must not write one scripts folder. Message
+// thread only.
+Array<CtrlrLuaManager *> &workspaceUsers()
+{
+	static Array<CtrlrLuaManager *> users;
+	return (users);
+}
+}
+
 CtrlrLuaManager::CtrlrLuaManager(CtrlrPanel& _owner)
 	: owner(_owner),
 	luaManagerTree(Ids::luaManager),
@@ -98,6 +110,8 @@ CtrlrLuaManager::~CtrlrLuaManager()
 	// Added v8.0.100. Drops the Lua callbacks that dialogs still wait to call, while the state is open.
 	pendingCallbacks.reset();
 
+	workspaceUsers().removeAllInstancesOf(this);
+
 	deleteAndZero(methodManager);
 
 	if (luaState)
@@ -140,6 +154,62 @@ void CtrlrLuaManager::createLuaState()
 int CtrlrLuaManager::getNumPendingCallbacks() const
 {
 	return pendingCallbacks != nullptr ? pendingCallbacks->size() : 0;
+}
+
+// Added v8.0.100. External editing, after John Goodland (his v8.67 to v8.73): the panel's methods
+// live as .lua files in <CtrlrX settings folder>/<panelUID>/scripts/, next to the panel's
+// resources, so an external editor can work on them.
+File CtrlrLuaManager::getPanelWorkspaceDir()
+{
+	return (owner.getPanelDirectory().getChildFile("scripts"));
+}
+
+void CtrlrLuaManager::setExternalScriptSyncEnabled(const bool enabled)
+{
+	if (enabled)
+	{
+		if (workspaceInUse != File())
+			return;
+
+		const File workspace = getPanelWorkspaceDir();
+
+		// Copies of one panel share its panelUID, so they would share the folder: the second one
+		// is refused.
+		for (auto *other : workspaceUsers())
+		{
+			if (other != this && other->getWorkspaceInUse() == workspace)
+			{
+				AW::showMessageBox(MessageBoxIconType::WarningIcon, "External editing",
+								   "Another open panel with the same panel UID uses this scripts folder already:\n"
+								   + workspace.getFullPathName()
+								   + "\n\nSwitch external editing off in that panel first.");
+				owner.setProperty(Ids::ctrlrLuaExternalEditorEnabled, false, false);
+				return;
+			}
+		}
+
+		StringArray notes;
+		const Result exported = owner.exportMethodsToWorkspace(workspace, &notes);
+
+		workspaceInUse = workspace;
+		workspaceUsers().addIfNotAlreadyThere(this);
+
+		if (exported.failed())
+		{
+			AW::showMessageBox(MessageBoxIconType::WarningIcon, "External editing",
+							   "Could not write the Lua methods to files:\n" + exported.getErrorMessage());
+			owner.setProperty(Ids::ctrlrLuaExternalEditorEnabled, false, false); // the methods written so far come back
+			return;
+		}
+
+		if (notes.size() > 0)
+			AW::showMessageBox(MessageBoxIconType::InfoIcon, "External editing", notes.joinIntoString("\n"));
+	}
+	else
+	{
+		workspaceUsers().removeAllInstancesOf(this);
+		workspaceInUse = File();
+	}
 }
 
 void CtrlrLuaManager::createLuaStateAudio()

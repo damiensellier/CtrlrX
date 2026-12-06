@@ -59,6 +59,11 @@ class CtrlrLuaManager : public ValueTree::Listener
 		const bool isLuaDisabled();
 		int getNumPendingCallbacks() const;
 
+		// External editing (panel property ctrlrLuaExternalEditorEnabled)
+		File getPanelWorkspaceDir();
+		void setExternalScriptSyncEnabled (const bool enabled);
+		const File &getWorkspaceInUse() const				{ return (workspaceInUse); }
+
 	private:
 		JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CtrlrLuaManager);
 		CtrlrLuaMethodManager *methodManager;
@@ -74,6 +79,7 @@ class CtrlrLuaManager : public ValueTree::Listener
 		CtrlrLuaDebugger *ctrlrLuaDebugger;
 		LAudioFormatManager *luaAudioFormatManager;
 		std::unique_ptr<CtrlrLuaPendingCallbacks> pendingCallbacks;
+		File workspaceInUse; // the scripts folder while external editing is on, else empty
 };
 
 #endif

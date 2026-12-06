@@ -1,0 +1,295 @@
+#include "test_ProcessorLuaFixture.h"
+
+#include "CtrlrInlineUtilitiesGUI.h"
+#include "CtrlrPanel/CtrlrPanelEditor.h"
+#include "Methods/CtrlrLuaMethod.h"
+
+/**
+ * External editing (panel property ctrlrLuaExternalEditorEnabled): the panel's Lua methods are
+ * written to <settings folder>/<panelUID>/scripts/<group>/<method>.lua and linked to the files.
+ *
+ * fixture_lua_external.panel has the (empty) Built-In group that every panel gets the utilities
+ * in, a method two groups deep (COMPONENT/TVF/onCutoff), two methods at the top, two names that
+ * differ only in case (helper, Helper) and a name that can't be a file name (bad:name).
+ * Each test loads it under a panelUID of its own, so parallel tests don't share a folder.
+ */
+class LuaExternalEditor : public LuaPanel
+{
+protected:
+    juce::String uid;
+    std::vector<AW::Request> alerts;
+
+    void SetUp() override
+    {
+        LuaPanel::SetUp();
+        allowAndRecordDeviceSends();
+        uid = "test-" + juce::Uuid().toString();
+        AW::testAnswer() = [this] (const AW::Request& request) {
+            alerts.push_back (request);
+            return 0;
+        };
+    }
+
+    void TearDown() override
+    {
+        const juce::File folder = processor->getManager().getCtrlrPropertiesDirectory().getChildFile (uid);
+        AW::testAnswer() = nullptr;
+        LuaPanel::TearDown();
+        folder.deleteRecursively();
+    }
+
+    juce::ValueTree fixtureTree()
+    {
+        juce::ValueTree tree = CtrlrPanel::openXmlPanel (
+            juce::File::getCurrentWorkingDirectory().getChildFile ("fixtures/fixture_lua_external.panel"));
+        EXPECT_TRUE (tree.isValid());
+        tree.setProperty (Ids::panelUID, uid, nullptr);
+        return tree;
+    }
+
+    // Loads the fixture under this test's UID. Each call adds one more panel.
+    CtrlrPanel* load (const juce::ValueTree& tree)
+    {
+        panel = processor->getManager().addPanel (tree, true);
+        pumpInputThreads (100);
+        return panel;
+    }
+
+    CtrlrPanel* load() { return load (fixtureTree()); }
+
+    static void setExternal (CtrlrPanel* p, bool on)
+    {
+        p->setProperty (Ids::ctrlrLuaExternalEditorEnabled, on, false);
+    }
+
+    juce::File workspace() const
+    {
+        return processor->getManager().getCtrlrPropertiesDirectory().getChildFile (uid).getChildFile ("scripts");
+    }
+
+    static juce::ValueTree findMethod (const juce::ValueTree& parent, const juce::String& name)
+    {
+        for (int i = 0; i < parent.getNumChildren(); ++i)
+        {
+            const juce::ValueTree child = parent.getChild (i);
+            if (child.hasType (Ids::luaMethod) && child.getProperty (Ids::luaMethodName).toString() == name)
+                return child;
+            const juce::ValueTree found = findMethod (child, name);
+            if (found.isValid())
+                return found;
+        }
+        return {};
+    }
+
+    static juce::ValueTree method (CtrlrPanel* p, const juce::String& name)
+    {
+        return findMethod (p->getPanelTree().getChildWithName (Ids::luaManager).getChildWithName (Ids::luaManagerMethods), name);
+    }
+
+    juce::ValueTree method (const juce::String& name) { return method (panel, name); }
+
+    static bool inFile (const juce::ValueTree& m)
+    {
+        return (int) m.getProperty (Ids::luaMethodSource) == (int) CtrlrLuaMethod::codeInFile;
+    }
+
+    // The code the fixture holds for `name`.
+    juce::String fixtureCode (const juce::String& name)
+    {
+        return findMethod (fixtureTree().getChildWithName (Ids::luaManager), name).getProperty (Ids::luaMethodCode).toString();
+    }
+
+    juce::String alertText() const
+    {
+        juce::StringArray text;
+        for (const auto& a : alerts)
+            text.add (a.title + ": " + a.message);
+        return text.joinIntoString ("\n");
+    }
+};
+
+/** Each method goes to the folder of its group, with the panel's code byte for byte (\n kept). */
+TEST_F (LuaExternalEditor, writes_each_method_to_the_folder_of_its_group)
+{
+    ASSERT_NE (load(), nullptr);
+    setExternal (panel, true);
+
+    const juce::File cutoff = workspace().getChildFile ("COMPONENT/TVF/onCutoff.lua");
+    const juce::File add = workspace().getChildFile ("add.lua");
+    ASSERT_TRUE (cutoff.existsAsFile());
+    ASSERT_TRUE (add.existsAsFile());
+    EXPECT_TRUE (workspace().getChildFile ("onTabChanged.lua").existsAsFile());
+
+    EXPECT_EQ (cutoff.loadFileAsString(), fixtureCode ("onCutoff"));
+    EXPECT_EQ (add.loadFileAsString(), fixtureCode ("add"));
+    EXPECT_FALSE (add.loadFileAsString().contains ("\r"));
+
+    const juce::ValueTree m = method ("add");
+    EXPECT_TRUE (inFile (m));
+    EXPECT_FALSE (m.hasProperty (Ids::luaMethodCode));
+    EXPECT_EQ (panel->getLuaMethodSourceFile (&m), add);
+
+    // The method keeps working: its code is read from the file, its function is still defined.
+    CtrlrLuaMethod* object = panel->getCtrlrLuaManager().getMethodManager().getMethodByName ("add");
+    ASSERT_NE (object, nullptr);
+    EXPECT_EQ (object->getCode(), fixtureCode ("add"));
+    ASSERT_TRUE (runLua ("_sum = add(2, 3)"));
+    EXPECT_EQ (luaNumber ("_sum"), 5.0);
+}
+
+/** The Built-In utilities are written by CtrlrX on every load: they never go to the folder. */
+TEST_F (LuaExternalEditor, never_writes_the_built_in_methods)
+{
+    ASSERT_NE (load(), nullptr);
+    setExternal (panel, true);
+
+    EXPECT_FALSE (workspace().getChildFile ("Built-In").exists());
+    juce::StringArray files;
+    for (const auto& f : workspace().findChildFiles (juce::File::findFiles, true, "*"))
+        files.add (f.getRelativePathFrom (workspace()));
+    files.sort (true);
+    for (const auto& name : { "what", "how", "inspect", "json4lua", "table_dump" })
+        EXPECT_FALSE (files.contains (juce::String (name) + ".lua")) << name;
+
+    const juce::ValueTree what = method ("what");
+    ASSERT_TRUE (what.isValid());
+    EXPECT_FALSE (inFile (what));
+    EXPECT_TRUE (what.hasProperty (Ids::luaMethodCode));
+}
+
+/**
+ * The link is an absolute path. The scripts folder is not next to the panel file, so a path
+ * relative to the panel's lua folder pointed somewhere else as soon as the panel was saved
+ * elsewhere (or had never been saved).
+ */
+TEST_F (LuaExternalEditor, the_link_survives_a_moved_panel_file)
+{
+    ASSERT_NE (load(), nullptr);
+    setExternal (panel, true);
+
+    const juce::ValueTree m = method ("onCutoff");
+    EXPECT_TRUE (juce::File::isAbsolutePath (m.getProperty (Ids::luaMethodSourcePath).toString()));
+
+    const juce::File elsewhere = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                                     .getChildFile ("moved_" + uid).getChildFile ("deeper/panel.panel");
+    panel->setProperty (Ids::panelFilePath, elsewhere.getFullPathName(), false);
+
+    EXPECT_EQ (panel->getLuaMethodSourceFile (&m), workspace().getChildFile ("COMPONENT/TVF/onCutoff.lua"));
+}
+
+/** A file that holds other code is kept as <name>.lua.bak and replaced; the user is told. */
+TEST_F (LuaExternalEditor, a_file_with_other_code_is_kept_as_bak)
+{
+    ASSERT_TRUE (workspace().createDirectory().wasOk());
+    ASSERT_TRUE (workspace().getChildFile ("add.lua").replaceWithText ("-- old\n", false, false, nullptr));
+    ASSERT_TRUE (workspace().getChildFile ("onTabChanged.lua").replaceWithText (fixtureCode ("onTabChanged"), false, false, nullptr));
+
+    ASSERT_NE (load(), nullptr);
+    setExternal (panel, true);
+    pumpInputThreads (100);
+
+    EXPECT_EQ (workspace().getChildFile ("add.lua.bak").loadFileAsString(), "-- old\n");
+    EXPECT_EQ (workspace().getChildFile ("add.lua").loadFileAsString(), fixtureCode ("add"));
+    EXPECT_FALSE (workspace().getChildFile ("onTabChanged.lua.bak").exists()) << "same code: linked as it is";
+    EXPECT_TRUE (alertText().contains ("add.lua.bak")) << alertText();
+    EXPECT_FALSE (alertText().contains ("onTabChanged")) << alertText();
+}
+
+/**
+ * A name that can't be a file name stays in the panel. So does the second of two names that
+ * differ only in case where the file system ignores case (macOS, Windows): both would be one file.
+ */
+TEST_F (LuaExternalEditor, a_method_that_cannot_be_a_file_stays_in_the_panel)
+{
+    ASSERT_NE (load(), nullptr);
+    setExternal (panel, true);
+    pumpInputThreads (100);
+
+    EXPECT_FALSE (inFile (method ("bad:name")));
+    EXPECT_EQ (method ("bad:name").getProperty (Ids::luaMethodCode).toString(), "_bad = 1");
+    EXPECT_TRUE (alertText().contains ("bad:name")) << alertText();
+
+    EXPECT_TRUE (inFile (method ("helper")));
+    if (juce::File::areFileNamesCaseSensitive())
+    {
+        EXPECT_TRUE (inFile (method ("Helper")));
+        EXPECT_EQ (workspace().getChildFile ("Helper.lua").loadFileAsString(), fixtureCode ("Helper"));
+    }
+    else
+    {
+        EXPECT_FALSE (inFile (method ("Helper")));
+        EXPECT_TRUE (alertText().contains ("Helper")) << alertText();
+        EXPECT_EQ (workspace().getChildFile ("helper.lua").loadFileAsString(), fixtureCode ("helper"));
+    }
+}
+
+/**
+ * Copies of one panel have one panelUID, so they would write one folder. External editing is
+ * refused in the second, with a message, and its methods stay in the panel.
+ */
+TEST_F (LuaExternalEditor, a_second_panel_with_the_same_uid_is_refused)
+{
+    CtrlrPanel* first = load();
+    CtrlrPanel* second = load();
+    ASSERT_NE (first, nullptr);
+    ASSERT_NE (second, nullptr);
+    ASSERT_NE (first, second);
+
+    setExternal (first, true);
+    ASSERT_TRUE (inFile (method (first, "add")));
+
+    setExternal (second, true);
+    pumpInputThreads (100);
+    EXPECT_FALSE ((bool) second->getProperty (Ids::ctrlrLuaExternalEditorEnabled));
+    EXPECT_FALSE (inFile (method (second, "add")));
+    EXPECT_TRUE (alertText().contains ("same panel UID")) << alertText();
+    EXPECT_TRUE ((bool) first->getProperty (Ids::ctrlrLuaExternalEditorEnabled));
+
+    // Once the first one has switched it off, the second may.
+    setExternal (first, false);
+    alerts.clear();
+    setExternal (second, true);
+    pumpInputThreads (100);
+    EXPECT_TRUE ((bool) second->getProperty (Ids::ctrlrLuaExternalEditorEnabled));
+    EXPECT_TRUE (inFile (method (second, "add")));
+    EXPECT_FALSE (alertText().contains ("same panel UID")) << alertText();
+}
+
+/** A closed panel gives its folder free. */
+TEST_F (LuaExternalEditor, a_closed_panel_frees_its_folder)
+{
+    CtrlrPanel* first = load();
+    ASSERT_NE (first, nullptr);
+    setExternal (first, true);
+
+    CtrlrPanelEditor* editor = first->getEditor (false);
+    ASSERT_NE (editor, nullptr);
+    processor->getManager().removePanel (editor);
+    pumpInputThreads (100);
+
+    CtrlrPanel* second = load();
+    ASSERT_NE (second, nullptr);
+    setExternal (second, true);
+    pumpInputThreads (100);
+    EXPECT_TRUE ((bool) second->getProperty (Ids::ctrlrLuaExternalEditorEnabled));
+    EXPECT_FALSE (alertText().contains ("same panel UID")) << alertText();
+}
+
+/**
+ * A panel saved with external editing on starts it after the load, in the folder of its own
+ * panelUID: the properties of a saved panel are restored in file order, so the flag may come
+ * before the UID.
+ */
+TEST_F (LuaExternalEditor, a_loaded_panel_with_the_flag_starts_in_its_own_folder)
+{
+    juce::ValueTree tree = fixtureTree();
+    // The flag first, the UID after it, as a file may have them.
+    tree.removeProperty (Ids::panelUID, nullptr);
+    tree.setProperty (Ids::ctrlrLuaExternalEditorEnabled, true, nullptr);
+    tree.setProperty (Ids::panelUID, uid, nullptr);
+
+    ASSERT_NE (load (tree), nullptr);
+
+    EXPECT_TRUE (workspace().getChildFile ("add.lua").existsAsFile());
+    EXPECT_TRUE (inFile (method ("add")));
+}

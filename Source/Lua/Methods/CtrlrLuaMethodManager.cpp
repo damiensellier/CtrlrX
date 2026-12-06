@@ -703,6 +703,19 @@ bool CtrlrLuaMethodManager::isValidMethodName(const String &methodName)
 	return (true);
 }
 
+// True for the top-level "Built-In" group that wrapUtilities() fills, and for anything inside it.
+// A user group of that name further down the tree is an ordinary group.
+bool CtrlrLuaMethodManager::isInBuiltInGroup(ValueTree node)
+{
+	for (; node.isValid(); node = node.getParent())
+	{
+		if (node.hasType(Ids::luaMethodGroup) && node.getParent().hasType(Ids::luaManagerMethods))
+			return (node.getProperty(Ids::name).toString() == "Built-In");
+	}
+
+	return (false);
+}
+
 void CtrlrLuaMethodManager::setMethodEditor(CtrlrLuaMethodEditor *_currentMethodEditor)
 {
 	currentMethodEditor = _currentMethodEditor;

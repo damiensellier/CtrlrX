@@ -870,6 +870,7 @@ namespace Ids
     DECLARE_ID (luaMethodCode);
     DECLARE_ID (luaMethodSource);
     DECLARE_ID (luaMethodSourcePath);
+    DECLARE_ID (ctrlrLuaExternalEditorEnabled); // Added v8.0.100. Panel: Lua methods edited as files in the panel's scripts folder
     DECLARE_ID (luaMethodLinkedProperty);
     DECLARE_ID (luaMethod);
     DECLARE_ID (luaManager);

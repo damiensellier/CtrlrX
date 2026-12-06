@@ -9,6 +9,7 @@
 #include "CtrlrMacros.h"
 #include "CtrlrManager/CtrlrManager.h"
 #include "CtrlrInlineUtilitiesGUI.h"
+#include "Lua/Methods/CtrlrLuaMethodManager.h"
 
 ValueTree CtrlrPanel::getCleanPanelTree()
 {
@@ -777,6 +778,126 @@ File CtrlrPanel::getLuaMethodSourceFile(const ValueTree *method)
 	{
 		return getPanelLuaDir().getChildFile(path);
 	}
+}
+
+// Added v8.0.100. External editing, after John Goodland (his v8.67 to v8.73): writes every
+// method that has its code in the panel to <workspace>/<group>/<subgroup>/<method>.lua and links
+// the method to the file. The method keeps its name. A file that is there already is linked as it
+// is when it holds the same code; otherwise it is kept as <method>.lua.bak and replaced. Built-In
+// methods are never written. A method whose name can't be a file name, or whose file another
+// method has taken (names that differ only in case, on macOS and Windows), stays in the panel;
+// `notes` says which.
+// The path is stored absolute: the workspace is not next to the panel file, and a path relative
+// to the panel's lua folder breaks when the panel file moves or was never saved.
+Result CtrlrPanel::exportMethodsToWorkspace(const File &workspaceDir, StringArray *notes)
+{
+	const Result created = workspaceDir.createDirectory();
+	if (created.failed())
+		return (created);
+
+	if (!workspaceDir.hasWriteAccess())
+		return (Result::fail("No write access to the workspace folder: " + workspaceDir.getFullPathName()));
+
+	ValueTree luaManager = getPanelTree().getChildWithName(Ids::luaManager);
+	if (!luaManager.isValid())
+		return (Result::fail("The panel has no Lua manager"));
+
+	StringArray usedPaths;
+	return (exportLuaChildrenToWorkspace(workspaceDir, luaManager.getChildWithName(Ids::luaManagerMethods), usedPaths, notes));
+}
+
+Result CtrlrPanel::exportLuaChildrenToWorkspace(const File &parentDir, ValueTree parent, StringArray &usedPaths, StringArray *notes)
+{
+	for (int i = 0; i < parent.getNumChildren(); i++)
+	{
+		ValueTree child = parent.getChild(i);
+
+		if (CtrlrLuaMethodManager::isInBuiltInGroup(child))
+			continue;
+
+		if (child.hasType(Ids::luaMethod))
+		{
+			if ((int)child.getProperty(Ids::luaMethodSource) == (int)CtrlrLuaMethod::codeInFile)
+				continue; // linked to a file already
+
+			const Result r = exportLuaMethodToWorkspace(parentDir, child, usedPaths, notes);
+			if (r.failed())
+				return (r);
+		}
+		else if (child.hasType(Ids::luaMethodGroup))
+		{
+			const String groupName = child.getProperty(Ids::name).toString();
+			if (groupName.isEmpty())
+				continue;
+
+			const File groupDir = parentDir.getChildFile(File::createLegalFileName(groupName));
+			const Result made = groupDir.createDirectory();
+			if (made.failed())
+				return (made);
+
+			const Result r = exportLuaChildrenToWorkspace(groupDir, child, usedPaths, notes);
+			if (r.failed())
+				return (r);
+		}
+	}
+
+	return (Result::ok());
+}
+
+Result CtrlrPanel::exportLuaMethodToWorkspace(const File &parentDir, ValueTree method, StringArray &usedPaths, StringArray *notes)
+{
+	const String name = method.getProperty(Ids::luaMethodName).toString();
+
+	if (name.isEmpty() || File::createLegalFileName(name) != name)
+	{
+		if (notes != nullptr)
+			notes->add("Kept in the panel (the name can't be a file name): " + name);
+		return (Result::ok());
+	}
+
+	const File target = parentDir.getChildFile(name + ".lua");
+
+	String key = target.getFullPathName();
+	if (!File::areFileNamesCaseSensitive())
+		key = key.toLowerCase();
+
+	if (usedPaths.contains(key))
+	{
+		if (notes != nullptr)
+			notes->add("Kept in the panel (another method already uses this file name): " + name);
+		return (Result::ok());
+	}
+
+	const String code = method.getProperty(Ids::luaMethodCode).toString();
+	bool needsWrite = true;
+
+	if (target.existsAsFile())
+	{
+		if (target.loadFileAsString() == code)
+		{
+			needsWrite = false;
+		}
+		else
+		{
+			if (!target.copyFileTo(parentDir.getChildFile(name + ".lua.bak")))
+				return (Result::fail("Could not keep a copy of " + target.getFullPathName()));
+
+			if (notes != nullptr)
+				notes->add("Replaced with the panel's code (the old file is kept as " + name + ".lua.bak): " + name + ".lua");
+		}
+	}
+
+	// nullptr: the file gets the code's own line endings (JUCE would write \r\n), so the next
+	// comparison and a reload give the same code.
+	if (needsWrite && !target.replaceWithText(code, false, false, nullptr))
+		return (Result::fail("Could not write " + target.getFullPathName()));
+
+	usedPaths.add(key);
+
+	method.setProperty(Ids::luaMethodSourcePath, target.getFullPathName(), nullptr);
+	method.setProperty(Ids::luaMethodSource, (int)CtrlrLuaMethod::codeInFile, nullptr);
+	method.removeProperty(Ids::luaMethodCode, nullptr);
+	return (Result::ok());
 }
 
 
