@@ -868,7 +868,10 @@ void CtrlrPanel::valueTreePropertyChanged (ValueTree &treeWhosePropertyHasChange
 	}
 	else if (property == Ids::panelUID)
 	{
-		resourceManager.panelUIDChanged();
+		if (getRestoreState() || ctrlrLuaManager == nullptr || !ctrlrLuaManager->holdPanelUIDChange()) // Added v8.0.100. Waits while external editing is on
+		{
+			resourceManager.panelUIDChanged();
+		}
 	}
 	else if (property == Ids::ctrlrLuaExternalEditorEnabled)
 	{

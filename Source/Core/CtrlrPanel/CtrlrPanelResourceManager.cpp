@@ -56,7 +56,10 @@ void CtrlrPanelResourceManager::initManager()
 	{
 		if (resourcesDirectory.getNumberOfChildFiles (File::findFiles) == 0)
 		{
-			resourcesDirectory.deleteRecursively();
+			if (resourcesDirectory.getNumberOfChildFiles (File::findDirectories) == 0) // Added v8.0.100. Kept when it holds the scripts folder of external editing
+			{
+				resourcesDirectory.deleteRecursively();
+			}
 		}
 		else
 		{

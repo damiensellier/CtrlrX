@@ -198,6 +198,7 @@ void CtrlrLuaManager::setExternalScriptSyncEnabled(const bool enabled)
 		const Result exported = owner.exportMethodsToWorkspace(workspace, &notes);
 
 		workspaceInUse = workspace;
+		workspaceUID = owner.getProperty(Ids::panelUID).toString();
 		workspaceUsers().addIfNotAlreadyThere(this);
 
 		if (exported.failed())
@@ -220,6 +221,7 @@ void CtrlrLuaManager::setExternalScriptSyncEnabled(const bool enabled)
 		scriptWatcher.reset();
 		workspaceUsers().removeAllInstancesOf(this);
 		workspaceInUse = File();
+		workspaceUID.clear();
 
 		// The code comes back into the panel; the files stay where they are.
 		StringArray missing;
@@ -285,6 +287,40 @@ void CtrlrLuaManager::reloadScriptFromDisk(const File &changedFile)
 		editor->getMethodEditArea()->insertOutput(method->getLastError());
 		editor->updateTabs();
 	}
+}
+
+// The panelUID names the scripts folder: a new UID while external editing is on would leave the
+// links in the old folder. The panel calls this after its UID changed. With external editing on,
+// the old UID comes back at once and the user is asked: OK switches external editing off (the code
+// comes back into the panel) and then sets the new UID; Cancel keeps the old one. Returns true when
+// the panel must not act on the change (it was taken back, or it is the taking back).
+bool CtrlrLuaManager::holdPanelUIDChange()
+{
+	if (restoringUID)
+		return (true);
+
+	const String newUID = owner.getProperty(Ids::panelUID).toString();
+	if (workspaceInUse == File() || newUID == workspaceUID)
+		return (false);
+
+	{
+		const ScopedValueSetter<bool> restoring(restoringUID, true);
+		owner.setProperty(Ids::panelUID, workspaceUID, false);
+	}
+
+	WeakReference<CtrlrPanel> panel(&owner);
+	AW::showOkCancelBox(MessageBoxIconType::QuestionIcon, "Change the panel UID",
+						"External editing is on. Its scripts folder is named after the panel UID:\n"
+						+ workspaceInUse.getFullPathName()
+						+ "\n\nOK switches external editing off (the code comes back into the panel, the files stay) "
+						  "and then changes the UID. Cancel keeps the UID.",
+						"OK", "Cancel", nullptr, [panel, newUID](bool ok) {
+							if (panel == nullptr || !ok)
+								return;
+							panel->setProperty(Ids::ctrlrLuaExternalEditorEnabled, false, false);
+							panel->setProperty(Ids::panelUID, newUID, false);
+						});
+	return (true);
 }
 
 void CtrlrLuaManager::scriptFileWritten(const File &file)

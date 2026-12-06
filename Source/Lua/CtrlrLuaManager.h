@@ -67,6 +67,7 @@ class CtrlrLuaManager : public ValueTree::Listener
 		CtrlrLuaPanelScriptWatcher *getScriptWatcher()		{ return (scriptWatcher.get()); }
 		void reloadScriptFromDisk (const File &changedFile);
 		void scriptFileWritten (const File &file);
+		bool holdPanelUIDChange();
 
 	private:
 		JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CtrlrLuaManager);
@@ -85,6 +86,8 @@ class CtrlrLuaManager : public ValueTree::Listener
 		std::unique_ptr<CtrlrLuaPendingCallbacks> pendingCallbacks;
 		File workspaceInUse; // the scripts folder while external editing is on, else empty
 		std::unique_ptr<CtrlrLuaPanelScriptWatcher> scriptWatcher;
+		String workspaceUID;		// the panelUID that names workspaceInUse
+		bool restoringUID = false;
 };
 
 #endif

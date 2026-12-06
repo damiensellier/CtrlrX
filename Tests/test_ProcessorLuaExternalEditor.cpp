@@ -627,3 +627,91 @@ TEST_F (LuaExternalEditor, a_panel_without_the_flag_is_saved_as_before)
     ASSERT_NE (xml, nullptr);
     EXPECT_FALSE (xml->hasAttribute (Ids::ctrlrLuaExternalEditorEnabled.toString()));
 }
+
+// ----------------------------------------------------------------------------------------------
+// A new panel UID while external editing is on
+// ----------------------------------------------------------------------------------------------
+
+/**
+ * The panelUID names the scripts folder. A new UID while external editing is on waits for the
+ * user: OK switches external editing off, then sets the new UID; Cancel keeps the old one.
+ */
+class LuaExternalUid : public LuaExternalEdits
+{
+protected:
+    juce::String newUid;
+
+    void SetUp() override
+    {
+        LuaExternalEdits::SetUp();
+        newUid = "test-" + juce::Uuid().toString();
+        alerts.clear();
+    }
+
+    void TearDown() override
+    {
+        const juce::File newFolder = processor->getManager().getCtrlrPropertiesDirectory().getChildFile (newUid);
+        LuaExternalEdits::TearDown();
+        newFolder.deleteRecursively();
+    }
+
+    void answer (bool ok)
+    {
+        AW::testAnswer() = [this, ok] (const AW::Request& request) {
+            alerts.push_back (request);
+            return AW::resultForButton (ok ? 0 : 1, request.buttons.size());
+        };
+    }
+
+    juce::String panelUid() const { return panel->getProperty (Ids::panelUID).toString(); }
+};
+
+TEST_F (LuaExternalUid, cancel_keeps_the_old_uid)
+{
+    answer (false);
+    panel->setProperty (Ids::panelUID, newUid, false);
+    EXPECT_EQ (panelUid(), uid) << "held back until the answer";
+
+    pumpInputThreads (100);
+    ASSERT_EQ (alerts.size(), 1u) << alertText();
+    EXPECT_EQ (alerts[0].title, "Change the panel UID");
+    EXPECT_EQ (panelUid(), uid);
+    EXPECT_TRUE ((bool) panel->getProperty (Ids::ctrlrLuaExternalEditorEnabled));
+    EXPECT_TRUE (inFile (method ("add")));
+    EXPECT_NE (watcher(), nullptr);
+}
+
+/** OK: external editing goes off (code back in the panel), then the UID changes. The old scripts folder stays. */
+TEST_F (LuaExternalUid, ok_switches_off_then_changes_the_uid)
+{
+    answer (true);
+    panel->setProperty (Ids::panelUID, newUid, false);
+    pumpInputThreads (100);
+
+    ASSERT_EQ (alerts.size(), 1u) << alertText();
+    EXPECT_EQ (panelUid(), newUid);
+    EXPECT_FALSE ((bool) panel->getProperty (Ids::ctrlrLuaExternalEditorEnabled));
+    EXPECT_FALSE (inFile (method ("add")));
+    EXPECT_EQ (method ("add").getProperty (Ids::luaMethodCode).toString(), fixtureCode ("add"));
+    EXPECT_EQ (watcher(), nullptr);
+
+    // The resource manager tidies the old panel folder after a UID change: it must not take the scripts with it.
+    EXPECT_TRUE (workspace().getChildFile ("add.lua").existsAsFile());
+
+    // Switched on again: the new UID's folder.
+    setExternal (panel, true);
+    EXPECT_TRUE (processor->getManager().getCtrlrPropertiesDirectory().getChildFile (newUid)
+                     .getChildFile ("scripts/add.lua").existsAsFile());
+}
+
+/** Without external editing the UID changes at once, without a question. */
+TEST_F (LuaExternalUid, without_external_editing_the_uid_changes_at_once)
+{
+    setExternal (panel, false);
+    alerts.clear();
+    panel->setProperty (Ids::panelUID, newUid, false);
+    pumpInputThreads (100);
+
+    EXPECT_EQ (panelUid(), newUid);
+    EXPECT_TRUE (alerts.empty()) << alertText();
+}
