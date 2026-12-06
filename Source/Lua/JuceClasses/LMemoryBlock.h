@@ -37,7 +37,7 @@ class LMemoryBlock : public MemoryBlock
 		double getSize() const noexcept;
 		void toLuaTable (luabind::object tableToWriteTo);
 		static LMemoryBlock fromLuaTable (luabind::object const& table);
-		static LMemoryBlock createWithSize(int size); // Added v5.6.35. Thanks to @dnaldoog
+		// static LMemoryBlock createWithSize(int size); // Added v5.6.35. Thanks to @dnaldoog // Removed v8.0.100: declared only, never defined or bound to Lua
 		static void wrapForLua (lua_State *L);
 		LMemoryBlock compressZlib();
 		LMemoryBlock decompressZlib();

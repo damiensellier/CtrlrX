@@ -81,8 +81,11 @@ std::string luaTypeName (std::string t)
 }
 
 // Splits luabind's "Colour withAlpha(Colour const&,custom [float])" into the result and the
-// arguments a Lua caller passes (without self, and without a constructor's luabind::argument).
-Overload parseSignature (const std::string& sig, const std::string& name, bool dropFirstArgument)
+// arguments a Lua caller passes: without a constructor's luabind::argument, and without self.
+// The first argument is self only when its type is the class or a base (selfTypes). A static
+// function bound with .def, such as utils.warnWindow (String, String), keeps its first argument.
+Overload parseSignature (const std::string& sig, const std::string& name, bool constructor,
+                         const std::set<std::string>& selfTypes)
 {
     Overload o;
     auto at = sig.find (name + "(");
@@ -115,7 +118,7 @@ Overload parseSignature (const std::string& sig, const std::string& name, bool d
             --depth;
         current += c;
     }
-    if (dropFirstArgument && ! args.empty())
+    if (! args.empty() && (constructor || selfTypes.count (args.front()) > 0))
         args.erase (args.begin());
 
     o.args = "(";
@@ -126,13 +129,14 @@ Overload parseSignature (const std::string& sig, const std::string& name, bool d
 }
 
 std::vector<Overload> overloadsOf (lua_State* L, luabind::detail::function_object* fn,
-                                   const std::string& name, bool dropFirstArgument)
+                                   const std::string& name, bool constructor,
+                                   const std::set<std::string>& selfTypes)
 {
     std::vector<Overload> result;
     for (; fn != nullptr; fn = fn->next)
     {
         fn->format_signature (L, name.c_str());
-        result.push_back (parseSignature (lua_tostring (L, -1), name, dropFirstArgument));
+        result.push_back (parseSignature (lua_tostring (L, -1), name, constructor, selfTypes));
         lua_pop (L, 1);
     }
     std::sort (result.begin(), result.end(),
@@ -162,10 +166,52 @@ bool isInherited (lua_State* L, luabind::detail::class_rep* crep, bool defaultTa
     return false;
 }
 
+// Classes bound with a wrapper type, class_<T, Wrapper>: self in a member of the wrapper is the
+// wrapper. luabind knows a wrapper by its class id only, not by name, so the names are listed
+// here; LuaApiLookup.wrapper_types_are_listed fails when a class is missing.
+const std::map<std::string, std::string> wrapperTypes = {
+    { "Component", "LComponent" },
+    { "Timer", "LTimer" },
+};
+
+// The class, its wrapper and all its bases, by name: the types self can have in a signature.
+void addSelfTypes (luabind::detail::class_rep* crep, std::set<std::string>& names)
+{
+    if (crep == nullptr || crep->name() == nullptr || ! names.insert (crep->name()).second)
+        return;
+    const auto wrapper = wrapperTypes.find (crep->name());
+    if (wrapper != wrapperTypes.end())
+        names.insert (wrapper->second);
+    for (auto* base : crep->bases())
+        addSelfTypes (base, names);
+}
+
+// The classes luabind knows under a second class id: those bound with a wrapper type.
+std::set<std::string> classesWithWrapper (lua_State* L)
+{
+    using namespace luabind::detail;
+    struct NotBound
+    {
+    };
+    const class_id end = allocate_class_id (typeid (NotBound)); // above every id given out before
+
+    lua_rawgetp (L, LUA_REGISTRYINDEX, &class_map_tag);
+    const auto& classes = *static_cast<class_map*> (lua_touserdata (L, -1));
+    lua_pop (L, 1);
+
+    std::set<std::string> result;
+    for (class_id id = 0; id < end; ++id)
+        if (class_rep* crep = classes.get (id))
+            if (crep->name() != nullptr && crep->classes().get (crep->type()) != id)
+                result.insert (crep->name());
+    return result;
+}
+
 std::map<std::string, BoundClass> collectBoundClasses (lua_State* L)
 {
     using namespace luabind::detail;
     std::map<std::string, BoundClass> result;
+    const std::set<std::string> noSelf;
 
     for (const auto& entry : class_registry::get_registry (L)->get_classes())
     {
@@ -179,6 +225,8 @@ std::map<std::string, BoundClass> collectBoundClasses (lua_State* L)
         for (auto* base : crep->bases())
             if (base != nullptr && base->name() != nullptr)
                 bc.bases.insert (base->name());
+        std::set<std::string> selfTypes;
+        addSelfTypes (crep, selfTypes);
 
         // Instance members, properties and constructors
         crep->get_table (L);
@@ -193,9 +241,9 @@ std::map<std::string, BoundClass> collectBoundClasses (lua_State* L)
                 else if (auto* fn = functionObjectAt (L, -1))
                 {
                     if (key == "__init")
-                        bc.constructors[className] = overloadsOf (L, fn, key, true);
+                        bc.constructors[className] = overloadsOf (L, fn, key, true, noSelf);
                     else if (key.rfind ("__", 0) != 0) // operators: __eq, __tostring, ...
-                        bc.methods[key] = overloadsOf (L, fn, key, true);
+                        bc.methods[key] = overloadsOf (L, fn, key, false, selfTypes);
                 }
             }
             lua_pop (L, 1);
@@ -212,7 +260,7 @@ std::map<std::string, BoundClass> collectBoundClasses (lua_State* L)
                 const std::string key = lua_tostring (L, -2);
                 if (auto* fn = functionObjectAt (L, -1))
                     if (key.rfind ("__", 0) != 0)
-                        bc.statics[key] = overloadsOf (L, fn, key, false);
+                        bc.statics[key] = overloadsOf (L, fn, key, false, noSelf);
             }
             lua_pop (L, 1);
         }
@@ -339,6 +387,54 @@ TEST_F (LuaApiLookup, table_matches_the_bindings)
 
     EXPECT_TRUE (diff.empty()) << diff.size() << " differences between luabind and CtrlrLuaApiLookupTable.cpp:\n"
                                << message.str() << "Write the table again: " << writeTableCommand;
+}
+
+/** Every class bound with a wrapper type is in wrapperTypes, so the writer knows its self. */
+TEST_F (LuaApiLookup, wrapper_types_are_listed)
+{
+    ASSERT_NE (loadLuaPanel ("fixture_lua_values.panel"), nullptr);
+    std::set<std::string> listed;
+    for (const auto& w : wrapperTypes)
+        listed.insert (w.first);
+    EXPECT_EQ (classesWithWrapper (panel->getCtrlrLuaManager().getLuaState()), listed)
+        << "add the class and its wrapper type to wrapperTypes, then write the table again: "
+        << writeTableCommand;
+}
+
+/**
+ * The table shows the arguments a Lua caller passes. A method's self is not one of them; the
+ * first argument of a static function bound with .def is (utils.warnWindow (title, message)).
+ */
+TEST (LuaApiLookupTable, first_argument_is_dropped_only_for_self)
+{
+    auto argsOf = [] (const char* className, const char* member)
+    {
+        juce::StringArray found;
+        if (const ApiClass* cls = CtrlrLuaApiLookup::getInstance().getClassInfo (className))
+            for (const auto& m : cls->methods)
+                if (m.name == member)
+                    found.add (m.args);
+        return found.joinIntoString (" | ").toStdString();
+    };
+
+    // static C++ functions, bound with .def
+    EXPECT_EQ (argsOf ("CtrlrLuaUtils", "warnWindow"), "(String, String)");
+    EXPECT_EQ (argsOf ("CtrlrLuaUtils", "base64_encode"), "(String)");
+    EXPECT_EQ (argsOf ("CtrlrLuaUtils", "getDirectoryWindow"), "(String, File)");
+    EXPECT_EQ (argsOf ("CtrlrLuaUtils", "colourPicker"), "(Component, Component, Component, Colour, bool, object)");
+    // a member function of CtrlrLuaUtils: self is dropped
+    EXPECT_EQ (argsOf ("CtrlrLuaUtils", "openMultipleFilesWindow"), "(String, File, String, bool, object)");
+    // LFile's static helpers take the File first: that is self
+    EXPECT_EQ (argsOf ("File", "getSize"), "()");
+    EXPECT_EQ (argsOf ("File", "isValid"), "()");
+    EXPECT_EQ (argsOf ("File", "exists"), "()");
+    // a member of the base JMemoryBlock (juce::MemoryBlock), bound on MemoryBlock: self is the base
+    EXPECT_EQ (argsOf ("MemoryBlock", "fillWith"), "(unsigned char)");
+    // a member of the wrapper type LTimer, bound on Timer: self is the wrapper
+    EXPECT_EQ (argsOf ("Timer", "setCallback"), "(object)");
+    // other static C++ functions bound with .def
+    EXPECT_EQ (argsOf ("Rectangle", "fromString"), "(StringRef)");
+    EXPECT_EQ (argsOf ("URL", "removeEscapeChars"), "(String)");
 }
 
 /**
