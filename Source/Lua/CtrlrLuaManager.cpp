@@ -220,6 +220,18 @@ void CtrlrLuaManager::setExternalScriptSyncEnabled(const bool enabled)
 		scriptWatcher.reset();
 		workspaceUsers().removeAllInstancesOf(this);
 		workspaceInUse = File();
+
+		// The code comes back into the panel; the files stay where they are.
+		StringArray missing;
+		if (owner.inlineExternalLuaMethods(luaManagerTree.getChildWithName(Ids::luaManagerMethods), &missing) > 0)
+			owner.luaManagerChanged();
+
+		if (missing.size() > 0)
+		{
+			AW::showMessageBox(MessageBoxIconType::WarningIcon, "External editing switched off",
+							   "These methods had no script file and no copy in the panel, so they are empty now:\n\n"
+							   + missing.joinIntoString("\n"));
+		}
 	}
 }
 

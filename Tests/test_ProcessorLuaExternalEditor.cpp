@@ -454,3 +454,176 @@ TEST_F (LuaExternalEdits, switching_off_stops_the_watcher)
     setExternal (panel, false);
     EXPECT_EQ (watcher(), nullptr);
 }
+
+// ----------------------------------------------------------------------------------------------
+// Switching off, and what is saved
+// ----------------------------------------------------------------------------------------------
+
+/** Switching off puts the files' code back into the panel. The files stay. */
+TEST_F (LuaExternalEdits, switching_off_brings_the_code_back)
+{
+    const juce::String multiply = "function add(a, b)\n\treturn a * b\nend\n";
+    writeAdd (multiply); // not compiled yet: the file wins all the same
+    alerts.clear();      // the notes of switching on
+
+    setExternal (panel, false);
+    pumpInputThreads (100);
+
+    const juce::ValueTree m = method ("add");
+    EXPECT_FALSE (inFile (m));
+    EXPECT_FALSE (m.hasProperty (Ids::luaMethodSourcePath));
+    EXPECT_EQ (m.getProperty (Ids::luaMethodCode).toString(), multiply);
+    EXPECT_EQ (method ("onCutoff").getProperty (Ids::luaMethodCode).toString(), fixtureCode ("onCutoff"));
+    EXPECT_TRUE (workspace().getChildFile ("add.lua").existsAsFile());
+    EXPECT_TRUE (alerts.empty()) << alertText();
+}
+
+/** A method whose file is gone and that has no copy is empty after switching off; a warning says which. */
+TEST_F (LuaExternalEdits, switching_off_names_methods_without_a_file)
+{
+    ASSERT_TRUE (workspace().getChildFile ("add.lua").deleteFile());
+    setExternal (panel, false);
+    pumpInputThreads (100);
+
+    EXPECT_EQ (method ("add").getProperty (Ids::luaMethodCode).toString(), "");
+    EXPECT_TRUE (alertText().contains ("switched off")) << alertText();
+    EXPECT_TRUE (alertText().contains ("add")) << alertText();
+}
+
+/** Save, Save As and the binary formats write the code inline and no flag; the panel stays linked. */
+class LuaExternalSaves : public LuaExternalEdits
+{
+protected:
+    juce::File folder;
+
+    void SetUp() override
+    {
+        LuaExternalEdits::SetUp();
+        folder = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("ext_save_" + uid);
+        ASSERT_TRUE (folder.createDirectory().wasOk());
+    }
+
+    void TearDown() override
+    {
+        folder.deleteRecursively();
+        LuaExternalEdits::TearDown();
+    }
+
+    // The saved tree has every workspace method inline (with the files' code) and no flag.
+    void expectSelfContained (const juce::ValueTree& saved, const juce::String& addCode)
+    {
+        ASSERT_TRUE (saved.isValid());
+        EXPECT_FALSE (saved.hasProperty (Ids::ctrlrLuaExternalEditorEnabled));
+        const juce::ValueTree methods = saved.getChildWithName (Ids::luaManager);
+        for (const auto& name : { "add", "onCutoff", "onTabChanged", "helper" })
+        {
+            const juce::ValueTree m = findMethod (methods, name);
+            ASSERT_TRUE (m.isValid()) << name;
+            EXPECT_FALSE (inFile (m)) << name;
+            EXPECT_FALSE (m.hasProperty (Ids::luaMethodSourcePath)) << name;
+        }
+        EXPECT_EQ (findMethod (methods, "add").getProperty (Ids::luaMethodCode).toString(), addCode);
+    }
+
+    void expectStillLinked()
+    {
+        EXPECT_TRUE ((bool) panel->getProperty (Ids::ctrlrLuaExternalEditorEnabled));
+        EXPECT_TRUE (inFile (method ("add")));
+        EXPECT_NE (watcher(), nullptr);
+    }
+};
+
+TEST_F (LuaExternalSaves, a_saved_panel_file_holds_the_code)
+{
+    const juce::String multiply = "function add(a, b)\n\treturn a * b\nend\n";
+    writeAdd (multiply);
+
+    const juce::File xml = folder.getChildFile ("saved.panel");
+    ASSERT_TRUE (panel->savePanelXml (xml, panel, false).wasOk());
+    expectSelfContained (CtrlrPanel::openXmlPanel (xml), multiply);
+
+    const juce::File bin = folder.getChildFile ("saved.bpanelz");
+    ASSERT_TRUE (panel->savePanelBin (bin, panel, true).wasOk());
+    expectSelfContained (CtrlrPanel::openBinPanel (bin), multiply);
+
+    expectStillLinked();
+}
+
+/** The instance export inlined every file already; now it drops the flag too. */
+TEST_F (LuaExternalSaves, an_export_has_no_flag)
+{
+    expectSelfContained (panel->getCleanPanelTree(), fixtureCode ("add"));
+    expectStillLinked();
+}
+
+/**
+ * The host state (a DAW project, the standalone's state file) is self-contained as well. Reopened
+ * without the scripts folder, the panel has its code.
+ */
+TEST_F (LuaExternalSaves, the_host_state_holds_the_code)
+{
+    const juce::String multiply = "function add(a, b)\n\treturn a * b\nend\n";
+    writeAdd (multiply);
+
+    std::unique_ptr<juce::XmlElement> state (processor->getManager().saveState());
+    ASSERT_NE (state, nullptr);
+    const juce::ValueTree manager = juce::ValueTree::fromXml (*state);
+    const juce::ValueTree saved = manager.getChildWithName (Ids::panel);
+    expectSelfContained (saved, multiply);
+    expectStillLinked();
+
+    // Reopen from the state in a new instance, with the folder gone.
+    juce::MemoryBlock data;
+    processor->getStateInformation (data);
+    const juce::File scripts = workspace();
+    editor.reset();
+    panel = nullptr;
+    processor.reset();
+    ASSERT_TRUE (scripts.deleteRecursively());
+    processor = std::make_shared<CtrlrProcessor>();
+    processor->setStateInformation (data.getData(), (int) data.getSize());
+    ASSERT_EQ (processor->getManager().getNumPanels(), 1);
+    panel = processor->getManager().getPanel (0);
+    pumpInputThreads (100);
+
+    EXPECT_FALSE ((bool) panel->getProperty (Ids::ctrlrLuaExternalEditorEnabled));
+    EXPECT_EQ (addResult(), 6.0);
+}
+
+/** A method that 5.6.37's Convert to files linked to a file outside the scripts folder stays linked. */
+TEST_F (LuaExternalEditor, a_file_outside_the_folder_stays_linked)
+{
+    const juce::File elsewhere = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                                     .getChildFile ("ext_outside_" + uid).getChildFile ("onTabChanged.lua");
+    ASSERT_TRUE (elsewhere.getParentDirectory().createDirectory().wasOk());
+    ASSERT_TRUE (elsewhere.replaceWithText (fixtureCode ("onTabChanged"), false, false, nullptr));
+
+    juce::ValueTree tree = fixtureTree();
+    juce::ValueTree linked = findMethod (tree.getChildWithName (Ids::luaManager), "onTabChanged");
+    linked.removeProperty (Ids::luaMethodCode, nullptr);
+    linked.setProperty (Ids::luaMethodSource, (int) CtrlrLuaMethod::codeInFile, nullptr);
+    linked.setProperty (Ids::luaMethodSourcePath, elsewhere.getFullPathName(), nullptr);
+    ASSERT_NE (load (tree), nullptr);
+
+    setExternal (panel, true);
+    EXPECT_FALSE (workspace().getChildFile ("onTabChanged.lua").exists());
+
+    const juce::ValueTree saved = panel->getPortablePanelTree();
+    const juce::ValueTree m = findMethod (saved.getChildWithName (Ids::luaManager), "onTabChanged");
+    EXPECT_TRUE (inFile (m));
+    EXPECT_EQ (m.getProperty (Ids::luaMethodSourcePath).toString(), elsewhere.getFullPathName());
+
+    setExternal (panel, false);
+    EXPECT_TRUE (inFile (method ("onTabChanged")));
+    elsewhere.getParentDirectory().deleteRecursively();
+}
+
+/** A panel that never used external editing is saved as before: no flag in the file. */
+TEST_F (LuaExternalEditor, a_panel_without_the_flag_is_saved_as_before)
+{
+    ASSERT_NE (load(), nullptr);
+    EXPECT_EQ (panel->getPortablePanelTree(), panel->getPanelTree()) << "no copy";
+    std::unique_ptr<juce::XmlElement> xml (panel->getPortablePanelTree().createXml());
+    ASSERT_NE (xml, nullptr);
+    EXPECT_FALSE (xml->hasAttribute (Ids::ctrlrLuaExternalEditorEnabled.toString()));
+}

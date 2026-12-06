@@ -9,6 +9,7 @@
 #include "CtrlrMacros.h"
 #include "CtrlrManager/CtrlrManager.h"
 #include "CtrlrInlineUtilitiesGUI.h"
+#include "Lua/CtrlrLuaManager.h"
 #include "Lua/Methods/CtrlrLuaMethodManager.h"
 
 ValueTree CtrlrPanel::getCleanPanelTree()
@@ -39,6 +40,7 @@ ValueTree CtrlrPanel::getCleanPanelTree()
     
     // Embed external lua code in properties
     convertLuaMethodsToPropeties(getPanelLuaDir(),exportTree);
+    exportTree.removeProperty (Ids::ctrlrLuaExternalEditorEnabled, nullptr); // Added v8.0.100. Code inline: no external editing
     
     return (exportTree);
 }
@@ -717,13 +719,13 @@ Result CtrlrPanel::savePanelBin(const File &fileToSave, CtrlrPanel *panel, const
 		panel->luaSavePanel (PanelFileBinaryCompressed, fileToSave);
 
 		GZIPCompressorOutputStream gzOutputStream (&panelBinData);
-		panel->getPanelTree().writeToStream(gzOutputStream);
+		panel->getPortablePanelTree().writeToStream(gzOutputStream); // Updated v8.0.100. Was getPanelTree()
 		gzOutputStream.flush();
 	}
 	else
 	{
 		panel->luaSavePanel (PanelFileBinary, fileToSave);
-		panel->getPanelTree().writeToStream(panelBinData);
+		panel->getPortablePanelTree().writeToStream(panelBinData); // Updated v8.0.100. Was getPanelTree()
 	}
 
 	if (fileToSave.hasWriteAccess())
@@ -751,7 +753,7 @@ void CtrlrPanel::writePanelXml(OutputStream &outputStream, CtrlrPanel *panel, co
 
 	panel->sync();
 
-	std::unique_ptr<XmlElement> panelXml(panel->getPanelTree().createXml());
+	std::unique_ptr<XmlElement> panelXml(panel->getPortablePanelTree().createXml()); // Updated v8.0.100. Was getPanelTree()
 
 	if (compressPanel && panelXml)
 	{
@@ -778,6 +780,61 @@ File CtrlrPanel::getLuaMethodSourceFile(const ValueTree *method)
 	{
 		return getPanelLuaDir().getChildFile(path);
 	}
+}
+
+// Added v8.0.100. The panel as Save and the host state write it. With external editing on: a copy
+// in which the methods of the scripts folder have their code inline again and the flag is gone,
+// so the file works without the folder (on another computer, after the settings were cleared).
+// Methods in files elsewhere (Convert to files) stay linked. Otherwise the panel tree itself.
+ValueTree CtrlrPanel::getPortablePanelTree()
+{
+	if (!(bool)getProperty(Ids::ctrlrLuaExternalEditorEnabled))
+		return (panelTree);
+
+	ValueTree copy = panelTree.createCopy();
+	inlineExternalLuaMethods(copy.getChildWithName(Ids::luaManager).getChildWithName(Ids::luaManagerMethods));
+	copy.removeProperty(Ids::ctrlrLuaExternalEditorEnabled, nullptr);
+	return (copy);
+}
+
+// Added v8.0.100. Puts the code of every method linked to a file in the scripts folder back into
+// the method (the file wins over a copy in the tree). `missingNames` gets the methods whose file
+// is gone and that had no copy: they are empty now. Returns how many methods changed.
+int CtrlrPanel::inlineExternalLuaMethods(ValueTree methodsRoot, StringArray *missingNames)
+{
+	const File workspace = getCtrlrLuaManager().getPanelWorkspaceDir();
+	int converted = 0;
+
+	for (int i = 0; i < methodsRoot.getNumChildren(); i++)
+	{
+		ValueTree child = methodsRoot.getChild(i);
+
+		if (child.hasType(Ids::luaMethodGroup))
+		{
+			converted += inlineExternalLuaMethods(child, missingNames);
+			continue;
+		}
+
+		if (!child.hasType(Ids::luaMethod) || (int)child.getProperty(Ids::luaMethodSource) != (int)CtrlrLuaMethod::codeInFile)
+			continue;
+
+		const File source = getLuaMethodSourceFile(&child);
+		if (!source.isAChildOf(workspace))
+			continue;
+
+		String code = child.getProperty(Ids::luaMethodCode).toString();
+		if (source.existsAsFile())
+			code = source.loadFileAsString();
+		else if (code.isEmpty() && missingNames != nullptr)
+			missingNames->add(child.getProperty(Ids::luaMethodName).toString());
+
+		child.setProperty(Ids::luaMethodCode, code, nullptr);
+		child.setProperty(Ids::luaMethodSource, (int)CtrlrLuaMethod::codeInProperty, nullptr);
+		child.removeProperty(Ids::luaMethodSourcePath, nullptr);
+		converted++;
+	}
+
+	return (converted);
 }
 
 // Added v8.0.100. External editing, after John Goodland (his v8.67 to v8.73): writes every
