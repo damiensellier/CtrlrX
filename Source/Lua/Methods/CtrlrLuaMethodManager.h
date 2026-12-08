@@ -67,6 +67,7 @@ class CtrlrLuaMethodManager : public ValueTree::Listener
 		ValueTree getDefaultMethodTree(const File &methodFileSource, const Uuid methodUuid);
 		static bool isValidMethodName(const String &methodName);
 		static bool isInBuiltInGroup(ValueTree node);
+		static void collectMethodUuids(const ValueTree &parent, Array<Uuid> &out);
 		int getNumUtilities();
 		String getUtilityCode(const int index);
 		String getUtilityName(const int index);

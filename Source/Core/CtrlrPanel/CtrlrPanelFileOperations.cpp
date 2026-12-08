@@ -884,10 +884,15 @@ Result CtrlrPanel::exportLuaChildrenToWorkspace(const File &parentDir, ValueTree
 		else if (child.hasType(Ids::luaMethodGroup))
 		{
 			const String groupName = child.getProperty(Ids::name).toString();
-			if (groupName.isEmpty())
+			const String folderName = CtrlrLuaManager::getWorkspaceFolderName(groupName);
+			if (folderName.isEmpty())
+			{
+				if (notes != nullptr && child.getNumChildren() > 0)
+					notes->add("Kept in the panel (the group name can't be a folder name): group \"" + groupName + "\"");
 				continue;
+			}
 
-			const File groupDir = parentDir.getChildFile(File::createLegalFileName(groupName));
+			const File groupDir = parentDir.getChildFile(folderName);
 			const Result made = groupDir.createDirectory();
 			if (made.failed())
 				return (made);

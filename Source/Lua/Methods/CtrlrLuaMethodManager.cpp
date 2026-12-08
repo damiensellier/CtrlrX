@@ -181,7 +181,9 @@ void CtrlrLuaMethodManager::restoreGroup (const ValueTree &savedState, const Uui
 void CtrlrLuaMethodManager::removeGroup(ValueTree groupToRemove)
 {
 	ValueTree parent = groupToRemove.getParent();
+	const File folder = owner.getWorkspaceFolderFor (groupToRemove);
 
+#if 0 // Updated v8.0.100. removeMethod() takes the child out, so this skipped every second method, and the methods of the group's groups: they stayed defined
 	for (int i=0; i<groupToRemove.getNumChildren(); i++)
 	{
 		ValueTree child = groupToRemove.getChild(i);
@@ -190,7 +192,34 @@ void CtrlrLuaMethodManager::removeGroup(ValueTree groupToRemove)
 			removeMethod (child.getProperty(Ids::uuid).toString());
 		}
 	}
+#endif
+	Array<Uuid> toRemove;
+	collectMethodUuids (groupToRemove, toRemove);
+
+	for (const auto &uuid : toRemove)
+	{
+		removeMethod (uuid);
+	}
+
 	parent.removeChild (groupToRemove, nullptr);
+
+	if (folder != File())
+	{
+		owner.removeEmptyWorkspaceFolders (folder, true);
+	}
+}
+
+void CtrlrLuaMethodManager::collectMethodUuids (const ValueTree &parent, Array<Uuid> &out)
+{
+	for (int i=0; i<parent.getNumChildren(); i++)
+	{
+		const ValueTree child = parent.getChild(i);
+
+		if (child.hasType (Ids::luaMethod))
+			out.add (Uuid (child.getProperty (Ids::uuid).toString()));
+		else if (child.hasType (Ids::luaMethodGroup))
+			collectMethodUuids (child, out);
+	}
 }
 
 void CtrlrLuaMethodManager::addGroup (const String &groupName, const Uuid parentUuid, const Uuid groupUuid)
@@ -733,11 +762,17 @@ void CtrlrLuaMethodManager::removeMethod (const Uuid methodUuid)
 	{
 		ValueTree child  = method->getMethodTree();
 		ValueTree parent = child.getParent();
+		const File workspaceFile = owner.isWorkspaceLink (child) ? method->getSourceFile() : File(); // Added v8.0.100. External editing: the file goes too
 
         method->remove();
 		parent.removeChild (child, nullptr);
 
 		methods.removeObject (method);
+
+		if (workspaceFile != File())
+		{
+			owner.deleteWorkspaceFile (workspaceFile);
+		}
 	}
 }
 

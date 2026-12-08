@@ -6,6 +6,8 @@
 #include "CtrlrLua/MethodEditor/CtrlrLuaMethodEditor.h"
 #include "CtrlrLua/MethodEditor/CtrlrLuaMethodCodeEditor.h"
 #include "CtrlrLua/MethodEditor/CtrlrLuaPanelScriptWatcher.h"
+#include "CtrlrLua/MethodEditor/CtrlrLuaWorkspaceSync.h"
+#include "Methods/CtrlrLuaMethodManager.h"
 
 /**
  * External editing (panel property ctrlrLuaExternalEditorEnabled): the panel's Lua methods are
@@ -714,4 +716,380 @@ TEST_F (LuaExternalUid, without_external_editing_the_uid_changes_at_once)
 
     EXPECT_EQ (panelUid(), newUid);
     EXPECT_TRUE (alerts.empty()) << alertText();
+}
+
+// ----------------------------------------------------------------------------------------------
+// The method tree and the scripts folder: moves, renames, new and deleted methods
+// ----------------------------------------------------------------------------------------------
+
+/**
+ * While external editing is on, a change in the method tree is followed in the scripts folder.
+ * The sync runs from the message loop; the tests call syncNow() after a change.
+ */
+class LuaExternalSync : public LuaExternalEditor
+{
+protected:
+    void SetUp() override
+    {
+        LuaExternalEditor::SetUp();
+        ASSERT_NE (load(), nullptr);
+        setExternal (panel, true);
+        ASSERT_NE (sync(), nullptr);
+        alerts.clear(); // the notes of switching on
+    }
+
+    CtrlrLuaWorkspaceSync* sync() { return panel->getCtrlrLuaManager().getWorkspaceSync(); }
+    CtrlrLuaMethodManager& methods() { return panel->getCtrlrLuaManager().getMethodManager(); }
+    juce::ValueTree root() { return methods().getManagerTree(); }
+
+    // The group at `path` ("COMPONENT/TVF"), from the root.
+    juce::ValueTree group (const juce::String& path)
+    {
+        juce::ValueTree node = root();
+        for (const auto& name : juce::StringArray::fromTokens (path, "/", ""))
+            node = node.getChildWithProperty (Ids::name, name);
+        return node;
+    }
+
+    // As a drag and drop in the Lua editor does it.
+    static void moveTo (juce::ValueTree node, juce::ValueTree newParent)
+    {
+        node.getParent().removeChild (node, nullptr);
+        newParent.addChild (node, -1, nullptr);
+    }
+
+    juce::File linkOf (const juce::String& name)
+    {
+        const juce::ValueTree m = method (name);
+        return panel->getLuaMethodSourceFile (&m);
+    }
+};
+
+/** A method dropped into another group: its file moves to that group's folder; the emptied folders go. */
+TEST_F (LuaExternalSync, a_moved_method_moves_its_file)
+{
+    const juce::File before = workspace().getChildFile ("COMPONENT/TVF/onCutoff.lua");
+    ASSERT_TRUE (before.existsAsFile());
+
+    moveTo (method ("onCutoff"), root());
+    sync()->syncNow();
+
+    const juce::File after = workspace().getChildFile ("onCutoff.lua");
+    EXPECT_TRUE (after.existsAsFile());
+    EXPECT_FALSE (before.exists());
+    EXPECT_FALSE (workspace().getChildFile ("COMPONENT").exists()) << "COMPONENT/TVF held only this file";
+    EXPECT_EQ (method ("onCutoff").getProperty (Ids::luaMethodSourcePath).toString(), after.getFullPathName());
+    EXPECT_EQ (after.loadFileAsString(), fixtureCode ("onCutoff"));
+
+    ASSERT_TRUE (runLua ("onCutoff(nil, 42, 0)"));
+    EXPECT_EQ (luaNumber ("_cutoff"), 42.0);
+}
+
+/** A renamed group: the files of its methods move to the folder of the new name. */
+TEST_F (LuaExternalSync, a_renamed_group_moves_the_files_of_its_methods)
+{
+    group ("COMPONENT/TVF").setProperty (Ids::name, "VCF", nullptr);
+    sync()->syncNow();
+
+    EXPECT_TRUE (workspace().getChildFile ("COMPONENT/VCF/onCutoff.lua").existsAsFile());
+    EXPECT_FALSE (workspace().getChildFile ("COMPONENT/TVF").exists());
+    EXPECT_EQ (linkOf ("onCutoff"), workspace().getChildFile ("COMPONENT/VCF/onCutoff.lua"));
+}
+
+/** A method added in the Lua editor while external editing is on gets its file in its group's folder. */
+TEST_F (LuaExternalSync, a_new_method_gets_its_file)
+{
+    const juce::String code = "function newOne()\n\treturn 7\nend";
+    methods().addMethod (group ("COMPONENT"), "newOne", code, "");
+    sync()->syncNow();
+
+    const juce::File file = workspace().getChildFile ("COMPONENT/newOne.lua");
+    ASSERT_TRUE (file.existsAsFile());
+    EXPECT_EQ (file.loadFileAsString(), code);
+    EXPECT_TRUE (inFile (method ("newOne")));
+    EXPECT_EQ (linkOf ("newOne"), file);
+
+    ASSERT_TRUE (runLua ("_n = newOne()"));
+    EXPECT_EQ (luaNumber ("_n"), 7.0);
+}
+
+/**
+ * The sync handles only links into the scripts folder and methods that can have a file. The
+ * Built-In methods and the methods kept in the panel stay as they are: no source path. (John's
+ * sync gave every method a path to a file that doesn't exist, and the scan then removed them.)
+ */
+TEST_F (LuaExternalSync, built_in_and_kept_methods_stay_as_they_are)
+{
+    methods().addMethod (group ("COMPONENT"), "newOne", "", ""); // any change runs the sync
+    sync()->syncNow();
+
+    for (const juce::String name : { "what", "bad:name" })
+    {
+        const juce::ValueTree m = method (name);
+        ASSERT_TRUE (m.isValid()) << name;
+        EXPECT_FALSE (inFile (m)) << name;
+        EXPECT_FALSE (m.hasProperty (Ids::luaMethodSourcePath)) << name;
+    }
+    EXPECT_FALSE (workspace().getChildFile ("Built-In").exists());
+
+    // The scan doesn't take them away either.
+    panel->getCtrlrLuaManager().scanAndImportNewFilesFromWorkspace();
+    EXPECT_TRUE (method ("what").isValid());
+    EXPECT_TRUE (method ("bad:name").isValid());
+    EXPECT_NE (methods().getMethodByName ("what"), nullptr);
+}
+
+/** A file where the moved method's file should go is not replaced: the method stays linked where it was. */
+TEST_F (LuaExternalSync, a_move_onto_an_existing_file_leaves_both)
+{
+    const juce::File other = workspace().getChildFile ("onCutoff.lua");
+    ASSERT_TRUE (other.replaceWithText ("-- someone else's file\n", false, false, nullptr));
+
+    moveTo (method ("onCutoff"), root());
+    sync()->syncNow();
+
+    EXPECT_EQ (other.loadFileAsString(), "-- someone else's file\n");
+    EXPECT_EQ (linkOf ("onCutoff"), workspace().getChildFile ("COMPONENT/TVF/onCutoff.lua"));
+    EXPECT_TRUE (linkOf ("onCutoff").existsAsFile());
+}
+
+/** A group named ".." has no folder: nothing is written outside the scripts folder, the file stays. */
+TEST_F (LuaExternalSync, a_group_name_that_is_no_folder_name_moves_nothing)
+{
+    group ("COMPONENT/TVF").setProperty (Ids::name, "..", nullptr);
+    methods().addMethod (group ("COMPONENT/.."), "newOne", "", "");
+    sync()->syncNow();
+
+    EXPECT_EQ (linkOf ("onCutoff"), workspace().getChildFile ("COMPONENT/TVF/onCutoff.lua"));
+    EXPECT_FALSE (workspace().getChildFile ("COMPONENT/onCutoff.lua").exists());
+    EXPECT_FALSE (workspace().getChildFile ("COMPONENT/newOne.lua").exists());
+    EXPECT_FALSE (inFile (method ("newOne")));
+}
+
+/** A deleted method's file is deleted, and the folders left empty. */
+TEST_F (LuaExternalSync, a_deleted_method_deletes_its_file)
+{
+    const juce::File file = workspace().getChildFile ("COMPONENT/TVF/onCutoff.lua");
+    methods().removeMethod (juce::Uuid (method ("onCutoff").getProperty (Ids::uuid).toString()));
+
+    EXPECT_FALSE (file.exists());
+    EXPECT_FALSE (workspace().getChildFile ("COMPONENT").exists());
+    EXPECT_TRUE (workspace().isDirectory()) << "the scripts folder itself stays";
+    EXPECT_TRUE (workspace().getChildFile ("add.lua").existsAsFile());
+}
+
+/** A method in a file elsewhere (Convert to files) keeps its file when it is deleted. */
+TEST_F (LuaExternalSync, a_file_outside_the_folder_is_not_deleted)
+{
+    const juce::File outside = workspace().getParentDirectory().getChildFile ("elsewhere/far.lua");
+    ASSERT_TRUE (outside.create().wasOk());
+    ASSERT_TRUE (outside.replaceWithText ("function far() end\n"));
+    methods().addMethodFromFile (root(), outside);
+    ASSERT_TRUE (method ("far").isValid());
+
+    methods().removeMethod (juce::Uuid (method ("far").getProperty (Ids::uuid).toString()));
+    EXPECT_TRUE (outside.existsAsFile());
+}
+
+/** Removing a group removes the files of all its methods, also in its groups, and their folders. */
+TEST_F (LuaExternalSync, a_removed_group_deletes_its_files)
+{
+    methods().addMethod (group ("COMPONENT"), "first", "function first() end", "");
+    methods().addMethod (group ("COMPONENT"), "second", "function second() end", "");
+    sync()->syncNow();
+    ASSERT_TRUE (workspace().getChildFile ("COMPONENT/second.lua").existsAsFile());
+
+    methods().removeGroup (group ("COMPONENT"));
+
+    EXPECT_FALSE (workspace().getChildFile ("COMPONENT").exists());
+    for (const juce::String name : { "first", "second", "onCutoff" })
+        EXPECT_EQ (methods().getMethodByName (name), nullptr) << name;
+    EXPECT_TRUE (workspace().getChildFile ("add.lua").existsAsFile());
+}
+
+/** Remove group asks first, and the question names the folder whose files go. Answered No here. */
+TEST_F (LuaExternalSync, the_remove_group_question_names_the_folder)
+{
+    CtrlrLuaMethodEditor editor (*panel);
+    editor.removeGroup (group ("COMPONENT"));
+    pumpInputThreads (100);
+
+    ASSERT_EQ (alerts.size(), 1u) << alertText();
+    EXPECT_TRUE (alerts[0].message.contains (workspace().getChildFile ("COMPONENT").getFullPathName())) << alerts[0].message;
+    EXPECT_TRUE (group ("COMPONENT").isValid());
+    EXPECT_TRUE (workspace().getChildFile ("COMPONENT/TVF/onCutoff.lua").existsAsFile());
+}
+
+// ----------------------------------------------------------------------------------------------
+// Remove group (the 8.0 line and 5.6.37 had it wrong without external editing too)
+// ----------------------------------------------------------------------------------------------
+
+/**
+ * Remove group takes every method out of the group and its groups: out of the method list and out
+ * of Lua (no function of its name). The old loop skipped every second method (removeMethod() takes the child out), and the
+ * methods of the group's groups: they stayed callable.
+ */
+TEST_F (LuaExternalEditor, remove_group_removes_every_method_in_it)
+{
+    ASSERT_NE (load(), nullptr);
+    CtrlrLuaMethodManager& methods = panel->getCtrlrLuaManager().getMethodManager();
+
+    methods.addGroup ("G");
+    juce::ValueTree g = methods.getGroupByName ("G");
+    ASSERT_TRUE (g.isValid());
+    methods.addGroup ("S", juce::Uuid (g.getProperty (Ids::uuid).toString()));
+    juce::ValueTree s = g.getChildWithProperty (Ids::name, "S");
+    ASSERT_TRUE (s.isValid());
+
+    for (const juce::String name : { "m1", "m2", "m3" })
+        methods.addMethod (g, name, "function " + name + "() return 1 end", "");
+    methods.addMethod (s, "m4", "function m4() return 1 end", "");
+    ASSERT_TRUE (runLua ("_ok = m1() + m2() + m3() + m4()"));
+
+    methods.removeGroup (g);
+
+    EXPECT_FALSE (methods.getGroupByName ("G").isValid());
+    for (const juce::String name : { "m1", "m2", "m3", "m4" })
+    {
+        EXPECT_EQ (methods.getMethodByName (name), nullptr) << name;
+        ASSERT_TRUE (runLua ("_t = type(" + name + ")")); // remove() sets the name to 0
+        EXPECT_NE (luaString ("_t"), "function") << name;
+    }
+    EXPECT_NE (methods.getMethodByName ("add"), nullptr);
+}
+
+// ----------------------------------------------------------------------------------------------
+// Scan workspace for new files
+// ----------------------------------------------------------------------------------------------
+
+class LuaExternalScan : public LuaExternalSync
+{
+protected:
+    void scan()
+    {
+        alerts.clear();
+        panel->getCtrlrLuaManager().scanAndImportNewFilesFromWorkspace();
+        pumpInputThreads (50);
+    }
+
+    juce::File write (const juce::String& relativePath, const juce::String& code)
+    {
+        const juce::File file = workspace().getChildFile (relativePath);
+        EXPECT_TRUE (file.create().wasOk());
+        EXPECT_TRUE (file.replaceWithText (code, false, false, nullptr));
+        return file;
+    }
+};
+
+/** A new file becomes a method of the group of its folder, linked by its full path and compiled. */
+TEST_F (LuaExternalScan, a_new_file_becomes_a_method_of_its_folder_group)
+{
+    const juce::File file = write ("COMPONENT/TVF/onReso.lua", "function onReso()\n\treturn 3\nend\n");
+    scan();
+
+    const juce::ValueTree m = method ("onReso");
+    ASSERT_TRUE (m.isValid());
+    EXPECT_EQ (m.getParent(), group ("COMPONENT/TVF"));
+    EXPECT_TRUE (inFile (m));
+    EXPECT_EQ (m.getProperty (Ids::luaMethodSourcePath).toString(), file.getFullPathName());
+
+    ASSERT_TRUE (runLua ("_r = onReso()"));
+    EXPECT_EQ (luaNumber ("_r"), 3.0);
+
+    ASSERT_EQ (alerts.size(), 1u) << alertText();
+    EXPECT_TRUE (alerts[0].message.contains ("Added: 1")) << alerts[0].message;
+}
+
+/** A new folder becomes a group. */
+TEST_F (LuaExternalScan, a_new_folder_becomes_a_group)
+{
+    write ("LFO/Shapes/onRate.lua", "function onRate() end\n");
+    scan();
+
+    ASSERT_TRUE (group ("LFO/Shapes").isValid());
+    EXPECT_EQ (method ("onRate").getParent(), group ("LFO/Shapes"));
+}
+
+/** A folder named after a group with characters a folder can't have finds that group. */
+TEST_F (LuaExternalScan, a_folder_finds_its_group_by_the_folder_name)
+{
+    group ("COMPONENT").setProperty (Ids::name, "VCF: Filter", nullptr);
+    sync()->syncNow();
+    ASSERT_TRUE (workspace().getChildFile ("VCF Filter/TVF/onCutoff.lua").existsAsFile());
+
+    write ("VCF Filter/onEnv.lua", "function onEnv() end\n");
+    scan();
+
+    EXPECT_EQ (method ("onEnv").getParent(), group ("VCF: Filter"));
+}
+
+/** A method whose file is gone is removed (the watcher does it too, after two looks). */
+TEST_F (LuaExternalScan, a_method_whose_file_is_gone_is_removed)
+{
+    ASSERT_TRUE (workspace().getChildFile ("add.lua").deleteFile());
+    scan();
+
+    EXPECT_FALSE (method ("add").isValid());
+    EXPECT_EQ (methods().getMethodByName ("add"), nullptr);
+    ASSERT_EQ (alerts.size(), 1u) << alertText();
+    EXPECT_TRUE (alerts[0].message.contains ("Removed: 1")) << alerts[0].message;
+}
+
+/** Files that can't be methods are listed, not added. */
+TEST_F (LuaExternalScan, files_that_cannot_be_methods_are_skipped)
+{
+    write ("2fast.lua", "-- starts with a digit\n");
+    write ("end.lua", "-- a Lua keyword\n");
+    write ("my-script.lua", "-- not a Lua name\n");
+    write ("what.lua", "-- a Built-In method has this name\n");
+    write ("Built-In/mine.lua", "function mine() end\n");
+    scan();
+
+    EXPECT_FALSE (method ("2fast").isValid());
+    EXPECT_FALSE (method ("end").isValid());
+    EXPECT_FALSE (method ("my-script").isValid());
+    EXPECT_FALSE (method ("mine").isValid());
+    EXPECT_FALSE (inFile (method ("what")));
+
+    ASSERT_EQ (alerts.size(), 1u) << alertText();
+    EXPECT_TRUE (alerts[0].message.contains ("skipped: 5")) << alerts[0].message;
+    EXPECT_TRUE (alerts[0].message.contains ("what.lua (a method of that name exists)")) << alerts[0].message;
+    EXPECT_TRUE (alerts[0].message.contains ("(the Built-In group takes no files)")) << alerts[0].message;
+}
+
+/** Nothing new: the scan says so and changes nothing. */
+TEST_F (LuaExternalScan, nothing_new)
+{
+    const juce::String before = root().toXmlString();
+    scan();
+
+    EXPECT_EQ (root().toXmlString(), before);
+    ASSERT_EQ (alerts.size(), 1u) << alertText();
+    EXPECT_TRUE (alerts[0].message.startsWith ("No new script files.")) << alerts[0].message;
+}
+
+/** A scanned file is watched like the others: a change is compiled. */
+TEST_F (LuaExternalScan, a_scanned_file_is_watched)
+{
+    const juce::File file = write ("onReso.lua", "function onReso() return 1 end\n");
+    scan();
+    ASSERT_TRUE (method ("onReso").isValid());
+
+    ASSERT_TRUE (file.replaceWithText ("function onReso() return 22 end\n", false, false, nullptr));
+    panel->getCtrlrLuaManager().getScriptWatcher()->checkNow();
+
+    ASSERT_TRUE (runLua ("_r = onReso()"));
+    EXPECT_EQ (luaNumber ("_r"), 22.0);
+}
+
+/** Switched off: no scan. */
+TEST_F (LuaExternalScan, while_off_the_scan_says_so)
+{
+    setExternal (panel, false);
+    write ("onReso.lua", "function onReso() end\n");
+    scan();
+
+    EXPECT_FALSE (method ("onReso").isValid());
+    ASSERT_EQ (alerts.size(), 1u) << alertText();
+    EXPECT_TRUE (alerts[0].message.contains ("off")) << alerts[0].message;
 }

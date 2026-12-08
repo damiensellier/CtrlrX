@@ -611,7 +611,14 @@ void CtrlrLuaMethodEditor::removeGroup(ValueTree parentGroup)
 
     if (parentGroup.getNumChildren() > 0)
     {
-        AW::showOkCancelBox (AlertWindow::QuestionIcon, "Are you sure?", "Remove group: "+parentGroup.getProperty(Ids::name).toString()+" ?", "Yes", "No", this, remove);
+        String question = "Remove group: "+parentGroup.getProperty(Ids::name).toString()+" ?";
+        const File folder = owner.getCtrlrLuaManager().getWorkspaceFolderFor (parentGroup);
+        if (folder.isDirectory())
+        {
+            question << "\n\nThe files of its methods in the scripts folder are deleted too:\n" << folder.getFullPathName();
+        }
+
+        AW::showOkCancelBox (AlertWindow::QuestionIcon, "Are you sure?", question, "Yes", "No", this, remove);
     }
     else
     {
@@ -1261,7 +1268,13 @@ void CtrlrLuaMethodEditor::itemClicked (const MouseEvent &e, ValueTree &item)
                 else if (ret == 2)
                 {
                     /* remove a method */
-                    AW::showOkCancelBox (AlertWindow::QuestionIcon, "Are you sure?", "Delete the selected method?", "Yes", "No", this,
+                    String question = "Delete the selected method?";
+                    if (owner.getCtrlrLuaManager().isWorkspaceLink (item))
+                    {
+                        question << "\n\nIts file in the scripts folder is deleted too:\n" << owner.getLuaMethodSourceFile (&item).getFullPathName();
+                    }
+
+                    AW::showOkCancelBox (AlertWindow::QuestionIcon, "Are you sure?", question, "Yes", "No", this,
                                          [this, safeThis, item] (bool sure)
                     {
                         if (safeThis == nullptr || !sure)
