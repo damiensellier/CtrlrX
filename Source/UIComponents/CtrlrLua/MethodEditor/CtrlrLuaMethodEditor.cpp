@@ -148,6 +148,11 @@ void CtrlrLuaMethodEditor::resized()
 
 bool CtrlrLuaMethodEditor::keyPressed (const KeyPress& key, Component* originatingComponent)
 {
+    if (scanKeyPressed (key))
+    {
+        return (true);
+    }
+
     const auto modifiers = key.getModifiers();
 
     // Updated v8.0.100 Windows reports letter keys in upper case, Linux/X11 in lower case, so on
@@ -228,6 +233,22 @@ bool CtrlrLuaMethodEditor::keyPressed (const KeyPress& key, Component* originati
     }
 
     return false;
+}
+
+// Added v8.0.100. Alt+N scans the scripts folder (as in the main window) while external editing
+// is on. The code editor asks too, except on macOS, where Option+N types a character.
+bool CtrlrLuaMethodEditor::scanKeyPressed (const KeyPress &key)
+{
+    const ModifierKeys mods = key.getModifiers();
+    if (!mods.isAltDown() || mods.isCommandDown() || mods.isCtrlDown() || mods.isShiftDown()
+        || (key.getKeyCode() != 'n' && key.getKeyCode() != 'N')
+        || owner.getCtrlrLuaManager().getWorkspaceInUse() == File())
+    {
+        return (false);
+    }
+
+    owner.getCtrlrLuaManager().scanAndImportNewFilesFromWorkspace();
+    return (true);
 }
 
 void CtrlrLuaMethodEditor::highlightCode (const String &methodName, const int lineNumber)
@@ -640,7 +661,7 @@ void CtrlrLuaMethodEditor::renameGroup(ValueTree parentGroup)
         if (safeThis == nullptr)
             return;
 
-        if (result)
+        if (result && !refusedForWorkspaceClash (parentGroup, parentGroup.getParent(), w.getTextEditorContents("name")))
         {
             parentGroup.setProperty (Ids::name, w.getTextEditorContents("name"), nullptr);
             updateRootItem();
@@ -1337,6 +1358,22 @@ void CtrlrLuaMethodEditor::itemDoubleClicked (const MouseEvent &e, ValueTree &it
 
 const bool CtrlrLuaMethodEditor::renameItem(const ValueTree &item, const String &newName) const
 {
+    return (!item.hasType (Ids::luaMethodGroup) || !refusedForWorkspaceClash (item, item.getParent(), newName));
+}
+
+// Added v8.0.100. External editing: a move or rename that would put a method's file where a file
+// is already is refused with a message, so the tree and the scripts folder stay in step.
+bool CtrlrLuaMethodEditor::refusedForWorkspaceClash (const ValueTree &node, const ValueTree &newParent, const String &newGroupName) const
+{
+    const StringArray clashes = owner.getCtrlrLuaManager().getWorkspaceMoveClashes (node, newParent, newGroupName);
+    if (clashes.isEmpty())
+    {
+        return (false);
+    }
+
+    AW::showMessageBox (AlertWindow::WarningIcon, "Scripts folder",
+                        "Not moved: these files are in the way in the scripts folder:\n\n" + clashes.joinIntoString ("\n")
+                        + "\n\nMove, rename or delete them first.");
     return (true);
 }
 
@@ -1399,21 +1436,36 @@ void CtrlrLuaMethodEditor::itemDropped (ValueTree &targetItem, const DragAndDrop
         StringArray ar;
         ar.addTokens (dragSourceDetails.description.toString(), ";", "\"'");
 
+        Array<ValueTree> items;
         for (int i=0; i<ar.size(); i++)
         {
             CtrlrValueTreeEditorItem *sourceItem = dynamic_cast<CtrlrValueTreeEditorItem*>(methodTree->findItemFromIdentifierString (ar[i]));
-            // Built-In items stay: a utility moved out would be added again at the next load.
-            if (sourceItem != nullptr && !CtrlrLuaMethodManager::isInBuiltInGroup (sourceItem->getTree()))
+            if (sourceItem != nullptr)
             {
-                ValueTree child        = sourceItem->getTree();
-                ValueTree parent    = child.getParent();
-                parent.removeChild (child, nullptr);
-                targetItem.addChild (child, -1, nullptr);
+                items.add (sourceItem->getTree());
             }
         }
 
-        triggerAsyncUpdate();
+        moveToGroup (items, targetItem);
     }
+}
+
+void CtrlrLuaMethodEditor::moveToGroup (const Array<ValueTree> &items, ValueTree targetGroup)
+{
+    for (auto child : items)
+    {
+        // Built-In items stay: a utility moved out would be added again at the next load.
+        if (CtrlrLuaMethodManager::isInBuiltInGroup (child) || refusedForWorkspaceClash (child, targetGroup))
+        {
+            continue;
+        }
+
+        ValueTree parent = child.getParent();
+        parent.removeChild (child, nullptr);
+        targetGroup.addChild (child, -1, nullptr);
+    }
+
+    triggerAsyncUpdate();
 }
 
 void CtrlrLuaMethodEditor::handleAsyncUpdate()
@@ -1512,6 +1564,7 @@ PopupMenu CtrlrLuaMethodEditor::getMenuForIndex(int topLevelMenuIndex, const Str
         menu.addCommandItem (commandManager, LuaMethodEditorCommandIDs::fileCloseAllTabs);
         menu.addSeparator();
         menu.addCommandItem (commandManager, LuaMethodEditorCommandIDs::fileConvertToFiles);
+        menu.addCommandItem (commandManager, CtrlrEditor::doPanelScanExternalFolder); // Added v8.0.100. External editing
         menu.addSeparator();
         menu.addCommandItem (commandManager, LuaMethodEditorCommandIDs::fileClose);
     }

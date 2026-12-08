@@ -188,6 +188,7 @@ CtrlrLuaManager::~CtrlrLuaManager()
 	workspaceSync.reset();
 	scriptWatcher.reset();
 	workspaceUsers().removeAllInstancesOf(this);
+	workspaceLock.reset();
 
 	deleteAndZero(methodManager);
 
@@ -265,6 +266,21 @@ void CtrlrLuaManager::setExternalScriptSyncEnabled(const bool enabled)
 			}
 		}
 
+		// The list above is one process. A plugin host may run each instance in a process of its
+		// own: a lock on the folder's name covers those. It is taken after the list, because the
+		// lock is per process on Linux and macOS (and per thread on Windows).
+		auto lock = std::make_unique<InterProcessLock>(getWorkspaceLockName(workspace));
+		if (!lock->enter(0))
+		{
+			AW::showMessageBox(MessageBoxIconType::WarningIcon, "External editing",
+							   "A panel with the same panel UID in another CtrlrX (a plugin instance or the standalone) uses this scripts folder already:\n"
+							   + workspace.getFullPathName()
+							   + "\n\nSwitch external editing off in that panel first.");
+			owner.setProperty(Ids::ctrlrLuaExternalEditorEnabled, false, false);
+			return;
+		}
+		workspaceLock = std::move(lock);
+
 		StringArray notes;
 		const Result exported = owner.exportMethodsToWorkspace(workspace, &notes);
 
@@ -293,6 +309,7 @@ void CtrlrLuaManager::setExternalScriptSyncEnabled(const bool enabled)
 		workspaceSync.reset(); // first: the code coming back below is no tree change to follow
 		scriptWatcher.reset();
 		workspaceUsers().removeAllInstancesOf(this);
+		workspaceLock.reset();
 		workspaceInUse = File();
 		workspaceUID.clear();
 
@@ -496,6 +513,59 @@ void CtrlrLuaManager::removeEmptyWorkspaceFolders(const File &folder, const bool
 			dir.deleteFile();
 		}
 	}
+}
+
+// The name of the lock on a scripts folder, the same in every process.
+String CtrlrLuaManager::getWorkspaceLockName(const File &workspace)
+{
+	return ("CtrlrX-scripts-" + String::toHexString(workspace.getFullPathName().hashCode64()));
+}
+
+// The files in the way when `node` (a method or a group) moves under `newParent`, or a group is
+// renamed to `newGroupName`: the files its workspace links would move to that exist already.
+// The Lua editor refuses such a move or rename, so the tree and the folder stay in step.
+StringArray CtrlrLuaManager::getWorkspaceMoveClashes(const ValueTree &node, const ValueTree &newParent, const String &newGroupName)
+{
+	StringArray clashes;
+	const File base = getWorkspaceFolderFor(newParent);
+	if (base == File())
+		return (clashes); // no folder there: nothing moves on disk
+
+	std::function<void (const ValueTree &, const File &)> visit = [&](const ValueTree &n, const File &folder)
+	{
+		if (n.hasType(Ids::luaMethod))
+		{
+			const File current = owner.getLuaMethodSourceFile(&n);
+			const File target = folder.getChildFile(n.getProperty(Ids::luaMethodName).toString() + ".lua");
+			if (isWorkspaceLink(n) && target != current && target.exists())
+				clashes.add(target.getFullPathName());
+		}
+		else if (n.hasType(Ids::luaMethodGroup))
+		{
+			for (int i = 0; i < n.getNumChildren(); i++)
+			{
+				const ValueTree child = n.getChild(i);
+				const String name = getWorkspaceFolderName(child.getProperty(Ids::name).toString());
+				if (child.hasType(Ids::luaMethod))
+					visit(child, folder);
+				else if (name.isNotEmpty())
+					visit(child, folder.getChildFile(name));
+			}
+		}
+	};
+
+	if (node.hasType(Ids::luaMethodGroup))
+	{
+		const String name = getWorkspaceFolderName(newGroupName.isNotEmpty() ? newGroupName : node.getProperty(Ids::name).toString());
+		if (name.isNotEmpty())
+			visit(node, base.getChildFile(name));
+	}
+	else
+	{
+		visit(node, base);
+	}
+
+	return (clashes);
 }
 
 // Panel > Scan workspace for new files, after John Goodland (his v8.68 and later). Methods whose

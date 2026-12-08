@@ -364,6 +364,11 @@ bool CtrlrLuaMethodCodeEditor::keyPressed(const juce::KeyPress& key, juce::Compo
 {
     if (editorComponent == nullptr) return false;
 
+#if ! JUCE_MAC // Option+N types a character on macOS
+    if (owner.scanKeyPressed(key))
+        return true; // Alt+N: scan the scripts folder (external editing)
+#endif
+
     const int currentPos = editorComponent->getCaretPos().getPosition();
     juce::String allText = document.getAllContent();
 

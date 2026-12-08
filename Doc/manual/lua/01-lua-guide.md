@@ -102,9 +102,9 @@ In the method list a file of the scripts folder has a **link** icon.
 | You do this | CtrlrX does this |
 |---|---|
 | Save a file in your editor | Compiles it; an open tab shows the new code (a tab with changes you didn't save keeps them, and the output says so) |
-| Add a `.lua` file or a folder | Nothing yet: choose **Panel → Scan workspace for new files** (**Alt+N**). Each new file becomes a method, in the group named like its folder |
+| Add a `.lua` file or a folder | Nothing yet: choose **Panel → Scan workspace for new files** (**Alt+N**, also in the LUA Editor; a plugin host may take the key, then use the menu). Each new file becomes a method, in the group named like its folder |
 | Delete a file | Removes its method (after two looks, about two seconds) |
-| Add, move or delete a method, or rename or delete a group, in the LUA Editor | Writes, moves or deletes the files |
+| Add, move or delete a method, or rename or delete a group, in the LUA Editor | Writes, moves or deletes the files. A move or rename that would put a file where another file is already is refused, and the message names that file |
 | Save the panel | Saves the code **in the panel file**, with external editing off |
 
 > ⚠️ Gotcha: a saved panel doesn't remember external editing. This keeps the panel file complete,
@@ -126,8 +126,9 @@ Choose **Panel → External Lua editing** again to switch it off: the code of th
 into the panel. The files stay in the folder.
 
 > 💡 Tip: copies of one panel have the same UID, so they would share one scripts folder. CtrlrX
-> refuses to switch on external editing in the second one while the first one uses the folder. To
-> work on a copy, give it a new UID first (**File → Export → Re-generate UID**).
+> refuses to switch on external editing in the second one while the first one uses the folder,
+> also when the first one runs in another CtrlrX (the standalone, or a plugin that the host runs on
+> its own). To work on a copy, give it a new UID first (**File → Export → Re-generate UID**).
 
 ## Lua in 10 minutes (for programmers)
 

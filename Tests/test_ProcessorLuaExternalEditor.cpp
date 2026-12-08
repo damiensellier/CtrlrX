@@ -1196,3 +1196,148 @@ TEST_F (LuaExternalMenus, the_link_icon_is_in_the_binary_data)
     EXPECT_NE (BinaryData::getNamedResource ("link_svg", size), nullptr);
     EXPECT_GT (size, 0);
 }
+
+// ----------------------------------------------------------------------------------------------
+// Found in the Bitwig smoke test
+// ----------------------------------------------------------------------------------------------
+
+/** The Lua editor refuses a drop that would put a method's file where a file is already. */
+TEST_F (LuaExternalSync, the_editor_refuses_a_move_onto_an_existing_file)
+{
+    const juce::File other = workspace().getChildFile ("onCutoff.lua");
+    ASSERT_TRUE (other.replaceWithText ("-- in the way\n", false, false, nullptr));
+
+    CtrlrLuaMethodEditor editor (*panel);
+    editor.moveToGroup ({ method ("onCutoff") }, root());
+    pumpInputThreads (50);
+
+    EXPECT_EQ (method ("onCutoff").getParent(), group ("COMPONENT/TVF")) << "not moved in the tree";
+    EXPECT_EQ (linkOf ("onCutoff"), workspace().getChildFile ("COMPONENT/TVF/onCutoff.lua"));
+    ASSERT_EQ (alerts.size(), 1u) << alertText();
+    EXPECT_EQ (alerts[0].title, "Scripts folder");
+    EXPECT_TRUE (alerts[0].message.contains (other.getFullPathName())) << alerts[0].message;
+}
+
+/** Without a file in the way the drop moves the method, and the sync its file. */
+TEST_F (LuaExternalSync, the_editor_moves_a_method_without_a_clash)
+{
+    CtrlrLuaMethodEditor editor (*panel);
+    editor.moveToGroup ({ method ("onCutoff") }, root());
+    sync()->syncNow();
+
+    EXPECT_EQ (method ("onCutoff").getParent(), root());
+    EXPECT_EQ (linkOf ("onCutoff"), workspace().getChildFile ("onCutoff.lua"));
+    EXPECT_TRUE (alerts.empty()) << alertText();
+}
+
+/** A group rename that would move a file onto an existing one is refused (F2 and the menu share the check). */
+TEST_F (LuaExternalSync, the_editor_refuses_a_group_rename_onto_existing_files)
+{
+    ASSERT_TRUE (workspace().getChildFile ("COMPONENT/VCF/onCutoff.lua").create().wasOk());
+
+    CtrlrLuaMethodEditor editor (*panel);
+    EXPECT_FALSE (editor.renameItem (group ("COMPONENT/TVF"), "VCF"));
+    pumpInputThreads (50);
+    ASSERT_EQ (alerts.size(), 1u) << alertText();
+    EXPECT_TRUE (alerts[0].message.contains ("VCF")) << alerts[0].message;
+
+    alerts.clear();
+    EXPECT_TRUE (editor.renameItem (group ("COMPONENT/TVF"), "LPF"));
+    EXPECT_TRUE (alerts.empty()) << alertText();
+}
+
+/** Alt+N scans in the Lua editor too, also from the code editor (not on macOS: Option+N types). */
+TEST_F (LuaExternalSync, alt_n_scans_in_the_lua_editor)
+{
+    const juce::KeyPress altN ('n', juce::ModifierKeys::altModifier, 'n');
+    CtrlrLuaMethodEditor editor (*panel);
+    editor.setSize (1200, 700);
+
+    ASSERT_TRUE (workspace().getChildFile ("onRate.lua").replaceWithText ("function onRate() end\n", false, false, nullptr));
+    EXPECT_TRUE (editor.keyPressed (altN, &editor));
+    pumpInputThreads (50);
+    EXPECT_TRUE (method ("onRate").isValid());
+    EXPECT_EQ (alerts.size(), 1u) << alertText();
+
+#if ! JUCE_MAC
+    editor.createNewTab (methods().getMethodByName ("add"));
+    CtrlrLuaMethodCodeEditor* code = editor.getCurrentEditor();
+    ASSERT_NE (code, nullptr);
+    const juce::String before = code->getCodeDocument().getAllContent();
+    ASSERT_TRUE (workspace().getChildFile ("onDepth.lua").replaceWithText ("function onDepth() end\n", false, false, nullptr));
+    alerts.clear();
+    EXPECT_TRUE (code->getCodeComponent()->keyPressed (altN));
+    pumpInputThreads (50);
+    EXPECT_TRUE (method ("onDepth").isValid());
+    EXPECT_EQ (code->getCodeDocument().getAllContent(), before) << "no 'n' typed";
+#endif
+
+    // Off: the key is not taken.
+    setExternal (panel, false);
+    EXPECT_FALSE (editor.keyPressed (altN, &editor));
+}
+
+/**
+ * A plugin host may run each instance in a process of its own (Bitwig's per-plugin hosting): the
+ * second instance must be refused there too. The test runs its own binary as the other process,
+ * holding the folder's lock (LuaExternalLockHolder.DISABLED_hold).
+ */
+TEST_F (LuaExternalEditor, a_panel_in_another_process_is_refused)
+{
+    ASSERT_NE (load(), nullptr);
+    const juce::File stop = juce::File::createTempFile (".stop");
+    const juce::File ready = stop.withFileExtension (".ready");
+    ASSERT_TRUE (stop.create().wasOk());
+    const juce::String lockName = CtrlrLuaManager::getWorkspaceLockName (workspace());
+#if JUCE_WINDOWS
+    _putenv_s ("CTRLRX_TEST_LOCK", lockName.toRawUTF8());
+    _putenv_s ("CTRLRX_TEST_LOCK_STOP", stop.getFullPathName().toRawUTF8());
+    _putenv_s ("CTRLRX_TEST_LOCK_READY", ready.getFullPathName().toRawUTF8());
+#else
+    setenv ("CTRLRX_TEST_LOCK", lockName.toRawUTF8(), 1);
+    setenv ("CTRLRX_TEST_LOCK_STOP", stop.getFullPathName().toRawUTF8(), 1);
+    setenv ("CTRLRX_TEST_LOCK_READY", ready.getFullPathName().toRawUTF8(), 1);
+#endif
+
+    juce::ChildProcess other;
+    const juce::ScopeGuard cleanup { [&] { stop.deleteFile(); other.waitForProcessToFinish (5000) || other.kill(); ready.deleteFile(); } };
+    ASSERT_TRUE (other.start (juce::StringArray { juce::File::getSpecialLocation (juce::File::currentExecutableFile).getFullPathName(),
+                                                  "--gtest_also_run_disabled_tests", "--gtest_filter=LuaExternalLockHolder.DISABLED_hold" }, 0));
+
+    // The other process says it holds the lock with a file (its output would come only at its end).
+    const auto until = juce::Time::getMillisecondCounter() + 60000;
+    while (!ready.existsAsFile() && other.isRunning() && juce::Time::getMillisecondCounter() < until)
+        juce::Thread::sleep (50);
+    ASSERT_TRUE (ready.existsAsFile()) << "the other process didn't take the lock";
+
+    setExternal (panel, true);
+    pumpInputThreads (100);
+    EXPECT_FALSE ((bool) panel->getProperty (Ids::ctrlrLuaExternalEditorEnabled));
+    EXPECT_FALSE (inFile (method ("add")));
+    EXPECT_TRUE (alertText().contains ("another CtrlrX")) << alertText();
+
+    // The other process lets go: now it works.
+    stop.deleteFile();
+    EXPECT_TRUE (other.waitForProcessToFinish (30000));
+    alerts.clear();
+    setExternal (panel, true);
+    pumpInputThreads (100);
+    EXPECT_TRUE ((bool) panel->getProperty (Ids::ctrlrLuaExternalEditorEnabled));
+    EXPECT_TRUE (inFile (method ("add")));
+}
+
+/** Helper process of a_panel_in_another_process_is_refused: holds a lock until a file is gone. */
+TEST (LuaExternalLockHolder, DISABLED_hold)
+{
+    const juce::String name = juce::SystemStats::getEnvironmentVariable ("CTRLRX_TEST_LOCK", {});
+    const juce::File stop (juce::SystemStats::getEnvironmentVariable ("CTRLRX_TEST_LOCK_STOP", {}));
+    const juce::File ready (juce::SystemStats::getEnvironmentVariable ("CTRLRX_TEST_LOCK_READY", {}));
+    ASSERT_TRUE (name.isNotEmpty());
+
+    juce::InterProcessLock lock (name);
+    ASSERT_TRUE (lock.enter (0));
+    ASSERT_TRUE (ready.create().wasOk());
+
+    for (int i = 0; i < 600 && stop.existsAsFile(); ++i)
+        juce::Thread::sleep (100);
+}
