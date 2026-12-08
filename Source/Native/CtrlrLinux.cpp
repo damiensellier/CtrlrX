@@ -15,6 +15,7 @@
 #include <sstream>
 #include <vector>
 #include <cstring>  // For strlen, memcpy
+#include <dlfcn.h>
 
 // --- Utility Functions ---
 
@@ -79,6 +80,17 @@ static int replaceAllOccurrences(MemoryBlock& target, const MemoryBlock& search,
 // FIX: Improved detection logic for VST2 .so files on Linux
 static File getVST3PluginPath()
 {
+    // The module that contains this code is the plugin itself. Scanning /proc/self/maps alone returns the
+    // first .vst3 loaded in the host, which is the wrong one when several exported panels share one host process.
+    Dl_info moduleInfo;
+    if (dladdr (reinterpret_cast<void*> (&getVST3PluginPath), &moduleInfo) != 0 && moduleInfo.dli_fname != nullptr)
+    {
+        const File self (String::fromUTF8 (moduleInfo.dli_fname));
+
+        if (self.getFullPathName().contains (".vst3/Contents/"))
+            return self;
+    }
+
     std::ifstream maps("/proc/self/maps");
     std::string line;
     
@@ -315,7 +327,12 @@ const Result CtrlrLinux::exportWithDefaultPanel(CtrlrPanel *panelToWrite, const 
         return Result::fail("Linux native, panel pointer is invalid");
     }
     
-    File me = getVST3PluginPath();
+    // Non-interactive export (e.g. from the standalone): CTRLRX_EXPORT_TEMPLATE is the .so inside a built .vst3 bundle
+    // and CTRLRX_EXPORT_OUTPUT the .vst3 bundle to write, no file dialog is shown.
+    const String templateOverride = SystemStats::getEnvironmentVariable ("CTRLRX_EXPORT_TEMPLATE", "");
+    const String outputOverride   = SystemStats::getEnvironmentVariable ("CTRLRX_EXPORT_OUTPUT", "");
+
+    File me = templateOverride.isNotEmpty() ? File (templateOverride) : getVST3PluginPath();
     File newMe;
     MemoryBlock panelExportData, panelResourcesData;
     
@@ -355,9 +372,9 @@ const Result CtrlrLinux::exportWithDefaultPanel(CtrlrPanel *panelToWrite, const 
     FileChooser fc(CTRLR_NEW_INSTANCE_DIALOG_TITLE, suggestedFile, filePattern,
                    panelToWrite->getOwner().getProperty(Ids::ctrlrNativeFileDialogs));
     
-    if (fc.browseForFileToSave(true))
+    if (outputOverride.isNotEmpty() || fc.browseForFileToSave(true))
     {
-        File chosenFile = fc.getResult();
+        File chosenFile = outputOverride.isNotEmpty() ? File (outputOverride) : fc.getResult();
         _DBG("FileChooser returned: " + chosenFile.getFullPathName());
         
         if (isVST3) {

@@ -1779,9 +1779,7 @@ void CtrlrPanel::sendMidi (CtrlrMidiMessage &m, double millisecondCounterToStart
 	if (isMidiOutPaused())
 		return;
 
-	if (!outputDevicePtr)
-		return;
-	
+	// Without an open output device (e.g. a plugin using only the host MIDI output) the message must still reach the host
 	const double sendTime = globalMidiDelay + millisecondCounterToStartAt;
 	const bool latchEnabled = (bool)m.getProperty(Ids::midiMessageLatchAndStream);
 	
@@ -1827,12 +1825,14 @@ void CtrlrPanel::sendMidi (CtrlrMidiMessage &m, double millisecondCounterToStart
 		}
 		
 		nrpnHeaderLatched = true;
-		outputDevicePtr->sendMidiBuffer(filtered, sendTime);
+		if (outputDevicePtr)
+			outputDevicePtr->sendMidiBuffer(filtered, sendTime);
 		queueMessagesForHostOutput(filtered);
 	}
 	else
 	{
-		outputDevicePtr->sendMidiBuffer(m.getMidiBuffer(), sendTime);
+		if (outputDevicePtr)
+			outputDevicePtr->sendMidiBuffer(m.getMidiBuffer(), sendTime);
 		queueMessageForHostOutput(m);
 	}
 }

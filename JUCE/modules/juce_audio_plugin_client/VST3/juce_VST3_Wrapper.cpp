@@ -397,6 +397,84 @@ class JuceVST3Component;
 static ThreadLocalValue<bool> inParameterChangedCallback;
 
 //==============================================================================
+#if JUCE_LINUX
+//==============================================================================
+// CtrlrX: on Linux the JUCE message queue was only served by the host run loop while an editor was
+// attached, so timers and async callbacks of a plugin with a closed window never ran (e.g. after a
+// session was loaded). The message queue is registered with the run loop of the host as soon as the
+// plugin is initialised, like newer JUCE versions do. One handler is shared by all instances of the module.
+class HostRunLoopMessageHandler final : public Steinberg::Linux::IEventHandler
+{
+public:
+    static HostRunLoopMessageHandler& getInstance()
+    {
+        static HostRunLoopMessageHandler handler;
+        return handler;
+    }
+
+    bool attach (FUnknown* hostContext)
+    {
+        if (runLoop == nullptr)
+        {
+            Steinberg::Linux::IRunLoop* loop = nullptr;
+
+            if (hostContext == nullptr
+                || hostContext->queryInterface (Steinberg::Linux::IRunLoop::iid, (void**) &loop) != kResultOk
+                || loop == nullptr)
+                return false;
+
+            runLoop = loop;
+
+            for (auto& cb : getFdReadCallbacks())
+            {
+                fdCallbackMap[cb.first] = cb.second;
+                runLoop->registerEventHandler (this, cb.first);
+            }
+        }
+
+        ++numUsers;
+        return true;
+    }
+
+    void detach()
+    {
+        if (--numUsers == 0 && runLoop != nullptr)
+        {
+            runLoop->unregisterEventHandler (this);
+            runLoop->release();
+            runLoop = nullptr;
+            fdCallbackMap.clear();
+        }
+    }
+
+    void PLUGIN_API onFDIsSet (Steinberg::Linux::FileDescriptor fd) override
+    {
+        auto it = fdCallbackMap.find (fd);
+
+        if (it != fdCallbackMap.end())
+            it->second (fd);
+    }
+
+    tresult PLUGIN_API queryInterface (const TUID targetIID, void** obj) override
+    {
+        // the IEventHandler iid is not defined in this SDK build, the host only needs the object itself
+        TEST_FOR_COMMON_BASE_AND_RETURN_IF_VALID (targetIID, FUnknown, Steinberg::Linux::IEventHandler)
+
+        *obj = nullptr;
+        return kNotImplemented;
+    }
+
+    // static object, lives as long as the module
+    uint32 PLUGIN_API addRef() override   { return 1; }
+    uint32 PLUGIN_API release() override  { return 1; }
+
+private:
+    Steinberg::Linux::IRunLoop* runLoop = nullptr;
+    int numUsers = 0;
+    std::unordered_map<int, std::function<void (int)>> fdCallbackMap;
+};
+#endif
+
 class JuceVST3EditController : public Vst::EditController,
                                public Vst::IMidiMapping,
                                public Vst::IUnitInfo,
@@ -462,8 +540,27 @@ public:
         return kResultTrue;
     }
 
+   #if JUCE_LINUX
+    // hosts that do not offer their run loop in the host context (e.g. Ardour before 8.8) offer it here
+    tresult PLUGIN_API setComponentHandler (Vst::IComponentHandler* handler) override
+    {
+        if (! attachedToHostRunLoop && handler != nullptr)
+            attachedToHostRunLoop = HostRunLoopMessageHandler::getInstance().attach (handler);
+
+        return EditController::setComponentHandler (handler);
+    }
+   #endif
+
     tresult PLUGIN_API terminate() override
     {
+       #if JUCE_LINUX
+        if (attachedToHostRunLoop)
+        {
+            HostRunLoopMessageHandler::getInstance().detach();
+            attachedToHostRunLoop = false;
+        }
+       #endif
+
         if (auto* pluginInstance = getPluginInstance())
             pluginInstance->removeListener (this);
 
@@ -1025,6 +1122,10 @@ private:
 
     //==============================================================================
     VSTComSmartPtr<JuceAudioProcessor> audioProcessor;
+
+   #if JUCE_LINUX
+    bool attachedToHostRunLoop = false;
+   #endif
 
     struct MidiController
     {
@@ -1757,6 +1858,7 @@ namespace
 }
 
 
+
 //==============================================================================
 class JuceVST3Component : public Vst::IComponent,
                           public Vst::IAudioProcessor,
@@ -1800,6 +1902,11 @@ public:
 
     ~JuceVST3Component() override
     {
+       #if JUCE_LINUX
+        if (attachedToHostRunLoop)
+            HostRunLoopMessageHandler::getInstance().detach();
+       #endif
+
         if (juceVST3EditController != nullptr)
             juceVST3EditController->vst3IsPlaying = false;
 
@@ -1843,6 +1950,11 @@ public:
         if (host != hostContext)
             host.loadFrom (hostContext);
 
+       #if JUCE_LINUX
+        if (! attachedToHostRunLoop)
+            attachedToHostRunLoop = HostRunLoopMessageHandler::getInstance().attach (hostContext);
+       #endif
+
         processContext.sampleRate = processSetup.sampleRate;
         preparePlugin (processSetup.sampleRate, (int) processSetup.maxSamplesPerBlock);
 
@@ -1851,6 +1963,14 @@ public:
 
     tresult PLUGIN_API terminate() override
     {
+       #if JUCE_LINUX
+        if (attachedToHostRunLoop)
+        {
+            HostRunLoopMessageHandler::getInstance().detach();
+            attachedToHostRunLoop = false;
+        }
+       #endif
+
         getPluginInstance().releaseResources();
         return kResultTrue;
     }
@@ -2993,6 +3113,10 @@ private:
     VSTComSmartPtr<Vst::IHostApplication> host;
     VSTComSmartPtr<JuceAudioProcessor> comPluginInstance;
     VSTComSmartPtr<JuceVST3EditController> juceVST3EditController;
+
+   #if JUCE_LINUX
+    bool attachedToHostRunLoop = false;
+   #endif
 
     /**
         Since VST3 does not provide a way of knowing the buffer size and sample rate at any point,

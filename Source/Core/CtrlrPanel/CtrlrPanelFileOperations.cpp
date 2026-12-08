@@ -20,11 +20,26 @@ ValueTree CtrlrPanel::getCleanPanelTree()
         exportTree.removeProperty (Ids::panelMidiControllerDevice, 0);
         exportTree.removeProperty (Ids::panelIsDirty, 0); // Added v5.6.31. Removes the panelIsDirty property to prevent crash on load. Problem solved with v5.6.31b getPanelWindowTitle() fixed.
     }
+
+    // Non-interactive exports can keep a fixed MIDI port for panels that talk to hardware directly (no menu to select one in a restricted plugin)
+    const String keepInput  = SystemStats::getEnvironmentVariable ("CTRLRX_EXPORT_MIDI_INPUT", "");
+    const String keepOutput = SystemStats::getEnvironmentVariable ("CTRLRX_EXPORT_MIDI_OUTPUT", "");
+
+    if (keepInput.isNotEmpty())
+        exportTree.setProperty (Ids::panelMidiInputDevice, keepInput, nullptr);
+    if (keepOutput.isNotEmpty())
+        exportTree.setProperty (Ids::panelMidiOutputDevice, keepOutput, nullptr);
     
     // Remove custom data
     if (exportTree.getChildWithName(Ids::panelCustomData).isValid())
     {
         exportTree.removeChild(exportTree.getChildWithName(Ids::panelCustomData), nullptr);
+    }
+
+    // Development windows (Lua editor, modulator list, console ...) must not open in an exported instance
+    if (exportTree.getChildWithName(Ids::uiWindowManager).isValid())
+    {
+        exportTree.removeChild(exportTree.getChildWithName(Ids::uiWindowManager), nullptr);
     }
     
     ValueTree ed = exportTree.getChildWithName(Ids::uiPanelEditor);
@@ -389,7 +404,7 @@ const String CtrlrPanel::exportPanel(CtrlrPanel *panel, const File &lastBrowsedD
 		}
 	}
 
-	if (panel->getResourceManager().getNumResources() > 0)
+	if (panel->getResourceManager().getNumResources() > 0 && SystemStats::getEnvironmentVariable ("CTRLRX_EXPORT_OUTPUT", "").isEmpty())
 	{
 		const int ret = AlertWindow::showOkCancelBox (AlertWindow::QuestionIcon, "License question", "Would you like to attach a license to this panel?", "Yes", "No");
 		if (ret == 1)
