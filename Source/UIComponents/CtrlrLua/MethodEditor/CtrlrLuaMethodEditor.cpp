@@ -1056,11 +1056,15 @@ const AttributedString CtrlrLuaMethodEditor::getDisplayString(const ValueTree &i
     Font fSmallItalic = Font(10.0f, Font::italic);
 	// Font fSmallItalic = Font("<Monospaced>", 10.0f, Font::italic);
     
+    const bool builtIn = CtrlrLuaMethodManager::isInBuiltInGroup (item); // Added v8.0.100. Read only, in grey (John Goodland's v8.67)
+
     if (item.getType () == Ids::luaMethod)
     {
         Colour text;
 
-        if ((bool)item.getProperty(Ids::luaMethodValid) == false)
+        if (builtIn)
+            text = Colours::grey;
+        else if ((bool)item.getProperty(Ids::luaMethodValid) == false)
             text = Colours::red;
         else
             text = Colours::black;
@@ -1083,8 +1087,8 @@ const AttributedString CtrlrLuaMethodEditor::getDisplayString(const ValueTree &i
     if (item.getType() == Ids::luaMethodGroup)
     {
         // str.append(item.getProperty(Ids::name), fNormal, Colours::black); //Removed v5.6.31
-        str.append(item.getProperty(Ids::name), fMedium, Colours::black); // Added v5.6.31
-        str.append (" ["+String(item.getNumChildren())+"]", fSmall, Colours::darkgrey); // Added v5.6.31
+        str.append(item.getProperty(Ids::name), fMedium, builtIn ? Colours::grey : Colours::black); // Added v5.6.31
+        str.append (" ["+String(item.getNumChildren())+"]", fSmall, builtIn ? Colours::grey : Colours::darkgrey); // Added v5.6.31
 
         str.setJustification (Justification::left);
     }
@@ -1122,6 +1126,15 @@ Drawable* CtrlrLuaMethodEditor::getIconForItem (const ValueTree &item) const
         {
             if (owner.getLuaMethodSourceFile(&item).existsAsFile())
             {
+                // Added v8.0.100. A file of the scripts folder (external editing). By name: the
+                // BinaryData.h of JuceLibraryCode/ comes first on the include path and lists only older files.
+                int linkSize = 0;
+                const char *link = BinaryData::getNamedResource ("link_svg", linkSize);
+                if (link != nullptr && owner.getCtrlrLuaManager().isWorkspaceLink (item))
+                {
+                    return gui::createDrawable(String (link, (size_t)linkSize));
+                }
+
                 return gui::createDrawable(BIN2STR(file_svg));
             }
             else
@@ -1148,19 +1161,20 @@ void CtrlrLuaMethodEditor::itemClicked (const MouseEvent &e, ValueTree &item)
     {
         if ( item.hasType (Ids::luaManagerMethods) || item.hasType (Ids::luaMethodGroup) )
         {
+            const bool builtIn = CtrlrLuaMethodManager::isInBuiltInGroup (item); // Added v8.0.100. Read only
             PopupMenu m;
             m.addSectionHeader ("Group operations");
-            m.addItem (1, "Add method");
-            m.addItem(10, "Add table");
-            m.addItem(11, "Add class");
-            m.addItem (2, "Add files");
-            m.addItem (3, "Add group");
+            m.addItem (1, "Add method", !builtIn);
+            m.addItem(10, "Add table", !builtIn);
+            m.addItem(11, "Add class", !builtIn);
+            m.addItem (2, "Add files", !builtIn);
+            m.addItem (3, "Add group", !builtIn);
             m.addSeparator();
             bool isMethodGroup = item.hasType(Ids::luaMethodGroup);
             if (isMethodGroup)
             {
-                m.addItem (4, "Remove group");
-                m.addItem (5, "Rename group");
+                m.addItem (4, "Remove group", !builtIn);
+                m.addItem (5, "Rename group", !builtIn);
             }
             else
             {    // Root element => add a menu to convert method to filesto files
@@ -1170,6 +1184,12 @@ void CtrlrLuaMethodEditor::itemClicked (const MouseEvent &e, ValueTree &item)
             m.addSeparator();
             m.addItem (6, "Sort by name");
             m.addItem (7, "Sort by size");
+
+            if (owner.getCtrlrLuaManager().getWorkspaceInUse() != File())
+            {
+                m.addSeparator();
+                m.addItem (15, "Scan workspace for new files");
+            }
 
             // The menu is asynchronous; the code after it runs in the callback,
             // which does nothing if the editor is gone.
@@ -1228,6 +1248,10 @@ void CtrlrLuaMethodEditor::itemClicked (const MouseEvent &e, ValueTree &item)
 
                     triggerAsyncUpdate();
                 }
+                else if (ret == 15)
+                {
+                    owner.getCtrlrLuaManager().scanAndImportNewFilesFromWorkspace();
+                }
             });
         }
         else if (item.hasType(Ids::luaMethod))
@@ -1240,10 +1264,20 @@ void CtrlrLuaMethodEditor::itemClicked (const MouseEvent &e, ValueTree &item)
                 {
                     m.addItem (12, "Locate file on disk");
                 }
+                else
+                {
+#if JUCE_MAC
+                    m.addItem (13, "Reveal in Finder");
+#elif JUCE_WINDOWS
+                    m.addItem (13, "Reveal in Explorer");
+#else
+                    m.addItem (13, "Reveal in File Manager");
+#endif
+                }
             }
 
             m.addSeparator();
-            m.addItem (2,"Remove method");
+            m.addItem (2,"Remove method", !CtrlrLuaMethodManager::isInBuiltInGroup (item));
 
             // The menu is asynchronous; the code after it runs in the callback,
             // which does nothing if the editor is gone.
@@ -1260,6 +1294,10 @@ void CtrlrLuaMethodEditor::itemClicked (const MouseEvent &e, ValueTree &item)
                 else if (ret == 12)
                 {
                     /* locate a missing file on disk */
+                }
+                else if (ret == 13)
+                {
+                    owner.getLuaMethodSourceFile (&item).revealToUser();
                 }
                 else if (ret == 10)
                 {
@@ -1304,6 +1342,11 @@ const bool CtrlrLuaMethodEditor::renameItem(const ValueTree &item, const String 
 
 const bool CtrlrLuaMethodEditor::canBeRenamed(const ValueTree &item) const
 {
+    if (CtrlrLuaMethodManager::isInBuiltInGroup (item))
+    {
+        return (false);
+    }
+
     if ( item.getType() == Ids::luaMethod && ((int)item.getProperty(Ids::luaMethodSource) == CtrlrLuaMethod::codeInProperty) )
     {
         return (true);
@@ -1319,6 +1362,11 @@ const bool CtrlrLuaMethodEditor::canBeRenamed(const ValueTree &item) const
 
 const bool CtrlrLuaMethodEditor::isInterestedInDragSource(const ValueTree &item, const DragAndDropTarget::SourceDetails &dragSourceDetails) const
 {
+    if (CtrlrLuaMethodManager::isInBuiltInGroup (item))
+    {
+        return (false); // Added v8.0.100. The Built-In group takes nothing in
+    }
+
     if (item.hasType(Ids::luaMethodGroup) || item.hasType(Ids::luaManagerMethods))
     {
         return (true);
@@ -1354,7 +1402,8 @@ void CtrlrLuaMethodEditor::itemDropped (ValueTree &targetItem, const DragAndDrop
         for (int i=0; i<ar.size(); i++)
         {
             CtrlrValueTreeEditorItem *sourceItem = dynamic_cast<CtrlrValueTreeEditorItem*>(methodTree->findItemFromIdentifierString (ar[i]));
-            if (sourceItem != nullptr)
+            // Built-In items stay: a utility moved out would be added again at the next load.
+            if (sourceItem != nullptr && !CtrlrLuaMethodManager::isInBuiltInGroup (sourceItem->getTree()))
             {
                 ValueTree child        = sourceItem->getTree();
                 ValueTree parent    = child.getParent();

@@ -173,6 +173,9 @@ PopupMenu CtrlrEditor::getMenuForIndex(int topLevelMenuIndex, const String &menu
 		menu.addCommandItem (commandManager, doPanelLock);
 		menu.addCommandItem (commandManager, doPanelDisableCombosOnEdit);
 		menu.addSeparator();
+		menu.addCommandItem (commandManager, doPanelToggleExternalLuaEdit);
+		menu.addCommandItem (commandManager, doPanelScanExternalFolder);
+		menu.addSeparator();
 		menu.addCommandItem (commandManager, showModulatorList);
 		menu.addSeparator();
 		if (!isRestricted()) menu.addCommandItem (commandManager, showLayers);

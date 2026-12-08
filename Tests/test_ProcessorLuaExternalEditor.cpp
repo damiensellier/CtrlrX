@@ -2,6 +2,7 @@
 
 #include "CtrlrInlineUtilitiesGUI.h"
 #include "CtrlrPanel/CtrlrPanelEditor.h"
+#include "CtrlrApplicationWindow/CtrlrEditor.h"
 #include "Methods/CtrlrLuaMethod.h"
 #include "CtrlrLua/MethodEditor/CtrlrLuaMethodEditor.h"
 #include "CtrlrLua/MethodEditor/CtrlrLuaMethodCodeEditor.h"
@@ -1092,4 +1093,106 @@ TEST_F (LuaExternalScan, while_off_the_scan_says_so)
     EXPECT_FALSE (method ("onReso").isValid());
     ASSERT_EQ (alerts.size(), 1u) << alertText();
     EXPECT_TRUE (alerts[0].message.contains ("off")) << alerts[0].message;
+}
+
+// ----------------------------------------------------------------------------------------------
+// Menus and the method tree
+// ----------------------------------------------------------------------------------------------
+
+class LuaExternalMenus : public LuaExternalEditor
+{
+protected:
+    std::unique_ptr<CtrlrEditor> appEditor;
+
+    void SetUp() override
+    {
+        LuaExternalEditor::SetUp();
+        appEditor.reset (dynamic_cast<CtrlrEditor*> (processor->createEditor()));
+        ASSERT_NE (appEditor, nullptr);
+        ASSERT_NE (load(), nullptr);
+        ASSERT_EQ (appEditor->getActivePanel(), panel);
+    }
+
+    void TearDown() override
+    {
+        appEditor.reset();
+        LuaExternalEditor::TearDown();
+    }
+
+    // CtrlrEditor::perform() drops a command within 20 ms of the one before
+    void perform (int commandID)
+    {
+        juce::Thread::sleep (25);
+        appEditor->perform (juce::ApplicationCommandTarget::InvocationInfo (commandID));
+        pumpInputThreads (50);
+    }
+
+    bool isActive (int commandID)
+    {
+        juce::ApplicationCommandInfo info (commandID);
+        appEditor->getCommandInfo (commandID, info);
+        return (info.flags & juce::ApplicationCommandInfo::isDisabled) == 0;
+    }
+};
+
+TEST_F (LuaExternalMenus, the_panel_menu_has_both_commands)
+{
+    juce::Array<int> ids;
+    const juce::PopupMenu menu = appEditor->getMenuForIndex (CtrlrEditor::MenuPanel, "Panel");
+    for (juce::PopupMenu::MenuItemIterator it (menu); it.next();)
+        ids.add (it.getItem().itemID);
+
+    EXPECT_TRUE (ids.contains ((int) CtrlrEditor::doPanelToggleExternalLuaEdit));
+    EXPECT_TRUE (ids.contains ((int) CtrlrEditor::doPanelScanExternalFolder));
+}
+
+/** The menu command switches external editing on and says where the files are; again, off. */
+TEST_F (LuaExternalMenus, the_command_switches_on_and_names_the_folder)
+{
+    EXPECT_FALSE (isActive (CtrlrEditor::doPanelScanExternalFolder)) << "no scan while off";
+
+    perform (CtrlrEditor::doPanelToggleExternalLuaEdit);
+    EXPECT_TRUE ((bool) panel->getProperty (Ids::ctrlrLuaExternalEditorEnabled));
+    EXPECT_TRUE (workspace().getChildFile ("add.lua").existsAsFile());
+    EXPECT_TRUE (isActive (CtrlrEditor::doPanelScanExternalFolder));
+
+    bool named = false;
+    for (const auto& a : alerts)
+        named = named || (a.title == "External Lua editing" && a.message.contains (workspace().getFullPathName()));
+    EXPECT_TRUE (named) << alertText();
+
+    alerts.clear();
+    perform (CtrlrEditor::doPanelToggleExternalLuaEdit);
+    EXPECT_FALSE ((bool) panel->getProperty (Ids::ctrlrLuaExternalEditorEnabled));
+    EXPECT_FALSE (inFile (method ("add")));
+    EXPECT_TRUE (alerts.empty()) << alertText();
+}
+
+/** The Built-In group and its methods can't be renamed, and the group takes no drops. */
+TEST_F (LuaExternalMenus, built_in_is_read_only_in_the_method_tree)
+{
+    CtrlrLuaMethodEditor editor (*panel);
+    CtrlrLuaMethodManager& methods = panel->getCtrlrLuaManager().getMethodManager();
+    const juce::ValueTree builtIn = methods.getGroupByName ("Built-In");
+    const juce::ValueTree user = methods.getGroupByName ("COMPONENT");
+    ASSERT_TRUE (builtIn.isValid());
+    ASSERT_TRUE (method ("what").isValid());
+
+    const juce::DragAndDropTarget::SourceDetails drag (juce::var(), nullptr, {});
+
+    EXPECT_FALSE (editor.canBeRenamed (builtIn));
+    EXPECT_FALSE (editor.canBeRenamed (method ("what")));
+    EXPECT_FALSE (editor.isInterestedInDragSource (builtIn, drag));
+
+    EXPECT_TRUE (editor.canBeRenamed (user));
+    EXPECT_TRUE (editor.canBeRenamed (method ("add")));
+    EXPECT_TRUE (editor.isInterestedInDragSource (user, drag));
+}
+
+/** The link icon of a file in the scripts folder is in the binary data (read by name). */
+TEST_F (LuaExternalMenus, the_link_icon_is_in_the_binary_data)
+{
+    int size = 0;
+    EXPECT_NE (BinaryData::getNamedResource ("link_svg", size), nullptr);
+    EXPECT_GT (size, 0);
 }
