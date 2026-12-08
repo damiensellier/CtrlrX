@@ -159,6 +159,8 @@ class CtrlrProcessor : public AudioProcessor, public ChangeBroadcaster
 		int numExportedParameters;          // snapshotted in the constructor; see getNumParameters()
 		int computeExportedParameterCount() const;
 		MidiMessageCollector midiCollector;
+		std::atomic<int> pendingProgramChange { -1 };	// program requested by the host, waiting to be injected as MIDI
+		std::atomic<bool> hostProgramUsed { false };
 		Array <PanelProcessorReference,CriticalSection> panelProcessors;
 		Array <CtrlrParameterFromHost,CriticalSection> parameterUpdates;
 		bool	thruHostToHost,

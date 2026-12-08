@@ -196,6 +196,19 @@ void CtrlrProcessor::processBlock (juce::AudioSampleBuffer& buffer, juce::MidiBu
         addMidiToOutputQueue (midiMessages);
     }
 
+    // 3b. A program change sent by the host as a VST3 program parameter becomes a MIDI program change
+    const int hostProgram = pendingProgramChange.exchange (-1);
+
+    if (hostProgram >= 0)
+    {
+        int channel = 1;
+
+        if (auto* panel = ctrlrManager->getActivePanel())
+            channel = jlimit (1, 16, (int) panel->getMidiChannel (panelMidiInputChannelDevice));
+
+        midiMessages.addEvent (MidiMessage::programChange (channel, hostProgram), 0);
+    }
+
     // 4. Call processPanels with the raw host input (as you had it)
     if (midiMessages.getNumEvents() > 0)
     {
@@ -364,25 +377,36 @@ bool CtrlrProcessor::isMidiEffect() const
 }
 
 
+// VST3 hosts such as Ardour/Mixbus do not pass MIDI program changes to the plugin as MIDI events.
+// They set the VST3 program parameter instead, which JUCE only exposes with more than one program.
+// The host program is turned back into a MIDI program change for the panels in processBlock.
 int CtrlrProcessor::getNumPrograms()
 {
-    return 1;
+    return (wrapperType == wrapperType_VST3) ? 128 : 1;
 }
 
 int CtrlrProcessor::getCurrentProgram()
 {
-    return 0;
+    // After the first host program change report a program no request can match, so that repeating
+    // the same program change still reaches setCurrentProgram.
+    return hostProgramUsed ? -1 : 0;
 }
 
 void CtrlrProcessor::setCurrentProgram (int index)
 {
 	_DBG("CtrlrProcessor::setCurrentProgram id:"+_STR(index));
+
+	if (wrapperType == wrapperType_VST3 && index >= 0 && index < 128)
+	{
+		hostProgramUsed = true;
+		pendingProgramChange = index;
+	}
 }
 
 const String CtrlrProcessor::getProgramName (int index)
 {
 	_DBG("CtrlrProcessor::getProgramName id:"+_STR(index));
-    return ("Default CTRLR program");
+    return (wrapperType == wrapperType_VST3) ? "Program " + String (index) : String ("Default CTRLR program");
 }
 
 void CtrlrProcessor::changeProgramName (int index, const String& newName)
@@ -696,6 +720,19 @@ void CtrlrProcessor::openFileFromCli(const File &file)
 	if (ctrlrManager)
 	{
 		ctrlrManager->openPanelInternal (file);
+
+		// CTRLRX_EXPORT_OUTPUT makes the standalone export the opened panel as a restricted VST3 and quit (see CtrlrLinux::exportWithDefaultPanel)
+		if (SystemStats::getEnvironmentVariable ("CTRLRX_EXPORT_OUTPUT", "").isNotEmpty())
+		{
+			Timer::callAfterDelay (3000, [this]()
+			{
+				CtrlrPanel *panel = ctrlrManager->getActivePanel();
+				Result res = panel ? ctrlrManager->getNativeObject().exportWithDefaultPanel (panel, true, true)
+								   : Result::fail ("No panel opened");
+				std::cerr << (res.wasOk() ? "EXPORT OK" : "EXPORT FAILED: " + res.getErrorMessage()) << std::endl;
+				JUCEApplication::quit();
+			});
+		}
 	}
 }
 
