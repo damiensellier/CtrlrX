@@ -352,10 +352,7 @@ void CtrlrLuaManager::reloadScriptFromDisk(const File &changedFile)
 
 	if (!changedFile.existsAsFile())
 	{
-		if (editor != nullptr)
-			editor->getMethodEditArea()->closeTabWithMethod(method->getMethodTree());
-
-		methods.removeMethod(method->getUuid());
+		methods.removeMethod(method->getUuid()); // closes its tab
 		owner.luaManagerChanged();
 
 		if (editor != nullptr)
@@ -608,10 +605,7 @@ void CtrlrLuaManager::scanAndImportNewFilesFromWorkspace()
 			continue;
 		}
 
-		if (editor != nullptr)
-			editor->getMethodEditArea()->closeTabWithMethod(m);
-
-		methods.removeMethod(Uuid(m.getProperty(Ids::uuid).toString()));
+		methods.removeMethod(Uuid(m.getProperty(Ids::uuid).toString())); // closes its tab
 		removed++;
 	}
 

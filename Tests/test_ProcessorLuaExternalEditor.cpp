@@ -451,6 +451,52 @@ TEST_F (LuaExternalEdits, a_deleted_file_takes_its_method_away)
     EXPECT_NE (panel->getCtrlrLuaManager().getMethodManager().getMethodByName ("onTabChanged"), nullptr);
 }
 
+/**
+ * Remove group closes the tabs of the methods it removes. A tab left open had no method, and the
+ * next search through the tabs (here the watcher's, when a file is deleted) read it.
+ */
+TEST_F (LuaExternalEdits, remove_group_closes_the_tabs_of_its_methods)
+{
+    CtrlrLuaMethodManager& methods = panel->getCtrlrLuaManager().getMethodManager();
+    ASSERT_NE (openTab ("onCutoff"), nullptr);
+    editor->createNewTab (methods.getMethodByName ("add"));
+    ASSERT_EQ (editor->getTabs()->getNumTabs(), 2);
+
+    methods.removeGroup (methods.getGroupByName ("COMPONENT"));
+    ASSERT_EQ (methods.getMethodByName ("onCutoff"), nullptr);
+    ASSERT_EQ (editor->getTabs()->getNumTabs(), 1);
+    EXPECT_EQ (tabName (0), "add");
+
+    ASSERT_TRUE (workspace().getChildFile ("add.lua").deleteFile());
+    watcher()->checkNow();
+    watcher()->checkNow();
+    EXPECT_EQ (methods.getMethodByName ("add"), nullptr);
+    EXPECT_EQ (editor->getTabs()->getNumTabs(), 0);
+}
+
+/**
+ * A drag makes a new method object, so the dragged method's open tab has no method any more (as on
+ * 5.6.37). The next search through the tabs passes over it.
+ */
+TEST_F (LuaExternalEdits, a_tab_without_its_method_is_passed_over)
+{
+    CtrlrLuaMethodManager& methods = panel->getCtrlrLuaManager().getMethodManager();
+    CtrlrLuaMethodCodeEditor* tab = openTab ("onCutoff");
+    ASSERT_NE (tab, nullptr);
+    editor->createNewTab (methods.getMethodByName ("add"));
+
+    juce::ValueTree dragged = methods.getMethodByName ("onCutoff")->getMethodTree();
+    dragged.getParent().removeChild (dragged, nullptr);
+    methods.getManagerTree().addChild (dragged, -1, nullptr);
+    ASSERT_EQ (tab->getMethod(), nullptr);
+
+    ASSERT_TRUE (workspace().getChildFile ("add.lua").deleteFile());
+    watcher()->checkNow();
+    watcher()->checkNow();
+    EXPECT_EQ (methods.getMethodByName ("add"), nullptr);
+    EXPECT_EQ (editor->getTabs()->getNumTabs(), 1);
+}
+
 /** Switched off: no watcher. */
 TEST_F (LuaExternalEdits, switching_off_stops_the_watcher)
 {

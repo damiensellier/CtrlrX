@@ -764,6 +764,11 @@ void CtrlrLuaMethodManager::removeMethod (const Uuid methodUuid)
 		ValueTree parent = child.getParent();
 		const File workspaceFile = owner.isWorkspaceLink (child) ? method->getSourceFile() : File(); // Added v8.0.100. External editing: the file goes too
 
+		if (currentMethodEditor != nullptr) // Added v8.0.100. Every path closes the method's tab (Remove group left it open, without a method)
+		{
+			currentMethodEditor->getMethodEditArea()->closeTabWithMethod (child);
+		}
+
         method->remove();
 		parent.removeChild (child, nullptr);
 
