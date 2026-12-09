@@ -80,6 +80,9 @@ class CtrlrLuaMethodEditor  : public CtrlrChildWindowContent,
         const Font getItemFont(const ValueTree &item) const;
         const bool isInterestedInDragSource(const ValueTree &item, const DragAndDropTarget::SourceDetails &dragSourceDetails) const;
         void itemDropped (ValueTree &item, const DragAndDropTarget::SourceDetails &dragSourceDetails, int insertIndex);
+        void moveToGroup (const Array<ValueTree> &items, ValueTree targetGroup);
+        bool refusedForWorkspaceClash (const ValueTree &node, const ValueTree &newParent, const String &newGroupName = String()) const;
+        bool scanKeyPressed (const KeyPress &key);
         void handleAsyncUpdate();
         CtrlrLuaMethodManager &getMethodManager();
         String getContentName()                    { return ("LUA Editor"); }

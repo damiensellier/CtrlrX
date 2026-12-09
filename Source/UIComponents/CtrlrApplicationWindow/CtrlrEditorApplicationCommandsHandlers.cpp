@@ -394,6 +394,30 @@ bool CtrlrEditor::perform (const InvocationInfo &info) // Updated v5.6.34. Will 
             if (getActivePanelEditor()) getActivePanelEditor()->setProperty (Ids::uiPanelDisableCombosOnEdit, !(bool)getActivePanelEditor()->getProperty(Ids::uiPanelDisableCombosOnEdit));
             break;
 
+        case CtrlrEditor::doPanelToggleExternalLuaEdit: // Added v8.0.100. After John Goodland's
+            if (CtrlrPanel *panel = getActivePanel())
+            {
+                panel->setProperty (Ids::ctrlrLuaExternalEditorEnabled, !(bool)panel->getProperty (Ids::ctrlrLuaExternalEditorEnabled));
+
+                const File folder = panel->getCtrlrLuaManager().getWorkspaceInUse();
+                if (folder != File())
+                {
+                    SystemClipboard::copyTextToClipboard (folder.getFullPathName());
+                    AW::showMessageBox (AlertWindow::InfoIcon, "External Lua editing",
+                                        "The panel's Lua methods are now files in this folder (the path is on the clipboard):\n\n"
+                                        + folder.getFullPathName() + "\n\n"
+                                        "- Open the folder in an editor such as VS Code. A file you save there is compiled within a second, and its tab in the Lua editor shows the new code.\n"
+                                        "- New files become methods with Panel > Scan workspace for new files (Alt+N).\n"
+                                        "- When you move, rename or delete methods and groups in the Lua editor, the files follow.\n"
+                                        "- Save puts the code back into the panel file and saves external editing as off. After opening the panel again, switch it on again.");
+                }
+            }
+            break;
+
+        case CtrlrEditor::doPanelScanExternalFolder:
+            if (getActivePanel()) getActivePanel()->getCtrlrLuaManager().scanAndImportNewFilesFromWorkspace();
+            break;
+
         case CtrlrEditor::showLuaEditor:
             if (getActivePanel()) getActivePanel()->getPanelWindowManager().toggle (CtrlrPanelWindowManager::LuaMethodEditor, true);
             break;

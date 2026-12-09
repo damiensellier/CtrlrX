@@ -364,6 +364,11 @@ bool CtrlrLuaMethodCodeEditor::keyPressed(const juce::KeyPress& key, juce::Compo
 {
     if (editorComponent == nullptr) return false;
 
+#if ! JUCE_MAC // Option+N types a character on macOS
+    if (owner.scanKeyPressed(key))
+        return true; // Alt+N: scan the scripts folder (external editing)
+#endif
+
     const int currentPos = editorComponent->getCaretPos().getPosition();
     juce::String allText = document.getAllContent();
 
@@ -853,6 +858,31 @@ void CtrlrLuaMethodCodeEditor::saveAndCompileDocument()
     }
 
     documentChanged(true, true);
+}
+
+// Added v8.0.100. Shows the method's code again after it changed outside the editor (external
+// editing). A tab with unsaved changes keeps them: returns false then.
+bool CtrlrLuaMethodCodeEditor::reloadFromMethod()
+{
+    if (method == nullptr)
+        return true;
+
+    const String code = method->getCode();
+    if (document.getAllContent() == code)
+        return true;
+
+    if (document.hasChangedSinceSavePoint())
+        return false;
+
+    const int caret = editorComponent->getCaretPos().getPosition();
+    {
+        const ScopedValueSetter<bool> replacing (isReplacingText, true);
+        document.replaceAllContent (code);
+    }
+    document.setSavePoint();
+    editorComponent->moveCaretTo (CodeDocument::Position (document, jmin (caret, document.getNumCharacters())), false);
+    documentChanged (false, false);
+    return true;
 }
 
 const bool CtrlrLuaMethodCodeEditor::isMouseOverUrl(CodeDocument::Position& position, String* url)

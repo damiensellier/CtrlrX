@@ -46,6 +46,92 @@
 
 #include "luabind/class_info.hpp"
 #include "CtrlrInlineUtilitiesGUI.h"
+#include "CtrlrLua/MethodEditor/CtrlrLuaPanelScriptWatcher.h"
+#include "CtrlrLua/MethodEditor/CtrlrLuaWorkspaceSync.h"
+#include "CtrlrLua/MethodEditor/CtrlrLuaMethodEditor.h"
+#include "CtrlrLua/MethodEditor/CtrlrLuaMethodEditArea.h"
+#include "CtrlrLua/MethodEditor/CtrlrLuaMethodCodeEditor.h"
+
+namespace
+{
+// The Lua managers whose panel has external editing on. One list for the process: plugin
+// instances in one host share it, and two of them must not write one scripts folder. Message
+// thread only.
+Array<CtrlrLuaManager *> &workspaceUsers()
+{
+	static Array<CtrlrLuaManager *> users;
+	return (users);
+}
+
+// A Lua name: letters, digits and _, not a digit first, not a keyword. A method's name is the name
+// of its function.
+bool isLuaName(const String &name)
+{
+	static const StringArray keywords { "and", "break", "do", "else", "elseif", "end", "false", "for", "function", "goto", "if",
+										"in", "local", "nil", "not", "or", "repeat", "return", "then", "true", "until", "while" };
+
+	return (name.isNotEmpty()
+			&& name.containsOnly("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789")
+			&& !CharacterFunctions::isDigit(name[0])
+			&& !keywords.contains(name));
+}
+
+void collectWorkspaceLinks(CtrlrLuaManager &manager, const ValueTree &parent, Array<ValueTree> &out)
+{
+	for (int i = 0; i < parent.getNumChildren(); i++)
+	{
+		const ValueTree child = parent.getChild(i);
+		if (manager.isWorkspaceLink(child))
+			out.add(child);
+		else if (child.hasType(Ids::luaMethodGroup))
+			collectWorkspaceLinks(manager, child, out);
+	}
+}
+
+// The group whose folder is `folder` (the exporter's folder names), made where missing. Invalid
+// for a folder in the Built-In group's place: that group takes no files.
+ValueTree getOrMakeGroupForFolder(CtrlrLuaManager &manager, ValueTree root, const File &folder)
+{
+	const File workspace = manager.getWorkspaceInUse();
+	if (folder == workspace)
+		return (root);
+
+	StringArray parts = StringArray::fromTokens(folder.getRelativePathFrom(workspace), "/\\", "");
+	parts.removeEmptyStrings();
+
+	ValueTree current = root;
+
+	for (const auto &part : parts)
+	{
+		ValueTree next;
+
+		for (int i = 0; i < current.getNumChildren() && !next.isValid(); i++)
+		{
+			const ValueTree child = current.getChild(i);
+			const String name = CtrlrLuaManager::getWorkspaceFolderName(child.getProperty(Ids::name).toString());
+
+			if (child.hasType(Ids::luaMethodGroup) && (File::areFileNamesCaseSensitive() ? name == part : name.equalsIgnoreCase(part)))
+				next = child;
+		}
+
+		if (!next.isValid())
+		{
+			if (current == root && part.equalsIgnoreCase("Built-In"))
+				return (ValueTree());
+
+			next = manager.getMethodManager().getDefaultGroupTree(part);
+			current.addChild(next, -1, nullptr);
+		}
+
+		if (CtrlrLuaMethodManager::isInBuiltInGroup(next))
+			return (ValueTree());
+
+		current = next;
+	}
+
+	return (current);
+}
+}
 
 CtrlrLuaManager::CtrlrLuaManager(CtrlrPanel& _owner)
 	: owner(_owner),
@@ -98,6 +184,12 @@ CtrlrLuaManager::~CtrlrLuaManager()
 	// Added v8.0.100. Drops the Lua callbacks that dialogs still wait to call, while the state is open.
 	pendingCallbacks.reset();
 
+	// The watcher and the sync call into the method manager: they go first.
+	workspaceSync.reset();
+	scriptWatcher.reset();
+	workspaceUsers().removeAllInstancesOf(this);
+	workspaceLock.reset();
+
 	deleteAndZero(methodManager);
 
 	if (luaState)
@@ -140,6 +232,446 @@ void CtrlrLuaManager::createLuaState()
 int CtrlrLuaManager::getNumPendingCallbacks() const
 {
 	return pendingCallbacks != nullptr ? pendingCallbacks->size() : 0;
+}
+
+// Added v8.0.100. External editing, after John Goodland (his v8.67 to v8.73): the panel's methods
+// live as .lua files in <CtrlrX settings folder>/<panelUID>/scripts/, next to the panel's
+// resources, so an external editor can work on them.
+File CtrlrLuaManager::getPanelWorkspaceDir()
+{
+	return (owner.getPanelDirectory().getChildFile("scripts"));
+}
+
+void CtrlrLuaManager::setExternalScriptSyncEnabled(const bool enabled)
+{
+	if (enabled)
+	{
+		if (workspaceInUse != File())
+			return;
+
+		const File workspace = getPanelWorkspaceDir();
+
+		// Copies of one panel share its panelUID, so they would share the folder: the second one
+		// is refused.
+		for (auto *other : workspaceUsers())
+		{
+			if (other != this && other->getWorkspaceInUse() == workspace)
+			{
+				AW::showMessageBox(MessageBoxIconType::WarningIcon, "External editing",
+								   "Another open panel with the same panel UID uses this scripts folder already:\n"
+								   + workspace.getFullPathName()
+								   + "\n\nSwitch external editing off in that panel first.");
+				owner.setProperty(Ids::ctrlrLuaExternalEditorEnabled, false, false);
+				return;
+			}
+		}
+
+		// The list above is one process. A plugin host may run each instance in a process of its
+		// own: a lock on the folder's name covers those. It is taken after the list, because the
+		// lock is per process on Linux and macOS (and per thread on Windows).
+		auto lock = std::make_unique<InterProcessLock>(getWorkspaceLockName(workspace));
+		if (!lock->enter(0))
+		{
+			AW::showMessageBox(MessageBoxIconType::WarningIcon, "External editing",
+							   "A panel with the same panel UID in another CtrlrX (a plugin instance or the standalone) uses this scripts folder already:\n"
+							   + workspace.getFullPathName()
+							   + "\n\nSwitch external editing off in that panel first.");
+			owner.setProperty(Ids::ctrlrLuaExternalEditorEnabled, false, false);
+			return;
+		}
+		workspaceLock = std::move(lock);
+
+		StringArray notes;
+		const Result exported = owner.exportMethodsToWorkspace(workspace, &notes);
+
+		workspaceInUse = workspace;
+		workspaceUID = owner.getProperty(Ids::panelUID).toString();
+		workspaceUsers().addIfNotAlreadyThere(this);
+
+		if (exported.failed())
+		{
+			AW::showMessageBox(MessageBoxIconType::WarningIcon, "External editing",
+							   "Could not write the Lua methods to files:\n" + exported.getErrorMessage());
+			owner.setProperty(Ids::ctrlrLuaExternalEditorEnabled, false, false); // the methods written so far come back
+			return;
+		}
+
+		scriptWatcher = std::make_unique<CtrlrLuaPanelScriptWatcher>(workspace, [this](const File &changedFile) {
+			reloadScriptFromDisk(changedFile);
+		});
+		workspaceSync = std::make_unique<CtrlrLuaWorkspaceSync>(*this, luaManagerTree.getChildWithName(Ids::luaManagerMethods));
+
+		if (notes.size() > 0)
+			AW::showMessageBox(MessageBoxIconType::InfoIcon, "External editing", notes.joinIntoString("\n"));
+	}
+	else
+	{
+		workspaceSync.reset(); // first: the code coming back below is no tree change to follow
+		scriptWatcher.reset();
+		workspaceUsers().removeAllInstancesOf(this);
+		workspaceLock.reset();
+		workspaceInUse = File();
+		workspaceUID.clear();
+
+		// The code comes back into the panel; the files stay where they are.
+		StringArray missing;
+		if (owner.inlineExternalLuaMethods(luaManagerTree.getChildWithName(Ids::luaManagerMethods), &missing) > 0)
+			owner.luaManagerChanged();
+
+		if (missing.size() > 0)
+		{
+			AW::showMessageBox(MessageBoxIconType::WarningIcon, "External editing switched off",
+							   "These methods had no script file and no copy in the panel, so they are empty now:\n\n"
+							   + missing.joinIntoString("\n"));
+		}
+	}
+}
+
+// A script file changed outside CtrlrX: its method takes the new code and is compiled, and its
+// open tab shows the code, unless the tab has unsaved changes. A file gone from the folder takes
+// its method away, as Delete in the Lua editor does.
+void CtrlrLuaManager::reloadScriptFromDisk(const File &changedFile)
+{
+	CtrlrLuaMethodManager &methods = getMethodManager();
+	CtrlrLuaMethod *method = nullptr;
+
+	for (int i = 0; i < methods.getNumMethods(); i++)
+	{
+		CtrlrLuaMethod *candidate = methods.getMethodByIndex(i);
+		if (candidate != nullptr && candidate->isSourceInFile() && candidate->getSourceFile() == changedFile)
+		{
+			method = candidate;
+			break;
+		}
+	}
+
+	if (method == nullptr)
+		return;
+
+	CtrlrLuaMethodEditor *editor = methods.getMethodEditor();
+
+	if (!changedFile.existsAsFile())
+	{
+		methods.removeMethod(method->getUuid()); // closes its tab
+		owner.luaManagerChanged();
+
+		if (editor != nullptr)
+			editor->updateRootItem();
+		return;
+	}
+
+	method->reload();
+
+	if (editor != nullptr)
+	{
+		CtrlrLuaMethodCodeEditor *tab = method->getCodeEditor();
+		if (tab != nullptr && !tab->reloadFromMethod())
+		{
+			editor->getMethodEditArea()->insertOutput(changedFile.getFileName() + " changed on disk, but its tab has unsaved changes and keeps them. "
+													  "Save the tab to keep its code, or close it without saving to see the file.\n",
+													  Colours::darkred);
+		}
+		editor->getMethodEditArea()->insertOutput(method->getLastError());
+		editor->updateTabs();
+	}
+}
+
+// The panelUID names the scripts folder: a new UID while external editing is on would leave the
+// links in the old folder. The panel calls this after its UID changed. With external editing on,
+// the old UID comes back at once and the user is asked: OK switches external editing off (the code
+// comes back into the panel) and then sets the new UID; Cancel keeps the old one. Returns true when
+// the panel must not act on the change (it was taken back, or it is the taking back).
+bool CtrlrLuaManager::holdPanelUIDChange()
+{
+	if (restoringUID)
+		return (true);
+
+	const String newUID = owner.getProperty(Ids::panelUID).toString();
+	if (workspaceInUse == File() || newUID == workspaceUID)
+		return (false);
+
+	{
+		const ScopedValueSetter<bool> restoring(restoringUID, true);
+		owner.setProperty(Ids::panelUID, workspaceUID, false);
+	}
+
+	WeakReference<CtrlrPanel> panel(&owner);
+	AW::showOkCancelBox(MessageBoxIconType::QuestionIcon, "Change the panel UID",
+						"External editing is on. Its scripts folder is named after the panel UID:\n"
+						+ workspaceInUse.getFullPathName()
+						+ "\n\nOK switches external editing off (the code comes back into the panel, the files stay) "
+						  "and then changes the UID. Cancel keeps the UID.",
+						"OK", "Cancel", nullptr, [panel, newUID](bool ok) {
+							if (panel == nullptr || !ok)
+								return;
+							panel->setProperty(Ids::ctrlrLuaExternalEditorEnabled, false, false);
+							panel->setProperty(Ids::panelUID, newUID, false);
+						});
+	return (true);
+}
+
+void CtrlrLuaManager::scriptFileWritten(const File &file)
+{
+	if (scriptWatcher != nullptr)
+		scriptWatcher->fileWritten(file);
+}
+
+// A group's folder name in the scripts folder: the name without the characters a file name can't
+// have, and without dots and spaces at the end (Windows drops them). Empty when nothing is left,
+// or for "." and "..": such a group has no folder, and its methods stay in the panel.
+String CtrlrLuaManager::getWorkspaceFolderName(const String &groupName)
+{
+	return (File::createLegalFileName(groupName).trim().trimCharactersAtEnd(". "));
+}
+
+// The folder of a group (or of the method tree's root) in the scripts folder, as the exporter
+// lays it out. None while external editing is off, for the Built-In group, or when a group on the
+// way has no folder name.
+File CtrlrLuaManager::getWorkspaceFolderFor(const ValueTree &groupOrRoot)
+{
+	if (workspaceInUse == File() || CtrlrLuaMethodManager::isInBuiltInGroup(groupOrRoot))
+		return (File());
+
+	StringArray folders;
+	ValueTree node = groupOrRoot;
+
+	for (; node.isValid() && !node.hasType(Ids::luaManagerMethods); node = node.getParent())
+	{
+		const String folder = node.hasType(Ids::luaMethodGroup) ? getWorkspaceFolderName(node.getProperty(Ids::name).toString()) : String();
+		if (folder.isEmpty())
+			return (File());
+
+		folders.insert(0, folder);
+	}
+
+	if (!node.isValid())
+		return (File()); // not in the method tree
+
+	File folder = workspaceInUse;
+	for (const auto &name : folders)
+		folder = folder.getChildFile(name);
+
+	return (folder);
+}
+
+// Where a method's file belongs: <group folder>/<method>.lua. None when the group has no folder,
+// or the method's name can't be a file name (the exporter keeps such a method in the panel).
+File CtrlrLuaManager::getWorkspaceFileFor(const ValueTree &method)
+{
+	const String name = method.getProperty(Ids::luaMethodName).toString();
+	if (!method.hasType(Ids::luaMethod) || name.isEmpty() || File::createLegalFileName(name) != name)
+		return (File());
+
+	const File folder = getWorkspaceFolderFor(method.getParent());
+	return (folder == File() ? File() : folder.getChildFile(name + ".lua"));
+}
+
+// True for a method whose code is in a file of the scripts folder. Files elsewhere (Convert to
+// files) are not part of external editing.
+bool CtrlrLuaManager::isWorkspaceLink(const ValueTree &method)
+{
+	return (workspaceInUse != File()
+			&& method.hasType(Ids::luaMethod)
+			&& (int)method.getProperty(Ids::luaMethodSource) == (int)CtrlrLuaMethod::codeInFile
+			&& owner.getLuaMethodSourceFile(&method).isAChildOf(workspaceInUse));
+}
+
+// The file of a deleted method goes too, else the next scan would import it again.
+void CtrlrLuaManager::deleteWorkspaceFile(const File &file)
+{
+	if (workspaceInUse == File() || !file.isAChildOf(workspaceInUse))
+		return;
+
+	file.deleteFile();
+	removeEmptyWorkspaceFolders(file.getParentDirectory());
+}
+
+// Removes `folder` if nothing is left in it, then each parent that is empty then, up to the
+// scripts folder (which stays). With alsoSubfolders, the empty folders inside it go first (the
+// folders of a removed group's groups). A folder with any file in it stays.
+void CtrlrLuaManager::removeEmptyWorkspaceFolders(const File &folder, const bool alsoSubfolders)
+{
+	if (workspaceInUse == File() || !folder.isAChildOf(workspaceInUse))
+		return;
+
+	if (alsoSubfolders)
+	{
+		for (const auto &sub : folder.findChildFiles(File::findDirectories, false))
+			removeEmptyWorkspaceFolders(sub, true);
+	}
+
+	for (File dir = folder; dir.isAChildOf(workspaceInUse); dir = dir.getParentDirectory())
+	{
+		if (dir.isDirectory())
+		{
+			if (dir.getNumberOfChildFiles(File::findFilesAndDirectories) > 0)
+				break;
+
+			dir.deleteFile();
+		}
+	}
+}
+
+// The name of the lock on a scripts folder, the same in every process.
+String CtrlrLuaManager::getWorkspaceLockName(const File &workspace)
+{
+	return ("CtrlrX-scripts-" + String::toHexString(workspace.getFullPathName().hashCode64()));
+}
+
+// The files in the way when `node` (a method or a group) moves under `newParent`, or a group is
+// renamed to `newGroupName`: the files its workspace links would move to that exist already.
+// The Lua editor refuses such a move or rename, so the tree and the folder stay in step.
+StringArray CtrlrLuaManager::getWorkspaceMoveClashes(const ValueTree &node, const ValueTree &newParent, const String &newGroupName)
+{
+	StringArray clashes;
+	const File base = getWorkspaceFolderFor(newParent);
+	if (base == File())
+		return (clashes); // no folder there: nothing moves on disk
+
+	std::function<void (const ValueTree &, const File &)> visit = [&](const ValueTree &n, const File &folder)
+	{
+		if (n.hasType(Ids::luaMethod))
+		{
+			const File current = owner.getLuaMethodSourceFile(&n);
+			const File target = folder.getChildFile(n.getProperty(Ids::luaMethodName).toString() + ".lua");
+			if (isWorkspaceLink(n) && target != current && target.exists())
+				clashes.add(target.getFullPathName());
+		}
+		else if (n.hasType(Ids::luaMethodGroup))
+		{
+			for (int i = 0; i < n.getNumChildren(); i++)
+			{
+				const ValueTree child = n.getChild(i);
+				const String name = getWorkspaceFolderName(child.getProperty(Ids::name).toString());
+				if (child.hasType(Ids::luaMethod))
+					visit(child, folder);
+				else if (name.isNotEmpty())
+					visit(child, folder.getChildFile(name));
+			}
+		}
+	};
+
+	if (node.hasType(Ids::luaMethodGroup))
+	{
+		const String name = getWorkspaceFolderName(newGroupName.isNotEmpty() ? newGroupName : node.getProperty(Ids::name).toString());
+		if (name.isNotEmpty())
+			visit(node, base.getChildFile(name));
+	}
+	else
+	{
+		visit(node, base);
+	}
+
+	return (clashes);
+}
+
+// Panel > Scan workspace for new files, after John Goodland (his v8.68 and later). Methods whose
+// file in the scripts folder is gone are removed; .lua files that no method uses are added, in the
+// group that matches their folder (made if needed). A file is skipped when its name is not a Lua
+// name, when a method of that name exists, or when it is in a Built-In folder.
+void CtrlrLuaManager::scanAndImportNewFilesFromWorkspace()
+{
+	const String title = "Scan workspace";
+
+	if (workspaceInUse == File())
+	{
+		AW::showMessageBox(MessageBoxIconType::WarningIcon, title, "External editing is off for this panel.");
+		return;
+	}
+
+	if (!workspaceInUse.isDirectory())
+	{
+		AW::showMessageBox(MessageBoxIconType::WarningIcon, title, "The scripts folder is not there:\n" + workspaceInUse.getFullPathName());
+		return;
+	}
+
+	CtrlrLuaMethodManager &methods = getMethodManager();
+	CtrlrLuaMethodEditor *editor = methods.getMethodEditor();
+	ValueTree root = luaManagerTree.getChildWithName(Ids::luaManagerMethods);
+
+	Array<ValueTree> links;
+	collectWorkspaceLinks(*this, root, links);
+
+	// 1. Links to files that are gone. The watcher does the same after two looks.
+	int removed = 0;
+	Array<File> linkedFiles;
+
+	for (auto &m : links)
+	{
+		const File file = owner.getLuaMethodSourceFile(&m);
+		if (file.existsAsFile())
+		{
+			linkedFiles.add(file);
+			continue;
+		}
+
+		methods.removeMethod(Uuid(m.getProperty(Ids::uuid).toString())); // closes its tab
+		removed++;
+	}
+
+	// 2. Files that no method uses.
+	Array<File> found = workspaceInUse.findChildFiles(File::findFiles, true, "*.lua");
+	found.sort();
+
+	int added = 0;
+	StringArray skipped;
+
+	for (const auto &file : found)
+	{
+		if (linkedFiles.contains(file))
+			continue;
+
+		const String name = file.getFileNameWithoutExtension();
+		const String where = file.getRelativePathFrom(workspaceInUse);
+
+		if (!isLuaName(name))
+		{
+			skipped.add(where + " (the file name is not a Lua name)");
+			continue;
+		}
+
+		if (methods.getMethodByName(name) != nullptr)
+		{
+			skipped.add(where + " (a method of that name exists)");
+			continue;
+		}
+
+		ValueTree group = getOrMakeGroupForFolder(*this, root, file.getParentDirectory());
+		if (!group.isValid())
+		{
+			skipped.add(where + " (the Built-In group takes no files)");
+			continue;
+		}
+
+		// The path is stored absolute, as the exporter stores it.
+		ValueTree method = methods.getDefaultMethodTree(file, Uuid());
+		method.setProperty(Ids::luaMethodSourcePath, file.getFullPathName(), nullptr);
+		group.addChild(method, -1, nullptr);
+		scriptFileWritten(file);
+		added++;
+	}
+
+	if (added > 0 || removed > 0)
+		owner.luaManagerChanged();
+
+	if (editor != nullptr)
+		editor->updateRootItem();
+
+	String message = (added > 0 || removed > 0) ? String() : String("No new script files.\n\n");
+	if (added > 0)
+		message << "Added: " << added << " method(s) from new files\n";
+	if (removed > 0)
+		message << "Removed: " << removed << " method(s) whose file is gone\n";
+	if (added > 0 || removed > 0)
+		message << "\n";
+
+	message << "Folder: " << workspaceInUse.getFullPathName() << "\n"
+			<< "Lua files: " << found.size() << ", skipped: " << skipped.size();
+
+	if (skipped.size() > 0)
+		message << "\n\nNot added:\n" << skipped.joinIntoString("\n");
+
+	AW::showMessageBox(MessageBoxIconType::InfoIcon, title, message);
 }
 
 void CtrlrLuaManager::createLuaStateAudio()

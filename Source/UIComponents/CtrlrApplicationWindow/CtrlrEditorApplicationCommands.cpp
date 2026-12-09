@@ -32,6 +32,8 @@ void CtrlrEditor::getAllCommands (Array< CommandID > &commands)
 								doPanelMode,
 								doPanelLock,
 								doPanelDisableCombosOnEdit,
+								doPanelToggleExternalLuaEdit,
+								doPanelScanExternalFolder,
 								doSendSnapshot,
 								doRefreshDeviceList,
 								showLuaEditor,
@@ -308,6 +310,24 @@ void CtrlrEditor::getCommandInfo (CommandID commandID, ApplicationCommandInfo &r
 			{
 				result.setTicked ((bool)getActivePanelEditor()->getProperty(Ids::uiPanelDisableCombosOnEdit));
 			}
+			break;
+
+		case doPanelToggleExternalLuaEdit:
+			result.setInfo ("External Lua editing", "Edit the panel's Lua methods as files, in another editor", panelCategory, 0);
+			result.setActive (isPanelActive());
+			if (isPanelActive())
+			{
+				result.setTicked ((bool)getActivePanel()->getProperty(Ids::ctrlrLuaExternalEditorEnabled));
+			}
+			break;
+
+		case doPanelScanExternalFolder:
+			result.setInfo ("Scan workspace for new files", "Add the new .lua files of the panel's scripts folder as methods", panelCategory, 0);
+			if (!isRestricted())
+			{
+				result.addDefaultKeypress ('n', ModifierKeys::altModifier);
+			}
+			result.setActive (isPanelActive() && (bool)getActivePanel()->getProperty(Ids::ctrlrLuaExternalEditorEnabled));
 			break;
 
 		case showLuaEditor:

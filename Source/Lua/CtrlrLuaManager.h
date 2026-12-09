@@ -14,6 +14,8 @@ class CtrlrLuaUtils;
 class CtrlrLuaMultiTimer;
 class CtrlrLuaDebugger;
 class CtrlrLuaPendingCallbacks;
+class CtrlrLuaPanelScriptWatcher;
+class CtrlrLuaWorkspaceSync;
 
 class CtrlrLuaManager : public ValueTree::Listener
 {
@@ -59,6 +61,25 @@ class CtrlrLuaManager : public ValueTree::Listener
 		const bool isLuaDisabled();
 		int getNumPendingCallbacks() const;
 
+		// External editing (panel property ctrlrLuaExternalEditorEnabled)
+		File getPanelWorkspaceDir();
+		void setExternalScriptSyncEnabled (const bool enabled);
+		const File &getWorkspaceInUse() const				{ return (workspaceInUse); }
+		CtrlrLuaPanelScriptWatcher *getScriptWatcher()		{ return (scriptWatcher.get()); }
+		void reloadScriptFromDisk (const File &changedFile);
+		void scriptFileWritten (const File &file);
+		bool holdPanelUIDChange();
+		CtrlrLuaWorkspaceSync *getWorkspaceSync()			{ return (workspaceSync.get()); }
+		static String getWorkspaceFolderName (const String &groupName);
+		File getWorkspaceFolderFor (const ValueTree &groupOrRoot);
+		File getWorkspaceFileFor (const ValueTree &method);
+		bool isWorkspaceLink (const ValueTree &method);
+		void deleteWorkspaceFile (const File &file);
+		void removeEmptyWorkspaceFolders (const File &folder, const bool alsoSubfolders = false);
+		void scanAndImportNewFilesFromWorkspace();
+		StringArray getWorkspaceMoveClashes (const ValueTree &node, const ValueTree &newParent, const String &newGroupName = String());
+		static String getWorkspaceLockName (const File &workspace);
+
 	private:
 		JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CtrlrLuaManager);
 		CtrlrLuaMethodManager *methodManager;
@@ -74,6 +95,12 @@ class CtrlrLuaManager : public ValueTree::Listener
 		CtrlrLuaDebugger *ctrlrLuaDebugger;
 		LAudioFormatManager *luaAudioFormatManager;
 		std::unique_ptr<CtrlrLuaPendingCallbacks> pendingCallbacks;
+		File workspaceInUse; // the scripts folder while external editing is on, else empty
+		std::unique_ptr<CtrlrLuaPanelScriptWatcher> scriptWatcher;
+		std::unique_ptr<CtrlrLuaWorkspaceSync> workspaceSync;
+		std::unique_ptr<InterProcessLock> workspaceLock; // the scripts folder, against other processes (plugin hosts that run each instance alone)
+		String workspaceUID;		// the panelUID that names workspaceInUse
+		bool restoringUID = false;
 };
 
 #endif

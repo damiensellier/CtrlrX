@@ -312,7 +312,23 @@ XmlElement *CtrlrManager::saveState()
 				}
 			}
 		}
-		return (managerTree.createXml().release());
+		// Updated v8.0.100. A panel with external editing on is saved as Save writes it: the code
+		// inline and the flag gone, so a project holds its code. The panel itself stays linked.
+		ValueTree state = managerTree;
+		for (int i=0; i<getNumPanels(); i++)
+		{
+			CtrlrPanel *panel = getPanel (i);
+			const int index = panel != nullptr ? managerTree.indexOf (panel->getPanelTree()) : -1;
+
+			if (index >= 0 && (bool)panel->getProperty (Ids::ctrlrLuaExternalEditorEnabled))
+			{
+				if (state == managerTree)
+					state = managerTree.createCopy();
+				state.removeChild (index, nullptr);
+				state.addChild (panel->getPortablePanelTree(), index, nullptr);
+			}
+		}
+		return (state.createXml().release());
 	}
 	else
 	{

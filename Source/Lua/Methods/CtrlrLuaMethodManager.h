@@ -44,6 +44,7 @@ class CtrlrLuaMethodManager : public ValueTree::Listener
 		void setEditedMethod(const Uuid &methodUid);
 		void setEditedMethod(const String &methodName);
 		void setMethodEditor(CtrlrLuaMethodEditor *_currentMethodEditor);
+		CtrlrLuaMethodEditor *getMethodEditor();
 		const String getTemplateForProperty(const String &methodName, const String &propertyName);
 		void valueTreePropertyChanged (ValueTree &treeWhosePropertyHasChanged, const Identifier &property);
 		void valueTreeChildrenChanged (ValueTree &treeWhoseChildHasChanged){}
@@ -65,6 +66,8 @@ class CtrlrLuaMethodManager : public ValueTree::Listener
 		ValueTree getDefaultMethodTree(const String &methodName, const String &methodCode, const String &methodProperty, const Uuid methodUuid);
 		ValueTree getDefaultMethodTree(const File &methodFileSource, const Uuid methodUuid);
 		static bool isValidMethodName(const String &methodName);
+		static bool isInBuiltInGroup(ValueTree node);
+		static void collectMethodUuids(const ValueTree &parent, Array<Uuid> &out);
 		int getNumUtilities();
 		String getUtilityCode(const int index);
 		String getUtilityName(const int index);

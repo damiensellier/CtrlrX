@@ -45,6 +45,7 @@ class CtrlrLuaMethod : public ValueTree::Listener
 		ValueTree &getMethodTree()											{ return (methodTree); }
 		Uuid getUuid();
 		const String getCode();
+		void reload()														{ setCodeInternal (getCode()); } // Added v8.0.100. Compile again, from the file for a method in a file
 		const AttributedString getLastError()								{ return (errorString); }
 		bool isSourceInFile();
 		const File getSourceFile();

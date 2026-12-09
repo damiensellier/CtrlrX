@@ -9,11 +9,14 @@
 > - You write **methods** and attach them to **callbacks** (value change, MIDI received, paint…).
 > - Inside a method you have ready-made globals: `panel`, `utils`, `timer`, `devices`, and more.
 > - This page teaches the language; the [API Reference](02-lua-reference.md) lists what CtrlrX exposes.
+> - **Panel → External Lua editing** puts the methods in `.lua` files, so you can edit them in an
+>   editor such as VS Code.
 
 ## Contents
 
 - [Why Lua, and which version](#why-lua-and-which-version)
 - [How Lua fits into CtrlrX](#how-lua-fits-into-ctrlrx)
+- [Editing methods in another editor](#editing-methods-in-another-editor)
 - [Lua in 10 minutes (for programmers)](#lua-in-10-minutes-for-programmers)
 - [A few CtrlrX-specific habits](#a-few-ctrlrx-specific-habits)
 - [Sending MIDI from a method (using variables)](#sending-midi-from-a-method-using-variables)
@@ -79,6 +82,53 @@ parameter list — if you need different data, get it inside the body (e.g. `pan
 > [Callback hooks](02-lua-reference.md#callback-hooks); the wiring UI is walked through in
 > [Chapter 7](../07-making-responsive.md). Output and errors show in the
 > [Lua console](../09-debugging.md).
+
+## Editing methods in another editor
+
+You can edit a panel's methods as `.lua` files in another editor, for example VS Code, with its
+search, its Git support and its Lua extensions.
+
+**Steps**
+1. Choose **Panel → External Lua editing**. CtrlrX writes each method to a file in the panel's
+   **scripts folder** and shows where that folder is. The path is also on the clipboard.
+2. Open the folder in your editor. Each method is a file `<method>.lua`, and each group of the
+   LUA Editor's method list is a folder.
+3. Edit and save a file. Within a second CtrlrX compiles it, and the method's tab in the LUA Editor
+   shows the new code. Errors show in the LUA Editor's output, as when you save there.
+
+The scripts folder is named after the panel's UID: `<panel UID>/scripts`, next to CtrlrX's settings.
+In the method list a file of the scripts folder has a **link** icon.
+
+| You do this | CtrlrX does this |
+|---|---|
+| Save a file in your editor | Compiles it; an open tab shows the new code (a tab with changes you didn't save keeps them, and the output says so) |
+| Add a `.lua` file or a folder | Nothing yet: choose **Panel → Scan workspace for new files** (**Alt+N**, also in the LUA Editor; a plugin host may take the key, then use the menu). Each new file becomes a method, in the group named like its folder |
+| Delete a file | Removes its method (after two looks, about two seconds) |
+| Add, move or delete a method, or rename or delete a group, in the LUA Editor | Writes, moves or deletes the files. A move or rename that would put a file where another file is already is refused, and the message names that file |
+| Save the panel | Saves the code **in the panel file**, with external editing off |
+
+> ⚠️ Gotcha: a saved panel doesn't remember external editing. This keeps the panel file complete,
+> also on a computer without the scripts folder. After you open the panel again, choose
+> **Panel → External Lua editing** again. The files that are still there are used again if their
+> code is the same; a file with other code is kept as `<method>.lua.bak`.
+
+Some methods stay in the panel, and the message when you switch it on lists them:
+
+- the methods of the **Built-In** group. These are CtrlrX's own utilities: read only, shown in grey;
+- a method whose name can't be a file name;
+- on Windows and macOS, a method whose name differs from another one only in upper and lower case
+  (`helper` and `Helper` would be one file).
+
+The scan skips a file whose name is not a Lua name (`my-script.lua`, `2fast.lua`), a file named like
+an existing method, and files in a `Built-In` folder. Its message lists them.
+
+Choose **Panel → External Lua editing** again to switch it off: the code of the files comes back
+into the panel. The files stay in the folder.
+
+> 💡 Tip: copies of one panel have the same UID, so they would share one scripts folder. CtrlrX
+> refuses to switch on external editing in the second one while the first one uses the folder,
+> also when the first one runs in another CtrlrX (the standalone, or a plugin that the host runs on
+> its own). To work on a copy, give it a new UID first (**File → Export → Re-generate UID**).
 
 ## Lua in 10 minutes (for programmers)
 

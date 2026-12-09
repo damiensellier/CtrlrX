@@ -205,7 +205,7 @@ void CtrlrLuaMethodEditArea::closeTabWithMethod(const ValueTree &item)
 	for (int i=0; i<upperTabs->getNumTabs(); i++)
 	{
 		CtrlrLuaMethodCodeEditor *ed = dynamic_cast<CtrlrLuaMethodCodeEditor*>(upperTabs->getTabContentComponent(i));
-		if (ed != nullptr)
+		if (ed != nullptr && ed->getMethod() != nullptr) // a tab can outlive its method (a drag makes a new one)
 		{
 			if (ed->getMethod()->getUuid() == item.getProperty(Ids::uuid).toString())
 			{

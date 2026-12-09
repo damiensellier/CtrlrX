@@ -359,6 +359,13 @@ Result CtrlrPanel::restoreState (const ValueTree &savedState)
 
 	setRestoreState (false);
 
+	// Added v8.0.100. External editing starts after the load: the panel's own panelUID names the
+	// scripts folder, and the properties above came in any order.
+	if ((bool)getProperty (Ids::ctrlrLuaExternalEditorEnabled))
+	{
+		ctrlrLuaManager->setExternalScriptSyncEnabled (true);
+	}
+
 	if (owner.getInstanceMode() == InstanceMulti)
 	{
 		bootstrapPanel();
@@ -861,7 +868,17 @@ void CtrlrPanel::valueTreePropertyChanged (ValueTree &treeWhosePropertyHasChange
 	}
 	else if (property == Ids::panelUID)
 	{
-		resourceManager.panelUIDChanged();
+		if (getRestoreState() || ctrlrLuaManager == nullptr || !ctrlrLuaManager->holdPanelUIDChange()) // Added v8.0.100. Waits while external editing is on
+		{
+			resourceManager.panelUIDChanged();
+		}
+	}
+	else if (property == Ids::ctrlrLuaExternalEditorEnabled)
+	{
+		if (!getRestoreState() && ctrlrLuaManager)
+		{
+			ctrlrLuaManager->setExternalScriptSyncEnabled ((bool)getProperty (property));
+		}
 	}
 	else if (property == Ids::panelMidiGlobalDelay)
 	{

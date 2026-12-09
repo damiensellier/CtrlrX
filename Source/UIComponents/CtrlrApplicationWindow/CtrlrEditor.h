@@ -72,6 +72,8 @@ class CtrlrEditor  : public AudioProcessorEditor,
 			doPanelMode					= 0x300a,
 			doPanelLock					= 0x300b,
 			doPanelDisableCombosOnEdit	= 0x3027,
+			doPanelToggleExternalLuaEdit	= 0x300d, // Added v8.0.100. External editing (John Goodland's command IDs)
+			doPanelScanExternalFolder		= 0x300e,
 			doSendSnapshot				= 0x300c,
 			doRefreshDeviceList			= 0x200b,
 			showLuaEditor				= 0x3011,

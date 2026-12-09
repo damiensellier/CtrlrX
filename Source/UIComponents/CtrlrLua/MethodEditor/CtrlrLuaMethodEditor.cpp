@@ -148,6 +148,11 @@ void CtrlrLuaMethodEditor::resized()
 
 bool CtrlrLuaMethodEditor::keyPressed (const KeyPress& key, Component* originatingComponent)
 {
+    if (scanKeyPressed (key))
+    {
+        return (true);
+    }
+
     const auto modifiers = key.getModifiers();
 
     // Updated v8.0.100 Windows reports letter keys in upper case, Linux/X11 in lower case, so on
@@ -228,6 +233,22 @@ bool CtrlrLuaMethodEditor::keyPressed (const KeyPress& key, Component* originati
     }
 
     return false;
+}
+
+// Added v8.0.100. Alt+N scans the scripts folder (as in the main window) while external editing
+// is on. The code editor asks too, except on macOS, where Option+N types a character.
+bool CtrlrLuaMethodEditor::scanKeyPressed (const KeyPress &key)
+{
+    const ModifierKeys mods = key.getModifiers();
+    if (!mods.isAltDown() || mods.isCommandDown() || mods.isCtrlDown() || mods.isShiftDown()
+        || (key.getKeyCode() != 'n' && key.getKeyCode() != 'N')
+        || owner.getCtrlrLuaManager().getWorkspaceInUse() == File())
+    {
+        return (false);
+    }
+
+    owner.getCtrlrLuaManager().scanAndImportNewFilesFromWorkspace();
+    return (true);
 }
 
 void CtrlrLuaMethodEditor::highlightCode (const String &methodName, const int lineNumber)
@@ -611,7 +632,14 @@ void CtrlrLuaMethodEditor::removeGroup(ValueTree parentGroup)
 
     if (parentGroup.getNumChildren() > 0)
     {
-        AW::showOkCancelBox (AlertWindow::QuestionIcon, "Are you sure?", "Remove group: "+parentGroup.getProperty(Ids::name).toString()+" ?", "Yes", "No", this, remove);
+        String question = "Remove group: "+parentGroup.getProperty(Ids::name).toString()+" ?";
+        const File folder = owner.getCtrlrLuaManager().getWorkspaceFolderFor (parentGroup);
+        if (folder.isDirectory())
+        {
+            question << "\n\nThe files of its methods in the scripts folder are deleted too:\n" << folder.getFullPathName();
+        }
+
+        AW::showOkCancelBox (AlertWindow::QuestionIcon, "Are you sure?", question, "Yes", "No", this, remove);
     }
     else
     {
@@ -633,7 +661,7 @@ void CtrlrLuaMethodEditor::renameGroup(ValueTree parentGroup)
         if (safeThis == nullptr)
             return;
 
-        if (result)
+        if (result && !refusedForWorkspaceClash (parentGroup, parentGroup.getParent(), w.getTextEditorContents("name")))
         {
             parentGroup.setProperty (Ids::name, w.getTextEditorContents("name"), nullptr);
             updateRootItem();
@@ -1049,11 +1077,15 @@ const AttributedString CtrlrLuaMethodEditor::getDisplayString(const ValueTree &i
     Font fSmallItalic = Font(10.0f, Font::italic);
 	// Font fSmallItalic = Font("<Monospaced>", 10.0f, Font::italic);
     
+    const bool builtIn = CtrlrLuaMethodManager::isInBuiltInGroup (item); // Added v8.0.100. Read only, in grey (John Goodland's v8.67)
+
     if (item.getType () == Ids::luaMethod)
     {
         Colour text;
 
-        if ((bool)item.getProperty(Ids::luaMethodValid) == false)
+        if (builtIn)
+            text = Colours::grey;
+        else if ((bool)item.getProperty(Ids::luaMethodValid) == false)
             text = Colours::red;
         else
             text = Colours::black;
@@ -1076,8 +1108,8 @@ const AttributedString CtrlrLuaMethodEditor::getDisplayString(const ValueTree &i
     if (item.getType() == Ids::luaMethodGroup)
     {
         // str.append(item.getProperty(Ids::name), fNormal, Colours::black); //Removed v5.6.31
-        str.append(item.getProperty(Ids::name), fMedium, Colours::black); // Added v5.6.31
-        str.append (" ["+String(item.getNumChildren())+"]", fSmall, Colours::darkgrey); // Added v5.6.31
+        str.append(item.getProperty(Ids::name), fMedium, builtIn ? Colours::grey : Colours::black); // Added v5.6.31
+        str.append (" ["+String(item.getNumChildren())+"]", fSmall, builtIn ? Colours::grey : Colours::darkgrey); // Added v5.6.31
 
         str.setJustification (Justification::left);
     }
@@ -1115,6 +1147,15 @@ Drawable* CtrlrLuaMethodEditor::getIconForItem (const ValueTree &item) const
         {
             if (owner.getLuaMethodSourceFile(&item).existsAsFile())
             {
+                // Added v8.0.100. A file of the scripts folder (external editing). By name: the
+                // BinaryData.h of JuceLibraryCode/ comes first on the include path and lists only older files.
+                int linkSize = 0;
+                const char *link = BinaryData::getNamedResource ("link_svg", linkSize);
+                if (link != nullptr && owner.getCtrlrLuaManager().isWorkspaceLink (item))
+                {
+                    return gui::createDrawable(String (link, (size_t)linkSize));
+                }
+
                 return gui::createDrawable(BIN2STR(file_svg));
             }
             else
@@ -1141,19 +1182,20 @@ void CtrlrLuaMethodEditor::itemClicked (const MouseEvent &e, ValueTree &item)
     {
         if ( item.hasType (Ids::luaManagerMethods) || item.hasType (Ids::luaMethodGroup) )
         {
+            const bool builtIn = CtrlrLuaMethodManager::isInBuiltInGroup (item); // Added v8.0.100. Read only
             PopupMenu m;
             m.addSectionHeader ("Group operations");
-            m.addItem (1, "Add method");
-            m.addItem(10, "Add table");
-            m.addItem(11, "Add class");
-            m.addItem (2, "Add files");
-            m.addItem (3, "Add group");
+            m.addItem (1, "Add method", !builtIn);
+            m.addItem(10, "Add table", !builtIn);
+            m.addItem(11, "Add class", !builtIn);
+            m.addItem (2, "Add files", !builtIn);
+            m.addItem (3, "Add group", !builtIn);
             m.addSeparator();
             bool isMethodGroup = item.hasType(Ids::luaMethodGroup);
             if (isMethodGroup)
             {
-                m.addItem (4, "Remove group");
-                m.addItem (5, "Rename group");
+                m.addItem (4, "Remove group", !builtIn);
+                m.addItem (5, "Rename group", !builtIn);
             }
             else
             {    // Root element => add a menu to convert method to filesto files
@@ -1163,6 +1205,12 @@ void CtrlrLuaMethodEditor::itemClicked (const MouseEvent &e, ValueTree &item)
             m.addSeparator();
             m.addItem (6, "Sort by name");
             m.addItem (7, "Sort by size");
+
+            if (owner.getCtrlrLuaManager().getWorkspaceInUse() != File())
+            {
+                m.addSeparator();
+                m.addItem (15, "Scan workspace for new files");
+            }
 
             // The menu is asynchronous; the code after it runs in the callback,
             // which does nothing if the editor is gone.
@@ -1221,6 +1269,10 @@ void CtrlrLuaMethodEditor::itemClicked (const MouseEvent &e, ValueTree &item)
 
                     triggerAsyncUpdate();
                 }
+                else if (ret == 15)
+                {
+                    owner.getCtrlrLuaManager().scanAndImportNewFilesFromWorkspace();
+                }
             });
         }
         else if (item.hasType(Ids::luaMethod))
@@ -1233,10 +1285,20 @@ void CtrlrLuaMethodEditor::itemClicked (const MouseEvent &e, ValueTree &item)
                 {
                     m.addItem (12, "Locate file on disk");
                 }
+                else
+                {
+#if JUCE_MAC
+                    m.addItem (13, "Reveal in Finder");
+#elif JUCE_WINDOWS
+                    m.addItem (13, "Reveal in Explorer");
+#else
+                    m.addItem (13, "Reveal in File Manager");
+#endif
+                }
             }
 
             m.addSeparator();
-            m.addItem (2,"Remove method");
+            m.addItem (2,"Remove method", !CtrlrLuaMethodManager::isInBuiltInGroup (item));
 
             // The menu is asynchronous; the code after it runs in the callback,
             // which does nothing if the editor is gone.
@@ -1254,6 +1316,10 @@ void CtrlrLuaMethodEditor::itemClicked (const MouseEvent &e, ValueTree &item)
                 {
                     /* locate a missing file on disk */
                 }
+                else if (ret == 13)
+                {
+                    owner.getLuaMethodSourceFile (&item).revealToUser();
+                }
                 else if (ret == 10)
                 {
                     /* convert a method from a file to a in-memory property */
@@ -1261,7 +1327,13 @@ void CtrlrLuaMethodEditor::itemClicked (const MouseEvent &e, ValueTree &item)
                 else if (ret == 2)
                 {
                     /* remove a method */
-                    AW::showOkCancelBox (AlertWindow::QuestionIcon, "Are you sure?", "Delete the selected method?", "Yes", "No", this,
+                    String question = "Delete the selected method?";
+                    if (owner.getCtrlrLuaManager().isWorkspaceLink (item))
+                    {
+                        question << "\n\nIts file in the scripts folder is deleted too:\n" << owner.getLuaMethodSourceFile (&item).getFullPathName();
+                    }
+
+                    AW::showOkCancelBox (AlertWindow::QuestionIcon, "Are you sure?", question, "Yes", "No", this,
                                          [this, safeThis, item] (bool sure)
                     {
                         if (safeThis == nullptr || !sure)
@@ -1286,11 +1358,32 @@ void CtrlrLuaMethodEditor::itemDoubleClicked (const MouseEvent &e, ValueTree &it
 
 const bool CtrlrLuaMethodEditor::renameItem(const ValueTree &item, const String &newName) const
 {
+    return (!item.hasType (Ids::luaMethodGroup) || !refusedForWorkspaceClash (item, item.getParent(), newName));
+}
+
+// Added v8.0.100. External editing: a move or rename that would put a method's file where a file
+// is already is refused with a message, so the tree and the scripts folder stay in step.
+bool CtrlrLuaMethodEditor::refusedForWorkspaceClash (const ValueTree &node, const ValueTree &newParent, const String &newGroupName) const
+{
+    const StringArray clashes = owner.getCtrlrLuaManager().getWorkspaceMoveClashes (node, newParent, newGroupName);
+    if (clashes.isEmpty())
+    {
+        return (false);
+    }
+
+    AW::showMessageBox (AlertWindow::WarningIcon, "Scripts folder",
+                        "Not moved: these files are in the way in the scripts folder:\n\n" + clashes.joinIntoString ("\n")
+                        + "\n\nMove, rename or delete them first.");
     return (true);
 }
 
 const bool CtrlrLuaMethodEditor::canBeRenamed(const ValueTree &item) const
 {
+    if (CtrlrLuaMethodManager::isInBuiltInGroup (item))
+    {
+        return (false);
+    }
+
     if ( item.getType() == Ids::luaMethod && ((int)item.getProperty(Ids::luaMethodSource) == CtrlrLuaMethod::codeInProperty) )
     {
         return (true);
@@ -1306,6 +1399,11 @@ const bool CtrlrLuaMethodEditor::canBeRenamed(const ValueTree &item) const
 
 const bool CtrlrLuaMethodEditor::isInterestedInDragSource(const ValueTree &item, const DragAndDropTarget::SourceDetails &dragSourceDetails) const
 {
+    if (CtrlrLuaMethodManager::isInBuiltInGroup (item))
+    {
+        return (false); // Added v8.0.100. The Built-In group takes nothing in
+    }
+
     if (item.hasType(Ids::luaMethodGroup) || item.hasType(Ids::luaManagerMethods))
     {
         return (true);
@@ -1338,20 +1436,36 @@ void CtrlrLuaMethodEditor::itemDropped (ValueTree &targetItem, const DragAndDrop
         StringArray ar;
         ar.addTokens (dragSourceDetails.description.toString(), ";", "\"'");
 
+        Array<ValueTree> items;
         for (int i=0; i<ar.size(); i++)
         {
             CtrlrValueTreeEditorItem *sourceItem = dynamic_cast<CtrlrValueTreeEditorItem*>(methodTree->findItemFromIdentifierString (ar[i]));
             if (sourceItem != nullptr)
             {
-                ValueTree child        = sourceItem->getTree();
-                ValueTree parent    = child.getParent();
-                parent.removeChild (child, nullptr);
-                targetItem.addChild (child, -1, nullptr);
+                items.add (sourceItem->getTree());
             }
         }
 
-        triggerAsyncUpdate();
+        moveToGroup (items, targetItem);
     }
+}
+
+void CtrlrLuaMethodEditor::moveToGroup (const Array<ValueTree> &items, ValueTree targetGroup)
+{
+    for (auto child : items)
+    {
+        // Built-In items stay: a utility moved out would be added again at the next load.
+        if (CtrlrLuaMethodManager::isInBuiltInGroup (child) || refusedForWorkspaceClash (child, targetGroup))
+        {
+            continue;
+        }
+
+        ValueTree parent = child.getParent();
+        parent.removeChild (child, nullptr);
+        targetGroup.addChild (child, -1, nullptr);
+    }
+
+    triggerAsyncUpdate();
 }
 
 void CtrlrLuaMethodEditor::handleAsyncUpdate()
@@ -1450,6 +1564,7 @@ PopupMenu CtrlrLuaMethodEditor::getMenuForIndex(int topLevelMenuIndex, const Str
         menu.addCommandItem (commandManager, LuaMethodEditorCommandIDs::fileCloseAllTabs);
         menu.addSeparator();
         menu.addCommandItem (commandManager, LuaMethodEditorCommandIDs::fileConvertToFiles);
+        menu.addCommandItem (commandManager, CtrlrEditor::doPanelScanExternalFolder); // Added v8.0.100. External editing
         menu.addSeparator();
         menu.addCommandItem (commandManager, LuaMethodEditorCommandIDs::fileClose);
     }
