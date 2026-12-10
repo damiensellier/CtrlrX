@@ -24,6 +24,7 @@ public:
     ~CtrlrPanelFindProperty() override;
 	void textEditorReturnKeyPressed (TextEditor&) override;
 	void textEditorEscapeKeyPressed (TextEditor&) override;
+	void textEditorTextChanged (TextEditor&) override;
     void paint (juce::Graphics&) override;
     void resized() override;
 
@@ -31,6 +32,7 @@ private:
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CtrlrPanelFindProperty)
     std::unique_ptr<TextEditor> filterInput;
     std::unique_ptr<DrawableButton> filterButton;
+    std::unique_ptr<TextButton> clearButton;
 	CtrlrPanelEditor &owner;
 	CtrlrPanelComponentProperties *props;
 };

@@ -16,6 +16,7 @@ class CtrlrTreeViewItemListener
 		virtual void itemClicked (const MouseEvent &e, const ValueTree &item) { }
 		virtual void itemDoubleClicked (const MouseEvent &e, const ValueTree &item) { }
 		virtual bool itemRenamed (ValueTree &itemRenamed, const String &newName) { return (false); }
+		virtual bool itemMatchesSearch (const ValueTree &item) { return (true); }
 };
 
 class CtrlrModulatorTreeXmlEditor : public Component, public Button::Listener
@@ -85,7 +86,7 @@ class CtrlrModulatorTreeViewItem : public TreeViewItem,
 									public Label::Listener
 {
 	public:
-		CtrlrModulatorTreeViewItem(CtrlrTreeViewItemListener *_defaultListener, const ValueTree &_itemToAttach);
+		CtrlrModulatorTreeViewItem(CtrlrTreeViewItemListener *_defaultListener, const ValueTree &_itemToAttach, const bool _showAllChildren=true);
 		~CtrlrModulatorTreeViewItem();
 		void itemClicked (const MouseEvent &e);
 		bool mightContainSubItems ();
@@ -100,6 +101,8 @@ class CtrlrModulatorTreeViewItem : public TreeViewItem,
 		std::unique_ptr<Component> createItemComponent ();
 		void itemOpennessChanged (bool isNowOpen);
 		CtrlrModulatorTreeLabel *createItemLabel(const ValueTree &itemToAttach);
+		void openPathsToMatches();
+		const ValueTree &getItemTree() const								{ return (itemToAttach); }
 
 		bool isInterestedInDragSource (const DragAndDropTarget::SourceDetails &dragSourceDetails);
 		var getDragSourceDescription ();
@@ -125,6 +128,7 @@ class CtrlrModulatorTreeViewItem : public TreeViewItem,
 		Font labelFont;
 		Font labelMouseOverFont;
 		CtrlrTreeViewItemListener *defaultListener;
+		bool showAllChildren;
 };
 
 class CtrlrPanelModulatorListTree : public Component, public CtrlrTreeViewItemListener
@@ -135,6 +139,10 @@ class CtrlrPanelModulatorListTree : public Component, public CtrlrTreeViewItemLi
 		void resized();
 		void itemChanged (ValueTree &itemTreeThatChanged);
 		static void drawIconForType (Graphics &g, const ValueTree &item);
+		void setSearchFilter (const String &query);
+		bool itemMatchesSearch (const ValueTree &item) override;
+		void visibilityChanged() override;
+		TreeView &getTreeView()												{ return (treeView); }
 		JUCE_LEAK_DETECTOR(CtrlrPanelModulatorListTree)
 
 	private:
@@ -142,6 +150,9 @@ class CtrlrPanelModulatorListTree : public Component, public CtrlrTreeViewItemLi
 		TreeView treeView;
 		StretchableLayoutResizerBar* spacerComponent;
 		StretchableLayoutManager layoutManager;
+		void rebuildTree();
+		String searchQuery;
+		bool rebuildPending;
 		CtrlrPanel &owner;
 };
 

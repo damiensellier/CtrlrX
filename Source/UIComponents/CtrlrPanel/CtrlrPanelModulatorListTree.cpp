@@ -6,6 +6,7 @@
 #include "CtrlrPanel/CtrlrPanelEditor.h"
 #include "CtrlrPanel/CtrlrPanelCanvas.h"
 #include "CtrlrInlineUtilitiesGUI.h"
+#include "CtrlrFuzzyMatch.h"
 
 
 /* ********************************************************************************** */
@@ -79,8 +80,8 @@ bool CtrlrModulatorTreeLabel::keyPressed (const KeyPress &key, Component *origin
 }
 
 /* ********************************************************************************** */
-CtrlrModulatorTreeViewItem::CtrlrModulatorTreeViewItem(CtrlrTreeViewItemListener *_defaultListener, const ValueTree &_itemToAttach)
-	: itemToAttach(_itemToAttach), itemLabel(nullptr), defaultListener(_defaultListener)
+CtrlrModulatorTreeViewItem::CtrlrModulatorTreeViewItem(CtrlrTreeViewItemListener *_defaultListener, const ValueTree &_itemToAttach, const bool _showAllChildren)
+	: itemToAttach(_itemToAttach), itemLabel(nullptr), defaultListener(_defaultListener), showAllChildren(_showAllChildren)
 {
 	addListener (defaultListener);
 	itemToAttach.addListener (this);
@@ -116,7 +117,10 @@ String CtrlrModulatorTreeViewItem::getUniqueName () const
 
 void CtrlrModulatorTreeViewItem::itemSelectionChanged (bool isNowSelected)
 {
-	itemLabel->setSelected (isNowSelected);
+	// Updated v8.0.100 TreeView makes a row's label only while the row is on screen. A selection change
+	// of an item whose row is off screen (deselected by a click on another item) crashed here.
+	if (itemLabel != nullptr)
+		itemLabel->setSelected (isNowSelected);
 }
 
 bool CtrlrModulatorTreeViewItem::mightContainSubItems ()
@@ -150,6 +154,16 @@ std::unique_ptr<Component> CtrlrModulatorTreeViewItem::createItemComponent ()
 	return std::unique_ptr<Component> (l);
 }
 
+static bool leadsToMatch (CtrlrTreeViewItemListener *listener, const ValueTree &tree)
+{
+	for (int i=0; i<tree.getNumChildren(); i++)
+	{
+		if (listener->itemMatchesSearch (tree.getChild(i)) || leadsToMatch (listener, tree.getChild(i)))
+			return (true);
+	}
+	return (false);
+}
+
 void CtrlrModulatorTreeViewItem::itemOpennessChanged (bool isNowOpen)
 {
 	if (isNowOpen)
@@ -158,7 +172,14 @@ void CtrlrModulatorTreeViewItem::itemOpennessChanged (bool isNowOpen)
 		{
 			for (int i=0; i<itemToAttach.getNumChildren(); i++)
 			{
-				addSubItem (new CtrlrModulatorTreeViewItem (defaultListener, itemToAttach.getChild(i)));
+				const ValueTree child = itemToAttach.getChild(i);
+
+				// With a search, only the children that match or lead to a match get an item.
+				// A matching item shows all of its own children.
+				if (showAllChildren || defaultListener == nullptr || defaultListener->itemMatchesSearch (child))
+					addSubItem (new CtrlrModulatorTreeViewItem (defaultListener, child));
+				else if (leadsToMatch (defaultListener, child))
+					addSubItem (new CtrlrModulatorTreeViewItem (defaultListener, child, false));
 			}
 		}
 	}
@@ -190,6 +211,20 @@ void CtrlrModulatorTreeViewItem::mouseDoubleClick (const MouseEvent &e)
 
 	setSelected (true, true);
 	listeners.call (&CtrlrTreeViewItemListener::itemDoubleClicked, e, itemToAttach);
+}
+
+void CtrlrModulatorTreeViewItem::openPathsToMatches()
+{
+	if (showAllChildren)
+		return;
+
+	setOpen (true);
+
+	for (int i=0; i<getNumSubItems(); i++)
+	{
+		if (auto *item = dynamic_cast<CtrlrModulatorTreeViewItem *> (getSubItem(i)))
+			item->openPathsToMatches();
+	}
 }
 
 CtrlrModulatorTreeLabel *CtrlrModulatorTreeViewItem::createItemLabel(const ValueTree &_itemToAttach)
@@ -366,7 +401,7 @@ void CtrlrModulatorTreePropertyPanel::setSelectedTree(ValueTree &selectedTree)
 }
 
 /* ********************************************************************************** */
-CtrlrPanelModulatorListTree::CtrlrPanelModulatorListTree(CtrlrPanel &_owner) : owner(_owner), propertyPanel(*this)
+CtrlrPanelModulatorListTree::CtrlrPanelModulatorListTree(CtrlrPanel &_owner) : owner(_owner), propertyPanel(*this), rebuildPending(false)
 {
 	addAndMakeVisible (&propertyPanel);
 	addAndMakeVisible (&treeView);
@@ -387,6 +422,44 @@ void CtrlrPanelModulatorListTree::resized()
 {
 	Component* comps[] = { &treeView, spacerComponent, &propertyPanel };
  	layoutManager.layOutComponents (comps, 3, 0, 0, getWidth(), getHeight(), false, true);
+}
+
+void CtrlrPanelModulatorListTree::setSearchFilter (const String &query)
+{
+	if (query == searchQuery)
+		return;
+
+	searchQuery = query;
+
+	// A hidden tree is built when it is shown, not on every keystroke in the list view.
+	if (isVisible())
+		rebuildTree();
+	else
+		rebuildPending = true;
+}
+
+void CtrlrPanelModulatorListTree::visibilityChanged()
+{
+	if (isVisible() && rebuildPending)
+		rebuildTree();
+}
+
+void CtrlrPanelModulatorListTree::rebuildTree()
+{
+	rebuildPending = false;
+
+	// Added v8.0.100 The items show the panel's own nodes (a change in the panel shows, and the XML
+	// editor changes the panel); the search only decides which nodes get an item.
+	treeView.deleteRootItem();
+	CtrlrModulatorTreeViewItem *root = new CtrlrModulatorTreeViewItem (this, owner.getObjectTree(), searchQuery.isEmpty());
+	treeView.setRootItem (root);
+	root->openPathsToMatches();
+}
+
+bool CtrlrPanelModulatorListTree::itemMatchesSearch (const ValueTree &item)
+{
+	const String name = item.getProperty (Ids::name).toString();
+	return (name.isNotEmpty() && CtrlrFuzz::scoreMatch (searchQuery, name) > 0.0);
 }
 
 void CtrlrPanelModulatorListTree::itemChanged (ValueTree &itemTreeThatChanged)

@@ -86,6 +86,7 @@ void CtrlrManager::setDefaults()
     setProperty (Ids::ctrlrLogOptions, 6014); // 6014 shows everything by default with MIDI messages in Hex
     // setProperty (Ids::ctrlrUseEditorWrapper, true); // Removed v5.6.34. Conditions hard coded for the wrapper with Ableton Live on Windows
     setProperty (Ids::ctrlrPropertiesAreURLs, true);
+    setProperty (Ids::ctrlrModulatorListColumnPicker, true);
     setProperty (Ids::ctrlrNativeAlerts, false);
     
     // Added v5.6.31. Prevents the native FileChooser hanging when calling for an instance export by requesting the fallback ugly embedded JUCE FileChooser

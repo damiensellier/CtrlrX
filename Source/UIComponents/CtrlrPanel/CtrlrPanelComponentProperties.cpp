@@ -2,6 +2,7 @@
 #include "CtrlrPanelComponentProperties.h"
 #include "CtrlrPanel/CtrlrPanelEditor.h"
 #include "CtrlrComponents/CtrlrComponent.h"
+#include "CtrlrFuzzyMatch.h"
 #include "CtrlrPanel/CtrlrPanelResource.h"
 #include "CtrlrPropertyEditors/CtrlrPropertyComponent.h"
 
@@ -709,22 +710,13 @@ void CtrlrPanelComponentProperties::visibilityChanged()
 
 const String CtrlrPanelComponentProperties::setFilter(const String &filter)
 {
-	if (filter == "" )
-	{
-		currentFilter = filter;
-		visibilityChanged();
-		return "";
-	}
+	// Updated v8.0.100 The filter is the text as typed, matched while typing (see filterProperties());
+	// it was made into *text* and written back into the box on Enter. Thanks to @dnaldoog
+	const String newFilter = filter.trim();
+	if (newFilter == currentFilter)
+		return currentFilter;
 
-	String tempFilter;
-
-	if (!filter.startsWith("*"))
-		tempFilter = _STR("*") + filter;
-
-	if (!filter.endsWith("*"))
-		tempFilter << "*";
-
-	currentFilter = tempFilter;
+	currentFilter = newFilter;
 
 	visibilityChanged();
 
@@ -738,24 +730,34 @@ Array<PropertyComponent*> CtrlrPanelComponentProperties::filterProperties(Array<
 		return propsToFilter;
 	}
 
+	// The name or the shown value matches the search as in the modulator list; a * or ? typed on
+	// purpose makes it a wildcard, as before
+	const bool useWildcard	= currentFilter.containsAnyOf ("*?");
+	const String pattern	= "*" + currentFilter + "*";
+
+	// Each row is owned here until it is handed on: a row that is not kept is deleted with its
+	// unique_ptr. PropertyPanel::addSection() takes ownership of the rows it gets.
 	Array<PropertyComponent *> leftovers;
 	for (auto v : propsToFilter)
 	{
-		CtrlrPropertyComponent *p = dynamic_cast<CtrlrPropertyComponent *> (v);
+		std::unique_ptr<PropertyComponent> row (v);
+		bool keep = false;
+		CtrlrPropertyComponent *p = dynamic_cast<CtrlrPropertyComponent *> (row.get());
 		if (p != nullptr)
 		{
 			// _TXT("%s || %s match filter %s", p->getPropertyName().toRawUTF8(), p->getVisibleText().toRawUTF8(), currentFilter.toRawUTF8());
 
-			if (p->getPropertyName().matchesWildcard(currentFilter, true) ||
-				p->getVisibleText().matchesWildcard(currentFilter, true))
-			{
-				leftovers.add(v);
-			}
+			const String name = p->getPropertyName();
+			const String text = p->getVisibleText();
+
+			if (useWildcard)
+				keep = name.matchesWildcard (pattern, true) || text.matchesWildcard (pattern, true);
 			else
-			{
-				delete v;
-			}
+				keep = CtrlrFuzz::scoreMatch (currentFilter, name) > 0.0 || CtrlrFuzz::scoreMatch (currentFilter, text) > 0.0;
 		}
+
+		if (keep)
+			leftovers.add (row.release());
 	}
 
 	return leftovers;

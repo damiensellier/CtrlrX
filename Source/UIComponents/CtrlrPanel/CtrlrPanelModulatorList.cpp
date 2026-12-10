@@ -6,6 +6,250 @@
 #include "CtrlrPanel/CtrlrPanelCanvas.h"
 #include "CtrlrPanelModulatorList.h"
 #include "CtrlrInlineUtilitiesGUI.h"
+#include "CtrlrFuzzyMatch.h"
+
+namespace {
+// The column layouts of "Reset columns to default". defaultColumns is the one in use; the column
+// picker highlights its columns.
+struct DefaultColumn
+{
+        const char *identifier;
+        int width;
+};
+
+using ColumnLayout = std::vector<DefaultColumn>;
+
+// @damiensellier default basic laytout
+const ColumnLayout defaultColumnsDamien = {
+    {"name", 100},
+    {"vstIndex", 60},
+    {"modulatorValue", 60},
+    {"uiType", 100},
+    {"componentRectangle", 80},
+    {"componentGroupName", 60},
+    {"componentTabName", 60},
+    {"midiMessageType", 60},
+    {"midiMessageCtrlrNumber", 60},
+    {"midiMessageSysExFormula", 100},
+};
+
+// @dnaldoog default layout
+[[maybe_unused]] const ColumnLayout defaultColumnsDnaldoog = {
+    {"name", 100},
+    {"modulatorValue", 60},
+    {"vstIndex", 60},
+    {"uiType", 100},
+    {"componentRectangle", 80},
+    {"componentGroupName", 60},
+    {"componentTabName", 60},
+    {"midiMessageType", 60},
+    {"midiMessageCtrlrNumber", 60},
+    {"midiMessageSysExFormula", 100},
+    {"modulatorCustomIndex", 60},
+};
+
+// @dobo365 default layout (its code named the modulatorVstExported column "vstExported")
+[[maybe_unused]] const ColumnLayout defaultColumnsDobo365 = {
+    {"name", 100},
+    {"modulatorValue", 60},
+    {"vstIndex", 60},
+    {"modulatorVstExported", 40},
+    {"midiMessageType", 60},
+    {"midiMessageCtrlrNumber", 60},
+    {"uiType", 100},
+    {"componentRectangle", 80},
+    {"componentGroupName", 60},
+    {"componentIsLocked", 40},
+    {"componentDisabled", 40},
+};
+
+const ColumnLayout &defaultColumns = defaultColumnsDamien;
+
+bool isDefaultColumn(const String &identifier)
+{
+    for (const auto &column : defaultColumns)
+        if (identifier == column.identifier)
+            return true;
+    return false;
+}
+
+// Every column of the list with a tick box, a search box (Enter ticks the top match) and
+// "Sort visible" (ticked columns first). Thanks to @dnaldoog
+class ColumnPickerComponent : public Component, private TextEditor::Listener, private ListBoxModel
+{
+    public:
+        ColumnPickerComponent(StringArray columnNames, std::function<bool(int)> isVisibleFn,
+                              std::function<void(int)> toggleFn)
+            : names(std::move(columnNames)), isColumnVisible(std::move(isVisibleFn)), toggleColumn(std::move(toggleFn))
+        {
+            addAndMakeVisible(searchBox);
+            searchBox.setTextToShowWhenEmpty("Search columns...", Colours::grey);
+            searchBox.addListener(this);
+            searchBox.setEscapeAndReturnKeysConsumed(true);
+
+            addAndMakeVisible(listBox);
+            listBox.setModel(this);
+            listBox.setRowHeight(22);
+
+            addAndMakeVisible(checkedFirstButton);
+            checkedFirstButton.setClickingTogglesState(true);
+            checkedFirstButton.setWantsKeyboardFocus(false);
+            checkedFirstButton.onClick = [this] {
+                rebuildFilter();
+                searchBox.grabKeyboardFocus();
+            };
+            rebuildFilter();
+            setSize(320, 360);
+        }
+
+        void resized() override
+        {
+            auto r = getLocalBounds().reduced(6);
+            auto top = r.removeFromTop(26);
+            checkedFirstButton.setBounds(top.removeFromRight(96));
+            top.removeFromRight(4);
+            searchBox.setBounds(top);
+            r.removeFromTop(4);
+            listBox.setBounds(r);
+        }
+
+        void parentHierarchyChanged() override
+        {
+            Component::SafePointer<ColumnPickerComponent> safe(this);
+            MessageManager::callAsync([safe] {
+                if (safe != nullptr && safe->isShowing())
+                    safe->searchBox.grabKeyboardFocus();
+            });
+        }
+
+    private:
+        void textEditorTextChanged(TextEditor &) override
+        {
+            rebuildFilter();
+        }
+
+        void textEditorReturnKeyPressed(TextEditor &) override
+        {
+            // Enter toggles the top match, so "type, Enter" works without the mouse
+            if (filtered.size() > 0)
+                toggleRow(0);
+        }
+
+        void textEditorEscapeKeyPressed(TextEditor &) override
+        {
+            if (auto *box = findParentComponentOfClass<CallOutBox>())
+                box->dismiss();
+            else if (auto *w = findParentComponentOfClass<DocumentWindow>())
+                w->closeButtonPressed();
+        }
+
+        int getNumRows() override
+        {
+            return filtered.size();
+        }
+
+        String getNameForRow(int row) override
+        {
+            return isPositiveAndBelow(row, filtered.size()) ? names[filtered[row]] : String();
+        }
+
+        void paintListBoxItem(int row, Graphics &g, int w, int h, bool selected) override
+        {
+            if (!isPositiveAndBelow(row, filtered.size()))
+                return;
+            const int idx = filtered[row];
+
+            if (isDefaultColumn(names[idx]))
+                g.fillAll(Colours::steelblue.withAlpha(0.25f));
+
+            if (selected)
+                g.fillAll(findColour(TextEditor::highlightColourId).withAlpha(0.4f));
+
+            getLookAndFeel().drawTickBox(g, *this, 4.0f, (h - 14) * 0.5f, 14.0f, 14.0f, isColumnVisible(idx), true,
+                                         false, false);
+
+            g.setColour(findColour(TextEditor::textColourId));
+            g.setFont(FontOptions(13.0f));
+            g.drawText(names[idx], 26, 0, w - 30, h, Justification::centredLeft, true);
+        }
+
+        void listBoxItemClicked(int row, const MouseEvent &) override
+        {
+            toggleRow(row);
+            searchBox.grabKeyboardFocus(); // typing and Escape go on working after a click
+        }
+
+        void toggleRow(int row)
+        {
+            if (!isPositiveAndBelow(row, filtered.size()))
+                return;
+            toggleColumn(filtered[row]);
+            listBox.repaint();
+        }
+
+        void rebuildFilter()
+        {
+            filtered.clear();
+            const String query = searchBox.getText().trim();
+
+            if (query.isEmpty()) {
+                for (int i = 0; i < names.size(); ++i)
+                    filtered.add(i);
+            }
+            else {
+                std::vector<std::pair<double, int>> scored;
+
+                for (int i = 0; i < names.size(); ++i) {
+                    const double score = CtrlrFuzz::scoreMatch(query, names[i]);
+                    if (score > 0.0)
+                        scored.push_back({score, i});
+                }
+                std::stable_sort(scored.begin(), scored.end(), [](auto &a, auto &b) { return a.first > b.first; });
+                for (auto &s : scored)
+                    filtered.add(s.second);
+            }
+
+            if (checkedFirstButton.getToggleState())
+                std::stable_partition(filtered.begin(), filtered.end(),
+                                      [this](int idx) { return isColumnVisible(idx); });
+            listBox.updateContent();
+            listBox.repaint();
+        }
+
+        StringArray names;
+        Array<int> filtered; // indices into `names` (== column index, columnId = index + 1)
+        std::function<bool(int)> isColumnVisible;
+        std::function<void(int)> toggleColumn;
+        TextButton checkedFirstButton{"Sort visible"};
+        TextEditor searchBox;
+        ListBox listBox;
+};
+
+// The picker in a window of its own, on Linux: there a call-out box closed when "Sort visible"
+// was clicked (X11 and Wayland).
+class ColumnPickerWindow : public DocumentWindow
+{
+    public:
+        ColumnPickerWindow(std::unique_ptr<Component> content, std::function<void()> onCloseFn)
+            : DocumentWindow("Visible columns", Colours::darkgrey, DocumentWindow::closeButton),
+              onClose(std::move(onCloseFn))
+        {
+            setUsingNativeTitleBar(true);
+            setContentOwned(content.release(), true);
+            setResizable(true, false);
+            setAlwaysOnTop(true);
+        }
+
+        void closeButtonPressed() override
+        {
+            if (onClose)
+                onClose();
+        }
+
+    private:
+        std::function<void()> onClose;
+};
+} // namespace
 
 /* ********************************************************************************** */
 CtrlrPanelModulatorList::CtrlrPanelModulatorList (CtrlrPanel &_owner) // Updated v5.6.36. Thanks to @dnaldoog
@@ -14,7 +258,19 @@ CtrlrPanelModulatorList::CtrlrPanelModulatorList (CtrlrPanel &_owner) // Updated
       modulatorListTree(owner)
 {
     owner.setProperty (Ids::uiPanelModulatorListViewTree, false);
-	
+
+    // Added v8.0.100 The search row: filters the list and the tree. Thanks to @dnaldoog
+    addAndMakeVisible (searchLabel);
+    searchLabel.setFont (FontOptions (12.0f));
+    addAndMakeVisible (searchField);
+    searchField.addListener (this);
+    searchField.setTextToShowWhenEmpty ("Type to search...", Colours::grey);
+    addAndMakeVisible (clearSearchButton);
+    clearSearchButton.onClick = [this] {
+        searchField.clear();
+        textEditorTextChanged (searchField);
+    };
+
     // Instantiate and configure TableListBox once
     addAndMakeVisible (modulatorList = new TableListBox ("Modulator List", this));
     modulatorList->setName(L"modulatorList");
@@ -44,6 +300,11 @@ CtrlrPanelModulatorList::CtrlrPanelModulatorList (CtrlrPanel &_owner) // Updated
 
 CtrlrPanelModulatorList::~CtrlrPanelModulatorList() // Updated v5.6.36. Thanks to @dnaldoog
 {
+    columnPickerWindow.reset();
+    if (columnPicker != nullptr)
+        if (auto *box = columnPicker->findParentComponentOfClass<CallOutBox>())
+            box->dismiss();
+
     saveColumnState();
     
     owner.removePanelListener (this);
@@ -60,52 +321,32 @@ void CtrlrPanelModulatorList::paint (Graphics& g)
 
 void CtrlrPanelModulatorList::resized()
 {
-    modulatorList->setBounds (0, 0, getWidth() - 0, getHeight() - 0);
-	modulatorListTree.setBounds (0, 0, getWidth() - 0, getHeight() - 0);
+    auto area = getLocalBounds().reduced (4);
+
+    auto searchRow = area.removeFromTop (24);
+    searchLabel.setBounds (searchRow.removeFromLeft (110));
+    searchRow.removeFromLeft (4);
+    searchField.setBounds (searchRow.removeFromLeft (200));
+    searchRow.removeFromLeft (4);
+    clearSearchButton.setBounds (searchRow.removeFromLeft (60));
+    area.removeFromTop (6);
+
+    modulatorList->setBounds (area);
+    modulatorListTree.setBounds (area);
 }
 
 void CtrlrPanelModulatorList::resetToDefaults()
 {
 	modulatorList->getHeader().removeAllColumns();
 	
-	// @damiensellier default basic laytout
-	modulatorList->getHeader().addColumn ("name", getColumnIdForIdentifier("name")+1, 100);
-	modulatorList->getHeader().addColumn ("vstIndex", getColumnIdForIdentifier("vstIndex")+1, 60);
-	modulatorList->getHeader().addColumn ("modulatorValue", getColumnIdForIdentifier("modulatorValue")+1, 60);
-	modulatorList->getHeader().addColumn ("uiType", getColumnIdForIdentifier("uiType")+1, 100);
-	modulatorList->getHeader().addColumn ("componentRectangle", getColumnIdForIdentifier("componentRectangle")+1, 80);
-	modulatorList->getHeader().addColumn ("componentGroupName", getColumnIdForIdentifier("componentGroupName")+1, 60);
-	modulatorList->getHeader().addColumn ("componentTabName", getColumnIdForIdentifier("componentTabName")+1, 60);
-	modulatorList->getHeader().addColumn ("midiMessageType", getColumnIdForIdentifier("midiMessageType")+1, 60);
-	modulatorList->getHeader().addColumn ("midiMessageCtrlrNumber", getColumnIdForIdentifier("midiMessageCtrlrNumber")+1, 60);
-	modulatorList->getHeader().addColumn ("midiMessageSysExFormula", getColumnIdForIdentifier("midiMessageSysExFormula")+1, 100);
-	
-	// @dnaldoog default layout
-	//	modulatorList->getHeader().addColumn ("name", getColumnIdForIdentifier("name")+1, 100);
-	//	modulatorList->getHeader().addColumn ("modulatorValue", getColumnIdForIdentifier("modulatorValue")+1, 60);
-	//	modulatorList->getHeader().addColumn ("vstIndex", getColumnIdForIdentifier("vstIndex")+1, 60);
-	//	modulatorList->getHeader().addColumn ("uiType", getColumnIdForIdentifier("uiType")+1, 100);
-	//	modulatorList->getHeader().addColumn ("componentRectangle", getColumnIdForIdentifier("componentRectangle")+1, 80);
-	//	modulatorList->getHeader().addColumn ("componentGroupName", getColumnIdForIdentifier("componentGroupName")+1, 60);
-	//	modulatorList->getHeader().addColumn ("componentTabName", getColumnIdForIdentifier("componentTabName")+1, 60);
-	//	modulatorList->getHeader().addColumn ("midiMessageType", getColumnIdForIdentifier("midiMessageType")+1, 60);
-	//	modulatorList->getHeader().addColumn ("midiMessageCtrlrNumber", getColumnIdForIdentifier("midiMessageCtrlrNumber")+1, 60);
-	//	modulatorList->getHeader().addColumn ("midiMessageSysExFormula", getColumnIdForIdentifier("midiMessageSysExFormula")+1, 100);
-	//	modulatorList->getHeader().addColumn ("modulatorCustomIndex", getColumnIdForIdentifier("modulatorCustomIndex")+1, 60);
-	
-	// @dobo365 default layout
-	//	modulatorList->getHeader().addColumn ("name", getColumnIdForIdentifier("name")+1, 100);
-	//	modulatorList->getHeader().addColumn ("modulatorValue", getColumnIdForIdentifier("modulatorValue")+1, 60);
-	//	modulatorList->getHeader().addColumn ("vstIndex", getColumnIdForIdentifier("vstIndex") + 1, 60);
-	//	modulatorList->getHeader().addColumn ("vstExported", getColumnIdForIdentifier("modulatorVstExported") + 1, 40);
-	//	modulatorList->getHeader().addColumn ("midiMessageType", getColumnIdForIdentifier("midiMessageType") + 1, 60);
-	//	modulatorList->getHeader().addColumn ("midiMessageCtrlrNumber", getColumnIdForIdentifier("midiMessageCtrlrNumber") + 1, 60);
-	//	modulatorList->getHeader().addColumn ("uiType", getColumnIdForIdentifier("uiType")+1, 100);
-	//	modulatorList->getHeader().addColumn ("componentRectangle", getColumnIdForIdentifier("componentRectangle")+1, 80);
-	//	modulatorList->getHeader().addColumn ("componentGroupName", getColumnIdForIdentifier("componentGroupName")+1, 60);
-	//	modulatorList->getHeader().addColumn ("componentIsLocked", getColumnIdForIdentifier("componentIsLocked") + 1,40);
-	//	modulatorList->getHeader().addColumn ("componentDisabled", getColumnIdForIdentifier("componentDisabled") + 1, 40);
-	
+	// The layouts are tables at the top of this file; defaultColumns is the one in use
+	for (const auto &column : defaultColumns)
+	{
+		const int index = getColumnIdForIdentifier (column.identifier);
+		if (index >= 0)
+			modulatorList->getHeader().addColumn (column.identifier, index+1, column.width);
+	}
+
 	saveColumnState(); // Added v5.6.36. Thanks to @dnaldoog
 }
 
@@ -115,10 +356,22 @@ void CtrlrPanelModulatorList::visibilityChanged()
 
 void CtrlrPanelModulatorList::mouseDown (const MouseEvent& e)
 {
-	Label *label = dynamic_cast <Label*>(e.eventComponent);
-	if (label)
+	// A click outside a cell's label selects its row too, and the list takes the
+	// keyboard focus back from the search box. Thanks to @dnaldoog
+	int rowNumber = -1;
+	if (Label *label = dynamic_cast <Label*>(e.eventComponent))
 	{
-		const int rowNumber		= label->getProperties().getWithDefault ("rowNumber", -1);
+		rowNumber = label->getProperties().getWithDefault ("rowNumber", -1);
+	}
+	else
+	{
+		const Point<int> pos = e.getEventRelativeTo (modulatorList).getPosition();
+		rowNumber = modulatorList->getRowContainingPosition (pos.x, pos.y);
+	}
+
+	if (rowNumber >= 0)
+	{
+		modulatorList->grabKeyboardFocus();
 		modulatorList->selectRowsBasedOnModifierKeys (rowNumber, e.mods, false);
 	}
 }
@@ -129,12 +382,14 @@ void CtrlrPanelModulatorList::mouseUp (const MouseEvent& e)
 
 void CtrlrPanelModulatorList::copyModulatorList()
 {
-	copyOfModulatorList.clear();
+	masterModulatorList.clear();
 
 	for (int i=0; i<owner.getNumModulators(); i++)
 	{
-		copyOfModulatorList.set (i, owner.getModulatorByIndex(i));
+		masterModulatorList.set (i, owner.getModulatorByIndex(i));
 	}
+
+	applyFuzzyFilter();
 }
 
 void CtrlrPanelModulatorList::modulatorChanged (CtrlrModulator *modulatorThatChanged)
@@ -577,13 +832,18 @@ void CtrlrPanelModulatorList::restoreColumns(const String &columnState)
 					const int columnId	= child->getIntAttribute("id");
 					const int width		= child->getIntAttribute("width");
 
-					modulatorList->getHeader().addColumn (getColumnCtrlrId (columnId-1).toString(), columnId, width);
+					if (isPositiveAndBelow (columnId-1, getIdTree().getNumChildren()))
+						modulatorList->getHeader().addColumn (getColumnCtrlrId (columnId-1).toString(), columnId, width);
 				}
 
 				modulatorList->getHeader().setSortColumnId (sortedColumn, isForwards);
 			}
 		}
 	}
+
+	// A saved state that doesn't parse, or has no column we know, gives the default columns
+	if (modulatorList->getHeader().getNumColumns (false) == 0)
+		resetToDefaults();
 }
 
 void CtrlrPanelModulatorList::switchView()
@@ -638,7 +898,14 @@ PopupMenu CtrlrPanelModulatorList::getMenuForIndex(int topLevelMenuIndex, const 
 		{
 			m.addItem (8192+i, getIdTree().getChild(i).getProperty(Ids::name), true, modulatorList->getHeader().isColumnVisible(i+1));
 		}
-		menu.addSubMenu ("Visible columns", m);
+
+		// Updated v8.0.100 The searchable column picker, or the classic submenu: a CtrlrX preference. Thanks to @dnaldoog
+		const bool columnPickerOn = (bool)owner.getCtrlrManagerOwner().getProperty (Ids::ctrlrModulatorListColumnPicker);
+		menu.addItem (15, "Searchable column picker", true, columnPickerOn);
+		if (columnPickerOn)
+			menu.addItem (14, "Visible columns...");
+		else
+			menu.addSubMenu ("Visible columns", m);
 		menu.addItem (13, "Reset columns to default");
 	}
 	return (menu);
@@ -658,6 +925,15 @@ void CtrlrPanelModulatorList::menuItemSelected(int menuItemID, int topLevelMenuI
 	else if (menuItemID == 3)
 	{
 		switchView();
+	}
+	else if (menuItemID == 14)
+	{
+		showColumnPicker();
+	}
+	else if (menuItemID == 15)
+	{
+		CtrlrManager &manager = owner.getCtrlrManagerOwner();
+		manager.setProperty (Ids::ctrlrModulatorListColumnPicker, !(bool)manager.getProperty (Ids::ctrlrModulatorListColumnPicker));
 	}
 	else if (menuItemID >= 8192)
 	{
@@ -771,4 +1047,97 @@ void CtrlrPanelModulatorList::saveColumnState() // Added v5.6.36. Thanks to @dna
 	_DBG(state);
 	
 	owner.setProperty(Ids::panelModulatorListColumns, state);
+}
+
+void CtrlrPanelModulatorList::textEditorTextChanged(TextEditor &editor)
+{
+    if (&editor != &searchField)
+        return;
+
+    applyFuzzyFilter();
+    modulatorList->updateContent();
+    modulatorList->repaint();
+    modulatorListTree.setSearchFilter(searchField.getText().trim());
+}
+
+// The rows the list shows: all modulators in panel order, or with a search the
+// matching ones, best match first. Thanks to @dnaldoog
+void CtrlrPanelModulatorList::applyFuzzyFilter()
+{
+    const String query = searchField.getText().trim();
+    copyOfModulatorList.clear();
+
+    if (query.isEmpty()) {
+        copyOfModulatorList.addArray(masterModulatorList);
+        return;
+    }
+
+    std::vector<std::pair<double, WeakReference<CtrlrModulator>>> scored;
+
+    for (const auto &m : masterModulatorList) {
+        if (m == nullptr)
+            continue;
+
+        const double score = CtrlrFuzz::scoreMatch(query, m->getName());
+        if (score > 0.0)
+            scored.push_back({score, m});
+    }
+
+    std::stable_sort(scored.begin(), scored.end(), [](const auto &a, const auto &b) { return a.first > b.first; });
+
+    for (const auto &s : scored)
+        copyOfModulatorList.add(s.second);
+}
+
+// The picker's content; showColumnPicker() puts it in its window or call-out box
+std::unique_ptr<Component> CtrlrPanelModulatorList::createColumnPicker()
+{
+    StringArray names;
+    for (int i = 0; i < getIdTree().getNumChildren(); ++i)
+        names.add(getIdTree().getChild(i).getProperty(Ids::name).toString());
+
+    Component::SafePointer<CtrlrPanelModulatorList> safe(this);
+
+    return std::make_unique<ColumnPickerComponent>(
+        names, [safe](int i) { return safe != nullptr && safe->modulatorList->getHeader().isColumnVisible(i + 1); },
+        [safe](int i) {
+            if (safe != nullptr)
+                safe->handleColumnSelection(8192 + i);
+        });
+}
+
+void CtrlrPanelModulatorList::showColumnPicker()
+{
+#if JUCE_LINUX
+    const bool useFloatingWindow = true;
+#else
+    const bool useFloatingWindow = false;
+#endif
+
+    // Already open as a floating window: bring it forward
+    if (columnPickerWindow != nullptr) {
+        columnPickerWindow->toFront(true);
+        return;
+    }
+
+    Component::SafePointer<CtrlrPanelModulatorList> safe(this);
+
+    std::unique_ptr<Component> picker = createColumnPicker();
+    columnPicker = picker.get();
+
+    if (useFloatingWindow) {
+        columnPickerWindow = std::make_unique<ColumnPickerWindow>(std::move(picker), [safe] {
+            // delete asynchronously, never from inside the window's own close handler
+            MessageManager::callAsync([safe] {
+                if (safe != nullptr)
+                    safe->columnPickerWindow.reset();
+            });
+        });
+        columnPickerWindow->centreAroundComponent(this, columnPickerWindow->getWidth(),
+                                                  columnPickerWindow->getHeight());
+        columnPickerWindow->setVisible(true);
+        return;
+    }
+
+    CallOutBox::launchAsynchronously(std::move(picker), modulatorList->getHeader().getScreenBounds(), nullptr);
 }
