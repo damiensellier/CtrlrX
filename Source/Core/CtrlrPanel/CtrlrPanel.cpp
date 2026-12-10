@@ -624,9 +624,12 @@ void CtrlrPanel::valueTreePropertyChanged (ValueTree &treeWhosePropertyHasChange
 	{
 		if (getProperty(property).toString() == "" || getProperty(property).toString() == COMBO_ITEM_NONE)
 		{
-			if (outputDevicePtr != nullptr) // Updated v5.6.36. Guard to prevent crash if ptr is null
-				outputDevicePtr->closeDevice();
-		}
+            if (outputDevicePtr != nullptr) // Updated v5.6.36. Guard to prevent crash if ptr is null
+            {
+                outputDevicePtr->closeDevice();
+                outputDevicePtr = nullptr; // Updated v8.0.100
+            }
+        }
 		else
 		{
 			outputDevicePtr = owner.getCtrlrMidiDeviceManager().getDeviceByName(getProperty(property).toString(), outputDevice, true);
@@ -1809,10 +1812,9 @@ void CtrlrPanel::sendMidi (CtrlrMidiMessage &m, double millisecondCounterToStart
 	if (isMidiOutPaused())
 		return;
 
-	if (!outputDevicePtr)
-		return;
-	
-	const double sendTime = globalMidiDelay + millisecondCounterToStartAt;
+    // Updated v8.0.100: without an open output device (e.g. a plugin using only the host MIDI output)
+    // the message must still reach the host.
+    const double sendTime = globalMidiDelay + millisecondCounterToStartAt;
 	const bool latchEnabled = (bool)m.getProperty(Ids::midiMessageLatchAndStream);
 	
 	if (m.getMidiMessageType() == Multi && latchEnabled)
@@ -1857,8 +1859,9 @@ void CtrlrPanel::sendMidi (CtrlrMidiMessage &m, double millisecondCounterToStart
 		}
 		
 		nrpnHeaderLatched = true;
-		outputDevicePtr->sendMidiBuffer(filtered, sendTime);
-		queueMessagesForHostOutput(filtered);
+        if (outputDevicePtr)
+            outputDevicePtr->sendMidiBuffer(filtered, sendTime);
+        queueMessagesForHostOutput(filtered);
 	}
     else {
         // Oversized messages can't go through a MidiBuffer, send them as plain MidiMessages
@@ -1873,13 +1876,16 @@ void CtrlrPanel::sendMidi (CtrlrMidiMessage &m, double millisecondCounterToStart
             }
 
         if (hasOversized) {
-            for (int i = 0; i < arr.size(); i++)
-                outputDevicePtr->sendMidiMessage(arr.getReference(i).m, sendTime);
+            if (outputDevicePtr) {
+                for (int i = 0; i < arr.size(); i++)
+                    outputDevicePtr->sendMidiMessage(arr.getReference(i).m, sendTime);
+            }
             queueMessageForHostOutput(m); // oversized ones are dropped by the guard already added
             return;
         }
 
-        outputDevicePtr->sendMidiBuffer(m.getMidiBuffer(), sendTime);
+        if (outputDevicePtr)
+            outputDevicePtr->sendMidiBuffer(m.getMidiBuffer(), sendTime);
         queueMessageForHostOutput(m);
     }
 }
