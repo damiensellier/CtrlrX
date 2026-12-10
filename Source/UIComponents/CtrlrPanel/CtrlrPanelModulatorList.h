@@ -91,11 +91,11 @@ class CtrlrPanelModulatorList  : public CtrlrChildWindowContent,
 
 		void textEditorTextChanged (TextEditor &editor) override;
 		void showColumnPicker();
+		std::unique_ptr<Component> createColumnPicker();
 		TextEditor &getSearchField()										{ return (searchField); }
 		TextButton &getClearSearchButton()								{ return (clearSearchButton); }
 		TableListBox *getTable()											{ return (modulatorList); }
 		CtrlrPanelModulatorListTree &getTree()							{ return (modulatorListTree); }
-		Component *getColumnPicker()										{ return (columnPicker.getComponent()); }
 		CtrlrModulator *getModulatorForRow (const int row)					{ return (copyOfModulatorList[row].get()); }
 	
 		JUCE_LEAK_DETECTOR(CtrlrPanelModulatorList)

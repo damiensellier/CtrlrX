@@ -80,11 +80,6 @@ class ModulatorList : public LuaPanel
 
         void TearDown() override
         {
-            // A call-out box (the column picker on macOS and Windows) is modal: close it first.
-            if (list != nullptr && list->getColumnPicker() != nullptr)
-                if (auto *box = list->getColumnPicker()->findParentComponentOfClass<juce::CallOutBox>())
-                    box->exitModalState(0);
-            pumpInputThreads(50);
             list = nullptr;
             appEditor.reset();
             LuaPanel::TearDown();
@@ -451,20 +446,29 @@ TEST_F(ModulatorList, the_saved_columns_come_back)
     EXPECT_EQ(visibleColumns(), columns);
 }
 
+/**
+ * The picker's content, owned by the test: shown in a window or a call-out box it depends on the
+ * window manager (a modal call-out box goes away when the window it blocks is activated, which on a
+ * test machine can happen at any time). View > Visible columns... shows the same content.
+ */
 class ModulatorListColumnPicker : public ModulatorList
 {
     protected:
-        juce::Component *picker = nullptr;
+        std::unique_ptr<juce::Component> picker;
         juce::TextEditor *searchBox = nullptr;
         juce::ListBox *rows = nullptr;
+
+        void TearDown() override
+        {
+            picker.reset();
+            ModulatorList::TearDown();
+        }
 
         void openPicker()
         {
             ASSERT_NE(loadLuaPanel("fixture_modulator_list.panel"), nullptr);
             ASSERT_NE(openList(), nullptr);
-            list->menuItemSelected(14, 2);
-            pumpInputThreads(50);
-            picker = list->getColumnPicker();
+            picker = list->createColumnPicker();
             ASSERT_NE(picker, nullptr);
             searchBox = findChild<juce::TextEditor>(*picker);
             rows = findChild<juce::ListBox>(*picker);
@@ -488,6 +492,38 @@ class ModulatorListColumnPicker : public ModulatorList
             return names;
         }
 };
+
+/**
+ * View > Visible columns... shows the picker. On Linux in a window of its own (a call-out box
+ * closed there when Sort visible was clicked); a second choice brings the same window forward.
+ * macOS and Windows use a modal call-out box, not tested here (see above).
+ */
+TEST_F(ModulatorList, visible_columns_opens_the_picker_window_on_linux)
+{
+#if JUCE_LINUX
+    ASSERT_NE(loadLuaPanel("fixture_modulator_list.panel"), nullptr);
+    ASSERT_NE(openList(), nullptr);
+    auto pickerWindows = [] {
+        int n = 0;
+        for (int i = 0; i < juce::Desktop::getInstance().getNumComponents(); ++i)
+            if (auto *w = dynamic_cast<juce::DocumentWindow *>(juce::Desktop::getInstance().getComponent(i)))
+                if (w->getName() == "Visible columns" && w->isVisible() && findChild<juce::ListBox>(*w) != nullptr)
+                    ++n;
+        return n;
+    };
+    ASSERT_EQ(pickerWindows(), 0);
+
+    list->menuItemSelected(14, 2);
+    pumpInputThreads(50);
+    EXPECT_EQ(pickerWindows(), 1);
+
+    list->menuItemSelected(14, 2);
+    pumpInputThreads(50);
+    EXPECT_EQ(pickerWindows(), 1);
+#else
+    GTEST_SKIP() << "a call-out box on this platform";
+#endif
+}
 
 /** The picker lists every column; a click on one adds it to the list and saves the state. */
 TEST_F(ModulatorListColumnPicker, a_click_toggles_a_column_and_saves_the_state)

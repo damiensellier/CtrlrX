@@ -1089,6 +1089,23 @@ void CtrlrPanelModulatorList::applyFuzzyFilter()
         copyOfModulatorList.add(s.second);
 }
 
+// The picker's content; showColumnPicker() puts it in its window or call-out box
+std::unique_ptr<Component> CtrlrPanelModulatorList::createColumnPicker()
+{
+    StringArray names;
+    for (int i = 0; i < getIdTree().getNumChildren(); ++i)
+        names.add(getIdTree().getChild(i).getProperty(Ids::name).toString());
+
+    Component::SafePointer<CtrlrPanelModulatorList> safe(this);
+
+    return std::make_unique<ColumnPickerComponent>(
+        names, [safe](int i) { return safe != nullptr && safe->modulatorList->getHeader().isColumnVisible(i + 1); },
+        [safe](int i) {
+            if (safe != nullptr)
+                safe->handleColumnSelection(8192 + i);
+        });
+}
+
 void CtrlrPanelModulatorList::showColumnPicker()
 {
 #if JUCE_LINUX
@@ -1103,18 +1120,9 @@ void CtrlrPanelModulatorList::showColumnPicker()
         return;
     }
 
-    StringArray names;
-    for (int i = 0; i < getIdTree().getNumChildren(); ++i)
-        names.add(getIdTree().getChild(i).getProperty(Ids::name).toString());
-
     Component::SafePointer<CtrlrPanelModulatorList> safe(this);
 
-    auto picker = std::make_unique<ColumnPickerComponent>(
-        names, [safe](int i) { return safe != nullptr && safe->modulatorList->getHeader().isColumnVisible(i + 1); },
-        [safe](int i) {
-            if (safe != nullptr)
-                safe->handleColumnSelection(8192 + i);
-        });
+    std::unique_ptr<Component> picker = createColumnPicker();
     columnPicker = picker.get();
 
     if (useFloatingWindow) {
