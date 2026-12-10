@@ -299,3 +299,132 @@ TEST_F(MidiRouting, d2d_injected_cc_forwarded_to_device_once) {
 
 	EXPECT_EQ(countDeviceSends(cc), 1) << "D2D should forward the device CC to the device output once";
 }
+
+/**
+ * Host MIDI output without an open hardware output device (-- None):
+ * plain CC, NRPN Latch & Stream, and long SysEx (both max-MidiBuffer and oversized > 65529 bytes)
+ * must still reach the host output queue without touching a null outputDevicePtr.
+ */
+TEST_F(MidiRouting, host_output_without_output_device_plain_cc)
+{
+    if (midi_mock.hasSubsystemMock())
+        EXPECT_CALL(midi_mock, openOutput(_, _)).Times(AnyNumber());
+
+    CtrlrPanel *panel = loadPanel("fixture_host2host_cc.panel");
+    ASSERT_NE(panel, nullptr);
+    panel->setProperty(Ids::panelMidiOutputDevice, COMBO_ITEM_NONE, false);
+    ASSERT_TRUE(panel->getMidiOptionBool(panelMidiOutputToHost));
+
+    auto drainHostOutput = [this]() {
+        std::vector<juce::MidiMessage> out;
+        for (int i = 0; i < 4; i++) {
+            juce::MessageManager::getInstance()->runDispatchLoopUntil(23);
+            midiMessages.clear();
+            processor->processBlock(buffer, midiMessages);
+            for (const auto meta : midiMessages)
+                out.push_back(meta.getMessage());
+        }
+        return out;
+    };
+
+    processor->prepareToPlay(44100, BLOCK_SIZE);
+    processor->setParameter(1, 100.0f / 127.0f);
+
+    const auto host = drainHostOutput();
+    const juce::MidiMessage expected = juce::MidiMessage::controllerEvent(4, 3, 100);
+    EXPECT_EQ(host.size(), 1u);
+    EXPECT_EQ(count_equal(host, expected), 1);
+}
+
+TEST_F(MidiRouting, host_output_without_output_device_nrpn_latch_stream)
+{
+    if (midi_mock.hasSubsystemMock())
+        EXPECT_CALL(midi_mock, openOutput(_, _)).Times(AnyNumber());
+
+    CtrlrPanel *panel = loadPanel("fixture_nrpn_stream.panel");
+    ASSERT_NE(panel, nullptr);
+    panel->setProperty(Ids::panelMidiOutputDevice, COMBO_ITEM_NONE, false);
+    ASSERT_TRUE(panel->getMidiOptionBool(panelMidiOutputToHost));
+
+    auto drainHostOutput = [this]() {
+        std::vector<juce::MidiMessage> out;
+        for (int i = 0; i < 4; i++) {
+            juce::MessageManager::getInstance()->runDispatchLoopUntil(23);
+            midiMessages.clear();
+            processor->processBlock(buffer, midiMessages);
+            for (const auto meta : midiMessages)
+                out.push_back(meta.getMessage());
+        }
+        return out;
+    };
+
+    processor->prepareToPlay(44100, BLOCK_SIZE);
+
+    processor->setParameter(1, 0.4f);
+    const auto first = controllerNumbers(drainHostOutput());
+    EXPECT_EQ(first, (std::vector<int>{99, 98, 6, 38}))
+        << "first NRPN send without an output device should still emit header + data to the host";
+
+    processor->setParameter(1, 0.8f);
+    const auto second = controllerNumbers(drainHostOutput());
+    EXPECT_EQ(second, (std::vector<int>{6, 38}))
+        << "second NRPN send without an output device should stream data only to the host";
+}
+
+TEST_F(MidiRouting, host_output_without_output_device_long_sysex)
+{
+    // fixture_lua_valuechange.panel has panelMidiOutputDevice="-- None" on disk, so outputDevicePtr
+    // is nullptr from construction and StrictMock verifies zero openOutput / sendMidiEvent calls.
+    CtrlrPanel *panel = loadPanel("fixture_lua_valuechange.panel");
+    ASSERT_NE(panel, nullptr);
+    ASSERT_EQ(panel->getProperty(Ids::panelMidiOutputDevice).toString(), COMBO_ITEM_NONE);
+    ASSERT_TRUE(panel->getMidiOptionBool(panelMidiOutputToHost));
+
+    auto drainHostOutput = [this]() {
+        std::vector<juce::MidiMessage> out;
+        for (int i = 0; i < 4; i++) {
+            juce::MessageManager::getInstance()->runDispatchLoopUntil(23);
+            midiMessages.clear();
+            processor->processBlock(buffer, midiMessages);
+            for (const auto meta : midiMessages)
+                out.push_back(meta.getMessage());
+        }
+        return out;
+    };
+
+    auto makeSysex = [](int n) {
+        std::vector<juce::uint8> d((size_t)n);
+        d[0] = 0xF0;
+        d[1] = 0x7D;
+        for (int i = 0; i <= n - 4; i++)
+            d[(size_t)i + 2] = (juce::uint8)((i * 31 + i / 127) % 128);
+        d[(size_t)n - 1] = 0xF7;
+        return juce::MidiMessage(d.data(), n);
+    };
+
+    processor->prepareToPlay(44100, BLOCK_SIZE);
+
+    // 1. Largest SysEx that fits in juce::MidiBuffer (65529 bytes): reaches host intact once.
+    const juce::MidiMessage maxHostSysex = makeSysex(kMaxMidiBufferEventBytes);
+    CtrlrMidiMessage maxHostMsg(maxHostSysex);
+    panel->sendMidi(maxHostMsg);
+
+    const auto host = drainHostOutput();
+    EXPECT_EQ(host.size(), 1u);
+    EXPECT_EQ(count_equal(host, maxHostSysex), 1);
+
+    // 2. Oversized SysEx (> 65529 bytes) enters the hasOversized branch: must not dereference a
+    //    null outputDevicePtr, is dropped from host output by fitsInMidiBuffer, and subsequent
+    //    messages still reach the host.
+    CtrlrMidiMessage oversizedMsg(makeSysex(kMaxMidiBufferEventBytes + 1));
+    panel->sendMidi(oversizedMsg);
+
+    const juce::uint8 sentinelRaw[] = {0xF0, 0x7D, 0x00, 0xF7};
+    const juce::MidiMessage sentinel(sentinelRaw, (int)sizeof(sentinelRaw));
+    CtrlrMidiMessage sentinelMsg(sentinel);
+    panel->sendMidi(sentinelMsg);
+
+    const auto afterOversized = drainHostOutput();
+    EXPECT_EQ(afterOversized.size(), 1u);
+    EXPECT_EQ(count_equal(afterOversized, sentinel), 1);
+}
