@@ -299,3 +299,102 @@ TEST_F(MidiRouting, d2d_injected_cc_forwarded_to_device_once) {
 
 	EXPECT_EQ(countDeviceSends(cc), 1) << "D2D should forward the device CC to the device output once";
 }
+
+/**
+ * Host program change (AudioProcessor::setCurrentProgram):
+ *  - getCurrentProgram() reports the real current program (never -1),
+ *  - emits 1 MIDI program change per setCurrentProgram() on panelMidiInputChannelHost when H2D
+ *    Channelize is off, and on panelMidiOutputChannelDevice when H2D Channelize is on,
+ *  - calling setCurrentProgram() with the same program twice emits 1 program change each time.
+ */
+TEST_F(MidiRouting, host_program_change_uses_host_input_channel_when_channelize_off)
+{
+    allowAndRecordDeviceSends();
+    CtrlrPanel *panel = loadPanel("fixture_host2device_cc.panel");
+    ASSERT_NE(panel, nullptr);
+
+    EXPECT_EQ(processor->getNumPrograms(), 128);
+    EXPECT_EQ(processor->getCurrentProgram(), 0);
+
+    // Out-of-range indices are ignored and leave currentProgram untouched.
+    processor->setCurrentProgram(-1);
+    processor->setCurrentProgram(128);
+    EXPECT_EQ(processor->getCurrentProgram(), 0);
+
+    // Host input channel = 3, device output channel = 4 (from fixture), H2D Channelize = off.
+    panel->setProperty(Ids::panelMidiInputChannelHost, 3, false);
+    panel->setProperty(Ids::panelMidiThruH2DChannelize, false, false);
+
+    processor->setCurrentProgram(12);
+    EXPECT_EQ(processor->getCurrentProgram(), 12);
+
+    const auto host = runHostBlocks(juce::MidiBuffer());
+    const auto sends = takeSendsAfterDelivery();
+    const juce::MidiMessage expected = juce::MidiMessage::programChange(3, 12);
+
+    EXPECT_EQ(count_equal(sends, expected), 1)
+        << "H2D with Channelize off should send 1 program change on the host input channel";
+    EXPECT_EQ(count_equal(host, expected), 1)
+        << "host output should receive 1 program change on the host input channel";
+}
+
+TEST_F(MidiRouting, host_program_change_h2d_channelize_sets_device_channel)
+{
+    allowAndRecordDeviceSends();
+    CtrlrPanel *panel = loadPanel("fixture_host2device_cc.panel");
+    ASSERT_NE(panel, nullptr);
+
+    // Host input channel = 3, device output channel = 4 (from fixture), H2D Channelize = on.
+    panel->setProperty(Ids::panelMidiInputChannelHost, 3, false);
+    panel->setProperty(Ids::panelMidiThruH2DChannelize, true, false);
+    ASSERT_EQ(panel->getMidiChannel(panelMidiOutputChannelDevice), 4);
+
+    processor->setCurrentProgram(25);
+    EXPECT_EQ(processor->getCurrentProgram(), 25);
+
+    const auto host = runHostBlocks(juce::MidiBuffer());
+    const auto sends = takeSendsAfterDelivery();
+    const juce::MidiMessage expectedDevice = juce::MidiMessage::programChange(4, 25);
+    const juce::MidiMessage unchannelized = juce::MidiMessage::programChange(3, 25);
+
+    EXPECT_EQ(count_equal(sends, expectedDevice), 1)
+        << "H2D with Channelize on should re-channelize the program change to the device output channel";
+    EXPECT_EQ(count_equal(sends, unchannelized), 0);
+    EXPECT_EQ(count_equal(host, expectedDevice), 1);
+}
+
+TEST_F(MidiRouting, host_program_change_same_program_twice)
+{
+    allowAndRecordDeviceSends();
+    CtrlrPanel *panel = loadPanel("fixture_host2device_cc.panel");
+    ASSERT_NE(panel, nullptr);
+
+    panel->setProperty(Ids::panelMidiInputChannelHost, 2, false);
+    panel->setProperty(Ids::panelMidiThruH2DChannelize, false, false);
+
+    // First call with program 0 (matching initial currentProgram == 0) must still emit once.
+    processor->setCurrentProgram(0);
+    EXPECT_EQ(processor->getCurrentProgram(), 0);
+    const auto hostZero = runHostBlocks(juce::MidiBuffer());
+    const auto sendsZero = takeSendsAfterDelivery();
+    EXPECT_EQ(count_equal(sendsZero, juce::MidiMessage::programChange(2, 0)), 1);
+    EXPECT_EQ(count_equal(hostZero, juce::MidiMessage::programChange(2, 0)), 1);
+
+    // Same non-zero program requested twice in separate blocks: 1 program change each time.
+    const juce::MidiMessage expected = juce::MidiMessage::programChange(2, 9);
+
+    processor->setCurrentProgram(9);
+    EXPECT_EQ(processor->getCurrentProgram(), 9);
+    const auto hostFirst = runHostBlocks(juce::MidiBuffer());
+    const auto sendsFirst = takeSendsAfterDelivery();
+    EXPECT_EQ(count_equal(sendsFirst, expected), 1);
+    EXPECT_EQ(count_equal(hostFirst, expected), 1);
+
+    processor->setCurrentProgram(9);
+    EXPECT_EQ(processor->getCurrentProgram(), 9);
+    const auto hostSecond = runHostBlocks(juce::MidiBuffer());
+    const auto sendsSecond = takeSendsAfterDelivery();
+    EXPECT_EQ(count_equal(sendsSecond, expected), 1);
+    EXPECT_EQ(count_equal(hostSecond, expected), 1);
+}
+
