@@ -81,6 +81,10 @@ In Edit mode the window has three regions you'll use all the time:
 > 💡 Tip: The Properties panel is long. The properties are grouped (Modulator, Component generic,
 > Component, MIDI, …). Scroll — the property you want is almost always there.
 
+> 💡 Tip: Or type in the **Search properties...** box above the panel. It filters while you type, by
+> the property's name or its description, and forgives gaps and small typos: `vstind` finds
+> *VST Index*. A `*` or `?` you type makes it a wildcard search (`*Rect*`). **×** clears the box.
+
 ## The Modulator list
 
 Once controls are grouped or have **size and position locked**, you often can't click them directly on
@@ -90,10 +94,22 @@ the canvas. The **Modulator list** is your way in.
 
 **Steps**
 1. **Panel → Modulator list**.
-2. Click the modulator's row.
-3. The Properties panel now shows that modulator — edit away.
+2. Type part of its name in **Search Modulators:** to narrow the list (optional).
+3. Click the modulator's row.
+4. The Properties panel now shows that modulator — edit away.
 
 ![The Modulator list window](images/modulator-list.png)
+
+The search puts names that start with what you typed first, then names that contain it, then
+names that have its letters in order (`ct` finds `cutoff`). From four letters on, it also forgives
+a typo. **Reset** clears the search. **View → Switch to Tree** shows the whole panel document as a
+tree; the same search box filters it, and opens the way to each match.
+
+**Choosing columns.** **View → Visible columns...** opens a list of every column with a tick box.
+Type to find a column, press **Enter** to tick the top match, or click one. **Sort visible** puts
+the ticked columns first; the default columns have a blue background. **View → Reset columns to
+default** brings back the default set. If you prefer the older long submenu of column names,
+untick **View → Searchable column picker**; CtrlrX remembers that choice.
 
 ## Resources: images and fonts
 
