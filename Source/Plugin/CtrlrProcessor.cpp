@@ -203,6 +203,22 @@ void CtrlrProcessor::processBlock (juce::AudioSampleBuffer& buffer, juce::MidiBu
         addMidiToOutputQueue (midiMessages);
     }
 
+    // 3b. Added v8.0.100: convert a host program change into a MIDI program change on the host input channel
+    const int hostProgram = pendingProgramChange.exchange(-1);
+
+    if (hostProgram >= 0) {
+        int channel = 1;
+        CtrlrPanel *panel = ctrlrManager ? ctrlrManager->getActivePanel() : nullptr;
+
+        if (panel == nullptr && ctrlrManager != nullptr && ctrlrManager->getNumPanels() > 0)
+            panel = ctrlrManager->getPanel(0);
+
+        if (panel != nullptr)
+            channel = jlimit(1, 16, (int)panel->getMidiChannel(panelMidiInputChannelHost));
+
+        midiMessages.addEvent(MidiMessage::programChange(channel, hostProgram), 0);
+    }
+
     // 4. Call processPanels with the raw host input (as you had it)
     if (midiMessages.getNumEvents() > 0)
     {
@@ -371,25 +387,33 @@ bool CtrlrProcessor::isMidiEffect() const
 }
 
 
+// Updated v8.0.100: VST3 hosts such as Ardour/Mixbus send program changes via the VST3 program
+// parameter rather than as MIDI events, which JUCE exposes only when getNumPrograms() > 1.
+// The selected program is tracked and injected as a MIDI program change in processBlock.
 int CtrlrProcessor::getNumPrograms()
 {
-    return 1;
+    return 128;
 }
 
 int CtrlrProcessor::getCurrentProgram()
 {
-    return 0;
+    return currentProgram.load();
 }
 
 void CtrlrProcessor::setCurrentProgram (int index)
 {
-	_DBG("CtrlrProcessor::setCurrentProgram id:"+_STR(index));
+    _DBG("CtrlrProcessor::setCurrentProgram id:" + _STR(index));
+
+    if (isPositiveAndBelow(index, getNumPrograms())) {
+        currentProgram.store(index);
+        pendingProgramChange.store(index);
+    }
 }
 
 const String CtrlrProcessor::getProgramName (int index)
 {
-	_DBG("CtrlrProcessor::getProgramName id:"+_STR(index));
-    return ("Default CTRLR program");
+    _DBG("CtrlrProcessor::getProgramName id:" + _STR(index));
+    return "Program " + String(index);
 }
 
 void CtrlrProcessor::changeProgramName (int index, const String& newName)
