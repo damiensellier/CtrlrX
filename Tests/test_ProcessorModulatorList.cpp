@@ -5,8 +5,11 @@
 #include "CtrlrFuzzyMatch.h"
 #include "CtrlrModulator/CtrlrModulator.h"
 #include "CtrlrPanel/CtrlrPanelCanvas.h"
+#include "CtrlrPanel/CtrlrPanelComponentProperties.h"
 #include "CtrlrPanel/CtrlrPanelEditor.h"
+#include "CtrlrPanel/CtrlrPanelFindProperty.h"
 #include "CtrlrPanel/CtrlrPanelModulatorList.h"
+#include "CtrlrPropertyEditors/CtrlrPropertyComponent.h"
 #include "CtrlrWindowManagers/CtrlrPanelWindowManager.h"
 
 /**
@@ -592,4 +595,107 @@ TEST_F(ModulatorList, the_column_picker_toggle_is_a_ctrlrx_preference)
     closeList();
     ASSERT_NE(openList(), nullptr);
     EXPECT_EQ(viewMenu(), "15:Searchable column picker | submenu:Visible columns");
+}
+
+// ----------------------------------------------------------------------------------------------
+// Property finder (the search box above the Properties panel)
+// ----------------------------------------------------------------------------------------------
+
+class PropertyFinder : public ModulatorList
+{
+    protected:
+        CtrlrPanelFindProperty *finder = nullptr;
+        juce::TextEditor *box = nullptr;
+        CtrlrPanelComponentProperties *properties = nullptr;
+
+        void selectCutoff()
+        {
+            ASSERT_NE(loadLuaPanel("fixture_modulator_list.panel"), nullptr);
+            ASSERT_NE(panel->getEditor(), nullptr);
+            finder = findChild<CtrlrPanelFindProperty>(*panel->getEditor());
+            properties = findChild<CtrlrPanelComponentProperties>(*panel->getEditor());
+            ASSERT_NE(finder, nullptr);
+            ASSERT_NE(properties, nullptr);
+            box = findChild<juce::TextEditor>(*finder);
+            ASSERT_NE(box, nullptr);
+
+            CtrlrModulator *m = panel->getModulator("cutoff");
+            ASSERT_NE(m, nullptr);
+            panel->getEditor()->getSelection()->selectOnly(m->getComponent());
+            pumpInputThreads(50);
+            ASSERT_TRUE(shownProperties().contains("uiSliderMin"));
+        }
+
+        void type(const juce::String &text)
+        {
+            box->setText(text, true);
+            pumpInputThreads(50);
+        }
+
+        juce::StringArray shownProperties()
+        {
+            juce::Array<CtrlrPropertyComponent *> rows;
+            findChildren(*properties, rows);
+            juce::StringArray names;
+            for (auto *row : rows)
+                names.add(row->getPropertyName());
+            return names;
+        }
+};
+
+/**
+ * The properties are filtered while typing, on the property's name or its description, with the
+ * fuzzy match of the modulator list: "sldrmin" has the letters of uiSliderMin in order.
+ */
+TEST_F(PropertyFinder, typing_filters_the_properties)
+{
+    selectCutoff();
+
+    type("sldrmin");
+
+    const juce::StringArray shown = shownProperties();
+    EXPECT_TRUE(shown.contains("uiSliderMin")) << shown.joinIntoString(" ");
+    EXPECT_FALSE(shown.contains("componentRectangle")) << shown.joinIntoString(" ");
+    EXPECT_FALSE(shown.contains("name")) << shown.joinIntoString(" ");
+}
+
+/** A * or ? typed on purpose is a wildcard, as before. */
+TEST_F(PropertyFinder, a_wildcard_still_works)
+{
+    selectCutoff();
+
+    type("*Rect*");
+
+    const juce::StringArray shown = shownProperties();
+    EXPECT_TRUE(shown.contains("componentRectangle")) << shown.joinIntoString(" ");
+    EXPECT_FALSE(shown.contains("name")) << shown.joinIntoString(" ");
+}
+
+/** The box keeps what was typed (it was rewritten to *text* on Enter). */
+TEST_F(PropertyFinder, the_box_keeps_the_typed_text)
+{
+    selectCutoff();
+
+    type("sldrmin");
+    box->keyPressed(juce::KeyPress(juce::KeyPress::returnKey));
+    pumpInputThreads(50);
+
+    EXPECT_EQ(box->getText(), "sldrmin");
+}
+
+/** The x button empties the box and shows every property again. */
+TEST_F(PropertyFinder, the_clear_button_shows_all_properties)
+{
+    selectCutoff();
+    const int all = shownProperties().size();
+    type("sldrmin");
+    ASSERT_LT(shownProperties().size(), all);
+
+    juce::TextButton *clear = buttonWithText(*finder, juce::String::fromUTF8("\xc3\x97"));
+    ASSERT_NE(clear, nullptr);
+    clear->triggerClick();
+    pumpInputThreads(50);
+
+    EXPECT_EQ(box->getText(), "");
+    EXPECT_EQ(shownProperties().size(), all);
 }
