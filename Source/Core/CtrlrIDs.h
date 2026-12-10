@@ -826,6 +826,7 @@ namespace Ids
     DECLARE_ID (ctrlrOpenWindowState);
     DECLARE_ID (ctrlrRecenetOpenedPanelFiles);
     DECLARE_ID (ctrlrPropertiesAreURLs);
+    DECLARE_ID (ctrlrModulatorListColumnPicker); // Added v8.0.100. Modulator list: the searchable column picker (1) or the classic submenu (0)
     DECLARE_ID (ctrlrKeyboardMapping);
     DECLARE_ID (ctrlrCapabilities);
     DECLARE_ID (ctrlrLastMenuItemId);

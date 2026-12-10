@@ -20,7 +20,8 @@ class CtrlrPanelModulatorList  : public CtrlrChildWindowContent,
                                  public TableListBoxModel,
 								 public CtrlrPanel::Listener,
 								 public TableHeaderComponent::Listener,
-								 public juce::Timer
+								 public juce::Timer,
+								 public TextEditor::Listener
 {
 	public:
 		CtrlrPanelModulatorList (CtrlrPanel &_owner);
@@ -87,16 +88,32 @@ class CtrlrPanelModulatorList  : public CtrlrChildWindowContent,
 		void tableColumnDraggingChanged(TableHeaderComponent *, int) override; // Added v5.6.36. Thanks to @dnaldoog
 
 		void saveColumnState(); // Added v5.6.36. Thanks to @dnaldoog
+
+		void textEditorTextChanged (TextEditor &editor) override;
+		void showColumnPicker();
+		TextEditor &getSearchField()										{ return (searchField); }
+		TextButton &getClearSearchButton()								{ return (clearSearchButton); }
+		TableListBox *getTable()											{ return (modulatorList); }
+		CtrlrPanelModulatorListTree &getTree()							{ return (modulatorListTree); }
+		Component *getColumnPicker()										{ return (columnPicker.getComponent()); }
+		CtrlrModulator *getModulatorForRow (const int row)					{ return (copyOfModulatorList[row].get()); }
 	
 		JUCE_LEAK_DETECTOR(CtrlrPanelModulatorList)
 
 	private:
 		CtrlrPanel &owner;
+		Label searchLabel { "searchLabel", "Search Modulators:" };
+		TextEditor searchField;
+		TextButton clearSearchButton { "Reset" };
+		void applyFuzzyFilter();
+		Array <WeakReference<CtrlrModulator> > masterModulatorList;
 		Array <WeakReference<CtrlrModulator> > copyOfModulatorList;
 		int sortColumnId;
 		bool isSortedForward;
 		CtrlrPanelModulatorListTree modulatorListTree;
 	    TableListBox* modulatorList;
+		std::unique_ptr<DocumentWindow> columnPickerWindow;
+		Component::SafePointer<Component> columnPicker;
 };
 
 
