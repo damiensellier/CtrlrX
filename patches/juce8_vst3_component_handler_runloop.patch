@@ -1,0 +1,67 @@
+# JUCE 8.0.12 -- Linux VST3: attach ScopedRunLoop from IComponentHandler when hostContext lacks IRunLoop
+#
+# Applies to: JUCE/modules/juce_audio_plugin_client/juce_audio_plugin_client_VST3.cpp
+# Documentation only: the change is already in the vendored JUCE tree, and CMake
+# does not apply this file. It equals
+#   git diff <pristine JUCE 8.0.12> HEAD -- JUCE/modules/juce_audio_plugin_client/juce_audio_plugin_client_VST3.cpp
+# Check from the repo root:  git apply -R --check patches/juce8_vst3_component_handler_runloop.patch
+#
+# JUCE 8.0.12 queries Steinberg::Linux::IRunLoop from the factory host context
+# (IPluginFactory3::setHostContext) and from the editor's IPlugFrame. Older Linux
+# VST3 hosts such as Ardour before 8.8 (including Ardour 8.4 on Ubuntu 24.04) do
+# not expose IRunLoop on HostApplication, only on VST3PI (IComponentHandler and
+# IPlugFrame). Once the editor has been opened, EventHandler::updateCurrentMessageThread()
+# stops JUCE's internal detail::MessageThread; closing the editor then destroys
+# viewRunLoop, leaving hostRunLoops empty and the JUCE message queue unserviced so
+# timers and async callbacks stop running while the editor is closed.
+#
+# The patch queries IRunLoop from IComponentHandler in JuceVST3EditController::setComponentHandler()
+# via JUCE's ScopedRunLoop and releases it on handler replacement or terminate().
+#
+diff --git a/JUCE/modules/juce_audio_plugin_client/juce_audio_plugin_client_VST3.cpp b/JUCE/modules/juce_audio_plugin_client/juce_audio_plugin_client_VST3.cpp
+index c7b02c377..5ec9c49ae 100644
+--- a/JUCE/modules/juce_audio_plugin_client/juce_audio_plugin_client_VST3.cpp
++++ b/JUCE/modules/juce_audio_plugin_client/juce_audio_plugin_client_VST3.cpp
+@@ -898,6 +898,7 @@ public:
+             pluginInstance->removeListener (this);
+ 
+         audioProcessor = nullptr;
++        componentHandlerRunLoop.reset();
+ 
+         return EditController::terminate();
+     }
+@@ -1423,11 +1424,26 @@ public:
+ 
+     tresult PLUGIN_API setComponentHandler (Vst::IComponentHandler* handler) override
+     {
++        const bool handlerChanged = (componentHandler != handler);
+         const auto result = EditController::setComponentHandler (handler);
+ 
+         if (result != kResultTrue)
+             return result;
+ 
++        // Hosts that do not offer Linux::IRunLoop in the factory/component host context
++        // (e.g. Ardour before 8.8) offer it on IComponentHandler instead.
++        if (handlerChanged)
++        {
++            componentHandlerRunLoop.reset();
++
++            if (handler != nullptr)
++            {
++                RunLoop loop;
++                loop.loadFrom (handler);
++                componentHandlerRunLoop.emplace (loop);
++            }
++        }
++
+         if (audioProcessor != nullptr)
+         {
+             if (auto* extensions = audioProcessor->get()->getVST3ClientExtensions())
+@@ -1599,6 +1615,7 @@ private:
+ 
+     //==============================================================================
+     ScopedRunLoop scopedRunLoop;
++    std::optional<ScopedRunLoop> componentHandlerRunLoop;
+     VSTComSmartPtr<JuceAudioProcessor> audioProcessor;
+ 
+     struct MidiController

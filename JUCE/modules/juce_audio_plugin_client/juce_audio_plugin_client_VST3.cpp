@@ -898,6 +898,7 @@ public:
             pluginInstance->removeListener (this);
 
         audioProcessor = nullptr;
+        componentHandlerRunLoop.reset();
 
         return EditController::terminate();
     }
@@ -1423,10 +1424,25 @@ public:
 
     tresult PLUGIN_API setComponentHandler (Vst::IComponentHandler* handler) override
     {
+        const bool handlerChanged = (componentHandler != handler);
         const auto result = EditController::setComponentHandler (handler);
 
         if (result != kResultTrue)
             return result;
+
+        // Hosts that do not offer Linux::IRunLoop in the factory/component host context
+        // (e.g. Ardour before 8.8) offer it on IComponentHandler instead.
+        if (handlerChanged)
+        {
+            componentHandlerRunLoop.reset();
+
+            if (handler != nullptr)
+            {
+                RunLoop loop;
+                loop.loadFrom (handler);
+                componentHandlerRunLoop.emplace (loop);
+            }
+        }
 
         if (audioProcessor != nullptr)
         {
@@ -1599,6 +1615,7 @@ private:
 
     //==============================================================================
     ScopedRunLoop scopedRunLoop;
+    std::optional<ScopedRunLoop> componentHandlerRunLoop;
     VSTComSmartPtr<JuceAudioProcessor> audioProcessor;
 
     struct MidiController
