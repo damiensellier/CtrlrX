@@ -116,7 +116,10 @@ String CtrlrModulatorTreeViewItem::getUniqueName () const
 
 void CtrlrModulatorTreeViewItem::itemSelectionChanged (bool isNowSelected)
 {
-	itemLabel->setSelected (isNowSelected);
+	// Updated v8.0.100 TreeView makes a row's label only while the row is on screen. A selection change
+	// of an item whose row is off screen (deselected by a click on another item) crashed here.
+	if (itemLabel != nullptr)
+		itemLabel->setSelected (isNowSelected);
 }
 
 bool CtrlrModulatorTreeViewItem::mightContainSubItems ()
