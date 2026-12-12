@@ -109,6 +109,37 @@ class PropertyRows : public LuaPanel
 };
 
 /**
+ * Text selected in a property's text field can be read: 5.6.37 gave the selected text the colour
+ * of the selection itself.
+ */
+TEST_F(PropertyRows, selected_text_in_a_text_field_has_contrast)
+{
+    for (const bool improvedLegibility : {false, true}) {
+        SCOPED_TRACE(improvedLegibility ? "improved legibility" : "theme colours");
+        processor->getManager().setProperty(Ids::ctrlrPropertyLineImprovedLegibility, improvedLegibility);
+        for (const char *theme : {"V4 Light", "V4 Midnight", "V3"}) {
+            SCOPED_TRACE(theme);
+            showProperties(theme);
+            auto *name = row(Ids::name);
+            ASSERT_NE(name, nullptr);
+            auto *label = findChild<juce::Label>(*name);
+            ASSERT_NE(label, nullptr);
+            label->showEditor();
+            auto *editor = label->getCurrentTextEditor();
+            ASSERT_NE(editor, nullptr);
+            EXPECT_GE(contrast(editor->findColour(juce::TextEditor::highlightedTextColourId),
+                               editor->findColour(juce::TextEditor::highlightColourId)),
+                      4.5);
+            EXPECT_GE(contrast(editor->findColour(juce::TextEditor::highlightColourId),
+                               editor->findColour(juce::TextEditor::backgroundColourId)),
+                      1.5)
+                << "the selection shows on the field";
+            label->hideEditor(true);
+        }
+    }
+}
+
+/**
  * A label whose "when editing" colours nobody set gives its text field JUCE's text field colours,
  * as on 5.6.37. The LookAndFeel must not get those colours from us: JUCE copies them to the field
  * when the LookAndFeel has them.
@@ -165,4 +196,53 @@ TEST_F(PropertyRows, sysex_formula_field_has_contrast_in_every_theme)
             << "edited: " << editor->findColour(juce::TextEditor::textColourId).toString() << " on " << background.toString();
         label->hideEditor(true);
     }
+}
+
+/**
+ * The key rows have their tint, and their text can be read on what is drawn, in every theme. The
+ * text colour must come from the drawn colour: the translucent amber is bright by itself, but on
+ * a dark theme's row it gives a dark row (John's form chose black text there).
+ */
+TEST_F(PropertyRows, key_rows_are_tinted_and_their_text_has_contrast_in_every_theme)
+{
+    for (const char *theme : themes) {
+        SCOPED_TRACE(theme);
+        showProperties(theme);
+        for (const auto &id : {Ids::name, Ids::midiMessageType, Ids::midiMessageSysExFormula, Ids::luaModulatorValueChange,
+                               Ids::modulatorMute, Ids::componentVisibleName}) {
+            SCOPED_TRACE(id.toString());
+            auto *r = row(id);
+            ASSERT_NE(r, nullptr);
+            EXPECT_FALSE(r->getRowTint().isTransparent());
+            const auto drawn = drawnRowColour(*r);
+            EXPECT_GE(contrast(r->getLabelColour(), drawn), 4.0)
+                << r->getLabelColour().toString() << " on " << drawn.toString();
+            EXPECT_NE(drawn.toString(), drawnRowColour(*row(Ids::modulatorVstExported)).toString());
+        }
+        EXPECT_TRUE(row(Ids::modulatorVstExported)->getRowTint().isTransparent());
+    }
+}
+
+/** The preference switches the highlight off: the rows are drawn as the theme draws them. */
+TEST_F(PropertyRows, highlight_preference_off_gives_the_themes_rows)
+{
+    showProperties();
+    auto *name = row(Ids::name);
+    ASSERT_NE(name, nullptr);
+    EXPECT_TRUE((bool)processor->getManager().getProperty(Ids::ctrlrPropertyLineHighlight)) << "on by default";
+    EXPECT_NE(drawnRowColour(*name), drawnRowColour(*row(Ids::modulatorVstExported)));
+
+    processor->getManager().setProperty(Ids::ctrlrPropertyLineHighlight, false);
+    EXPECT_EQ(drawnRowColour(*name), drawnRowColour(*row(Ids::modulatorVstExported)));
+    EXPECT_EQ(name->getLabelColour(), name->findColour(juce::PropertyComponent::labelTextColourId));
+}
+
+/** The panel has a name too; only the name of a modulator is a key row. */
+TEST_F(PropertyRows, the_panels_name_is_not_a_key_row)
+{
+    showProperties();
+    panel->getEditor()->getSelection()->deselectAll();
+    pumpInputThreads(50);
+    ASSERT_NE(row(Ids::name), nullptr);
+    EXPECT_TRUE(row(Ids::name)->getRowTint().isTransparent());
 }

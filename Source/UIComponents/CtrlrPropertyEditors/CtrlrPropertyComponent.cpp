@@ -55,21 +55,79 @@ const String CtrlrPropertyComponent::getVisibleText()
 {
 	return visibleText;
 }
+
+// Added v8.0.100. The rows that are looked for most get a tint, after John Goodland's highlight (his
+// v8.44 to v8.0.95). A translucent tint lets the theme's row colour through.
+Colour CtrlrPropertyComponent::getRowTint() const
+{
+    if (panel == nullptr || ! (bool) panel->getOwner().getManagerTree().getProperty (Ids::ctrlrPropertyLineHighlight, true))
+        return {};
+
+    // The name of a modulator, not the name of the panel or a layer
+    if (propertyName == Ids::name && ! propertyElement.hasType (Ids::modulator))
+        return {};
+
+    static const Colour nameTint (0x33ffaa00), midiTint (0x44ff69b4), settingTint (Colours::lightsteelblue);
+    static const std::pair<Identifier, Colour> tints[] = {
+        { Ids::name, nameTint },
+        { Ids::componentVisibleName, nameTint },
+        { Ids::midiMessageType, midiTint },
+        { Ids::midiMessageSysExFormula, midiTint },
+        { Ids::luaModulatorValueChange, Colours::mediumslateblue },
+        { Ids::modulatorIsStatic, settingTint },
+        { Ids::modulatorExcludeFromSnapshot, settingTint },
+        { Ids::modulatorMute, settingTint },
+        { Ids::modulatorMuteOnStart, settingTint },
+        { Ids::uiPanelImageResource, Colours::aqua }
+    };
+
+    for (const auto &row : tints)
+        if (row.first == propertyName)
+            return row.second;
+
+    return {};
+}
+
+Colour CtrlrPropertyComponent::getLabelColour() const
+{
+    const Colour tint = getRowTint();
+    if (tint.isTransparent())
+        return findColour (CtrlrPropertyComponent::labelTextColourId);
+
+    // Black or white, whichever can be read on what is drawn: the property panel's background
+    // (CtrlrPanelComponentProperties::paint()), the row's own (translucent in the V2 theme), the tint
+    return findColour (DocumentWindow::backgroundColourId).brighter (0.2f)
+               .overlaidWith (findColour (PropertyComponent::backgroundColourId))
+               .overlaidWith (tint)
+               .contrasting();
+}
+
 void CtrlrPropertyComponent::paint (Graphics &g) // Property ID/Description
 {
-	getLookAndFeel().drawPropertyComponentBackground (g, getLookAndFeel().getPropertyComponentContentPosition (*this).getX(), getHeight(), *this);
-	if (isMouseOver(false) && !currentFont.isUnderlined())
-	{
-		currentFont.setUnderline(true);
-	}
-	else if (currentFont.isUnderlined())
-	{
-		currentFont.setUnderline(false);
-	}
-  
+    const int labelWidth = getLookAndFeel().getPropertyComponentContentPosition (*this).getX();
+    getLookAndFeel().drawPropertyComponentBackground (g, labelWidth, getHeight(), *this);
+
+    const Colour tint = getRowTint();
+    if (! tint.isTransparent())
+    {
+        g.setColour (tint);
+        g.fillRect (0, 0, labelWidth, getHeight() - 1);
+        g.setColour (tint.withAlpha (1.0f));
+        g.fillRect (0, 0, 4, getHeight() - 1);
+    }
+
+    if (isMouseOver(false) && !currentFont.isUnderlined())
+    {
+        currentFont.setUnderline(true);
+    }
+    else if (currentFont.isUnderlined())
+    {
+        currentFont.setUnderline(false);
+    }
+
     g.setFont (currentFont);
-	g.setColour (findColour(CtrlrPropertyComponent::labelTextColourId));
-    g.drawFittedText (visibleText, 6, 0, getLookAndFeel().getPropertyComponentContentPosition (*this).getX()-12, getHeight(), Justification::centredLeft, 2, 1.0f);
+    g.setColour (getLabelColour());
+    g.drawFittedText (visibleText, 6, 0, labelWidth - 12, getHeight(), Justification::centredLeft, 2, 1.0f);
 }
 
 void CtrlrPropertyComponent::resized()
@@ -2431,19 +2489,20 @@ public:
         textEditor->setInputRestrictions (maxChars);
         textEditor->setJustification(juce::Justification::centredLeft);
 
+        // Updated v8.0.100. One selection colour for both cases, thanks to @dnaldoog (his v8.23).
+        // The selected text had the colour of the selection, or no visible selection.
+        textEditor->setColour(juce::TextEditor::highlightColourId, juce::Colours::darkmagenta);
+        textEditor->setColour(juce::TextEditor::highlightedTextColourId, juce::Colours::white);
+
         if (useImprovedLegibility) // Uses the member variable
         {
 			textEditor->setColour(juce::TextEditor::backgroundColourId, juce::Colour(0xffffffff)); // white
             textEditor->setColour(juce::TextEditor::textColourId, juce::Colour(0xff000000)); // black
-            textEditor->setColour(juce::TextEditor::highlightColourId, juce::Colour(0xffF5F5F5)); //  CSS WhiteSmoke. Added v5.6.34
-            textEditor->setColour(juce::TextEditor::highlightedTextColourId, juce::Colour(0xff000000)); // black. Added v5.6.34
         }
         else
         {
             textEditor->setColour(juce::TextEditor::backgroundColourId, findColour(juce::Slider::backgroundColourId));
             textEditor->setColour(juce::TextEditor::textColourId, findColour(juce::Slider::textBoxTextColourId));
-            textEditor->setColour(juce::TextEditor::highlightColourId, findColour(juce::TextEditor::highlightColourId));
-            textEditor->setColour(juce::TextEditor::highlightedTextColourId, findColour(juce::TextEditor::highlightColourId));
             textEditor->setColour(juce::TextEditor::outlineColourId, findColour(juce::Slider::textBoxOutlineColourId));
         }
 

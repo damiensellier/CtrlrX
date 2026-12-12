@@ -40,6 +40,8 @@ class CtrlrPropertyComponent  : public PropertyComponent, public ValueTree::List
 		void refresh();
 		const String getPropertyName();
 		const String getVisibleText();
+		Colour getRowTint() const; // transparent for a row without a highlight
+		Colour getLabelColour() const;
 		const String getElementSubType();
 		const String getElementType();
     
