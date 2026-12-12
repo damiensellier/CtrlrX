@@ -3,6 +3,8 @@
 #include "CtrlrApplicationWindow/CtrlrEditor.h"
 #include "CtrlrApplicationWindow/CtrlrSettings.h"
 #include "CtrlrComponents/CtrlrComponent.h"
+#include "CtrlrIDManager.h"
+#include "CtrlrIDsKnown.h"
 #include "CtrlrInlineUtilitiesGUI.h"
 #include "CtrlrModulator/CtrlrModulator.h"
 #include "CtrlrPanel/CtrlrPanelComponentProperties.h"
@@ -245,4 +247,168 @@ TEST_F(PropertyRows, the_panels_name_is_not_a_key_row)
     pumpInputThreads(50);
     ASSERT_NE(row(Ids::name), nullptr);
     EXPECT_TRUE(row(Ids::name)->getRowTint().isTransparent());
+}
+
+//==============================================================================
+// Tools > Remove property...
+
+/**
+ * Every DECLARE_ID of CtrlrIDs.h is known, so a name that CtrlrIDs.xml doesn't list (a live MIDI
+ * thru setting, the modulator list's layout) is never offered for removal.
+ */
+TEST(KnownIds, every_declared_id_is_known)
+{
+    const auto header = juce::File(CTRLRX_REPO_DIR).getChildFile("Source/Core/CtrlrIDs.h").loadFileAsString();
+    ASSERT_TRUE(header.isNotEmpty());
+    juce::StringArray missing;
+    int lines = 0;
+    for (const auto &line : juce::StringArray::fromLines(header)) {
+        const auto text = line.trimStart();
+        if (!text.startsWith("DECLARE_ID"))
+            continue;
+        ++lines;
+        const auto name = text.fromFirstOccurrenceOf("(", false, false).upToFirstOccurrenceOf(")", false, false).trim();
+        if (!Ids::isDeclaredId(name))
+            missing.add(name);
+    }
+    EXPECT_GT(lines, 800);
+    EXPECT_EQ(Ids::getNumDeclaredIds(), lines);
+    EXPECT_EQ(missing.joinIntoString(" "), "");
+    EXPECT_FALSE(Ids::isDeclaredId("madeUpProperty"));
+    EXPECT_TRUE(Ids::isDeclaredId("panelMidiThruC2D"));
+
+    CtrlrIDManager ids;
+    EXPECT_TRUE(ids.isKnownProperty("panelMidiThruC2D")) << "only in CtrlrIDs.h";
+    EXPECT_TRUE(ids.isKnownProperty("ctrlrPropertyLineHighlight"));
+    EXPECT_FALSE(ids.isKnownProperty("madeUpProperty"));
+}
+
+/**
+ * The columns of the modulator list are positions in CtrlrIDs.xml, and panels save them: a new ID
+ * goes to the end of the list. These are the positions of 5.6.37.
+ */
+TEST(KnownIds, new_ids_dont_move_the_saved_columns)
+{
+    CtrlrIDManager ids;
+    const auto position = [&](const char *name) {
+        return ids.getObjectTree().indexOf(ids.getObjectTree().getChildWithProperty(Ids::name, name));
+    };
+    EXPECT_EQ(position("transReqNameOffset") + 1, position("ctrlrPropertyLineHighlight"));
+}
+
+class RemoveProperty : public PropertyRows
+{
+    protected:
+        juce::StringArray asked;   // the titles of the alerts and dialogs
+        juce::StringArray offered; // the names in the dialog's list
+        juce::String choose;       // the name to select; the Remove button is pressed then
+
+        void SetUp() override
+        {
+            PropertyRows::SetUp();
+            AW::testAnswer() = [this](const AW::Request &request) {
+                asked.add(request.title);
+                auto *window = dynamic_cast<juce::AlertWindow *>(request.window);
+                if (window == nullptr)
+                    return 0;
+                auto *list = window->getComboBoxComponent("property");
+                offered.clear();
+                for (int i = 0; i < list->getNumItems(); ++i)
+                    offered.add(list->getItemText(i));
+                if (!offered.contains(choose))
+                    return 0;
+                list->setSelectedItemIndex(offered.indexOf(choose));
+                return 1;
+            };
+            ASSERT_NE(loadLuaPanel("fixture_modulator_list.panel"), nullptr);
+        }
+
+        void TearDown() override
+        {
+            AW::testAnswer() = nullptr;
+            PropertyRows::TearDown();
+        }
+
+        void removeProperty()
+        {
+            appEditor->performRemoveProperty();
+            pumpInputThreads(100);
+        }
+};
+
+TEST_F(RemoveProperty, a_panel_with_only_known_properties_gets_a_message)
+{
+    // Settings that only CtrlrIDs.h declares
+    panel->setProperty(Ids::panelMidiThruC2D, true);
+    panel->setProperty(Ids::uiPanelModulatorListViewTree, true);
+    removeProperty();
+    EXPECT_EQ(asked.joinIntoString("|"), "Remove property");
+    EXPECT_EQ(offered.joinIntoString(" "), "") << "no list is shown";
+}
+
+TEST_F(RemoveProperty, removes_the_chosen_property_from_the_panel_and_the_editor_tree)
+{
+    panel->getPanelTree().setProperty("panelMidiThru", 1, nullptr);
+    panel->getPanelTree().setProperty("oldAndShared", "a", nullptr);
+    panel->getEditor()->getPanelEditorTree().setProperty("oldAndShared", "b", nullptr);
+    panel->setProperty(Ids::panelMidiThruC2D, true);
+    panel->getUndoManager()->clearUndoHistory();
+    pumpInputThreads(50);
+    ASSERT_FALSE(panel->hasChangedSinceSavePoint());
+
+    choose = "oldAndShared";
+    removeProperty();
+    EXPECT_EQ(offered.joinIntoString(" "), "panelMidiThru oldAndShared") << "each name once, no known name";
+    EXPECT_FALSE(panel->getPanelTree().hasProperty("oldAndShared"));
+    EXPECT_FALSE(panel->getEditor()->getPanelEditorTree().hasProperty("oldAndShared"));
+    EXPECT_TRUE(panel->getPanelTree().hasProperty("panelMidiThru"));
+    EXPECT_TRUE(panel->hasChangedSinceSavePoint()) << "the panel asks to be saved";
+
+    // One undo step for both trees
+    panel->undo();
+    EXPECT_EQ(panel->getPanelTree().getProperty("oldAndShared").toString(), "a");
+    EXPECT_EQ(panel->getEditor()->getPanelEditorTree().getProperty("oldAndShared").toString(), "b");
+    EXPECT_FALSE(panel->hasChangedSinceSavePoint());
+}
+
+/** The property panel shows a row per property; the row of the removed one goes too. */
+TEST_F(RemoveProperty, the_property_panel_loses_the_row)
+{
+    panel->getPanelTree().setProperty("madeUpProperty", 1, nullptr);
+    properties = findChild<CtrlrPanelComponentProperties>(*panel->getEditor());
+    ASSERT_NE(properties, nullptr);
+    properties->setTree(panel->getPanelTree(), true);
+    ASSERT_NE(row("madeUpProperty"), nullptr);
+
+    choose = "madeUpProperty";
+    removeProperty();
+    EXPECT_EQ(row("madeUpProperty"), nullptr);
+}
+
+TEST_F(RemoveProperty, cancel_changes_nothing)
+{
+    panel->getPanelTree().setProperty("madeUpProperty", 1, nullptr);
+    removeProperty();
+    EXPECT_EQ(offered.joinIntoString(" "), "madeUpProperty");
+    EXPECT_TRUE(panel->getPanelTree().hasProperty("madeUpProperty"));
+}
+
+TEST_F(RemoveProperty, does_nothing_when_the_panel_closed_before_the_answer)
+{
+    panel->getPanelTree().setProperty("madeUpProperty", 1, nullptr);
+    choose = "madeUpProperty";
+    appEditor->performRemoveProperty();
+    processor->getManager().removePanel(panel->getEditor());
+    panel = nullptr;
+    pumpInputThreads(100);
+    EXPECT_EQ(processor->getManager().getNumPanels(), 0);
+}
+
+TEST_F(RemoveProperty, the_tools_menu_has_it)
+{
+    const auto menu = appEditor->getMenuForIndex(CtrlrEditor::MenuTools, "Tools");
+    bool found = false;
+    for (juce::PopupMenu::MenuItemIterator it(menu); it.next();)
+        found = found || it.getItem().itemID == CtrlrEditor::doRemoveProperty;
+    EXPECT_TRUE(found);
 }

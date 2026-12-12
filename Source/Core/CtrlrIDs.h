@@ -5,7 +5,9 @@
 
 namespace Ids
     {
+#ifndef DECLARE_ID // CtrlrIDsKnown.cpp defines its own, to list the names
 #define DECLARE_ID(name)      static const Identifier name (#name)
+#endif
     
     DECLARE_ID (ctrlr);
     DECLARE_ID (panel);

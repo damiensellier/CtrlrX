@@ -175,6 +175,10 @@ bool CtrlrEditor::perform (const InvocationInfo &info) // Updated v5.6.34. Will 
             owner.saveStateToDisk();
             break;
 
+        case CtrlrEditor::doRemoveProperty:
+            performRemoveProperty();
+            break;
+
         case CtrlrEditor::doOpenPanel:
             owner.openPanelFromFile(nullptr);
             break;
@@ -784,6 +788,63 @@ void CtrlrEditor::sliderValueChanged (Slider* slider)
 void CtrlrEditor::performMidiDeviceRefresh()
 {
 	owner.getCtrlrMidiDeviceManager().refreshDevices();
+}
+
+// Added v8.0.100. Tools > Remove property..., after John Goodland's "Clean Orphan Properties" (his
+// v8.59): remove one of the properties that this version of CtrlrX doesn't know.
+void CtrlrEditor::performRemoveProperty()
+{
+    CtrlrPanel *panel = getActivePanel();
+    if (panel == nullptr)
+        return;
+
+    // The panel's own properties. To search more of the panel (its modulators, its layers), add
+    // their trees here: the rest works on any list of trees.
+    Array<ValueTree> nodes { panel->getPanelTree() };
+    if (CtrlrPanelEditor *panelEditor = panel->getEditor (false))
+        nodes.add (panelEditor->getPanelEditorTree());
+
+    const auto unknown = owner.getIDManager().findUnknownProperties (nodes);
+    if (unknown.empty())
+    {
+        AW::showMessageBox (AlertWindow::InfoIcon, "Remove property",
+                            "All properties of this panel are known to this version of CtrlrX. There is nothing to remove.");
+        return;
+    }
+
+    StringArray names;
+    for (const auto &property : unknown)
+        names.add (property.name.toString());
+
+    auto dialog = std::make_unique<AlertWindow> ("Remove property",
+                                                 "This version of CtrlrX doesn't know these properties of the panel. They can belong "
+                                                 "to another version of CtrlrX, or the panel's Lua methods can use them.\n\n"
+                                                 "Remove a property only when you are sure that the panel doesn't need it. "
+                                                 "Edit > Undo brings it back.",
+                                                 AlertWindow::QuestionIcon);
+    dialog->addComboBox ("property", names);
+    dialog->addButton ("Remove", 1, KeyPress (KeyPress::returnKey));
+    dialog->addButton ("Cancel", 0, KeyPress (KeyPress::escapeKey));
+
+    WeakReference<CtrlrPanel> safePanel (panel);
+    AW::runModalAsync<AlertWindow> (std::move (dialog), [safePanel, unknown] (int result, AlertWindow &window)
+    {
+        const int selected = window.getComboBoxComponent ("property")->getSelectedItemIndex();
+        if (result != 1 || safePanel == nullptr || ! isPositiveAndBelow (selected, (int) unknown.size()))
+            return;
+
+        // One undo step of its own; the panel counts it as a change
+        CtrlrPanelUndoManager *undoManager = safePanel->getPanelUndoManager();
+        const auto &property = unknown[(size_t) selected];
+        undoManager->beginNewTransaction ("Remove property " + property.name.toString());
+        for (ValueTree node : property.nodes)
+            node.removeProperty (property.name, undoManager);
+        undoManager->beginNewTransaction();
+
+        // The property panel still has a row for it
+        if (CtrlrPanelEditor *panelEditor = safePanel->getEditor (false))
+            panelEditor->getPropertiesPanel()->refreshAll();
+    });
 }
 
 // Added v8.0.100. One help window per editor: it closes with the editor (and so with the app).
