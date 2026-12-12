@@ -715,7 +715,8 @@ void CtrlrProcessor::openFileFromCli(const File &file)
 {
 	if (ctrlrManager)
 	{
-		ctrlrManager->openPanelInternal (file);
+		if (! ctrlrManager->openPanelInternal (file))
+			ctrlrManager->panelFileNotOpened (file);
 	}
 }
 

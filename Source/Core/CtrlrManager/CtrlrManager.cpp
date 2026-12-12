@@ -34,8 +34,6 @@ CtrlrManager::CtrlrManager(CtrlrProcessor *_owner, CtrlrLog &_ctrlrLog)
     nullPanel = new CtrlrPanel(*this);
     nullModulator = new CtrlrModulator (*nullPanel);
     ctrlrFontManager.reset(new CtrlrFontManager (*this));
-
-    gui::initLookAndFeelDefaults(LookAndFeel::getDefaultLookAndFeel()); // JUCE's own default, until a panel sets one
 }
 
 CtrlrManager::~CtrlrManager()
@@ -114,6 +112,7 @@ void CtrlrManager::setDefaults()
     setProperty (Ids::ctrlrTabBarDepth, 24);
     setProperty (Ids::ctrlrPropertyLineheightBaseValue, 36); // Added v5.6.33.
     setProperty (Ids::ctrlrPropertyLineImprovedLegibility, false); // Added v5.6.34.
+    setProperty (Ids::ctrlrPropertyLineHighlight, true);
     setProperty (Ids::uiLuaConsoleInputRemoveAfterRun, true);
     setProperty (Ids::luaCtrlrSaveState, COMBO_ITEM_NONE);
     setProperty (Ids::luaCtrlrRestoreState, COMBO_ITEM_NONE);
@@ -595,6 +594,14 @@ void CtrlrManager::valueTreePropertyChanged (ValueTree &treeWhosePropertyHasChan
 		if (getEditor())
 		    getEditor()->getLookAndFeel().setUsingNativeAlertWindows((bool)getProperty(property));
 	}
+	else if (property == Ids::ctrlrPropertyLineHighlight)
+	{
+		for (auto *panel : ctrlrPanels)
+		{
+			if (panel->getEditor (false) != nullptr)
+				panel->getEditor (false)->repaint(); // the rows of its property panel
+		}
+	}
 }
 
 bool CtrlrManager::isValidComponentName(const String &name)
@@ -749,16 +756,24 @@ void CtrlrManager::openPanelFromFile(Component *componentToAttachMenu)
 	WeakReference<CtrlrManager> safeThis (this);
 	FC::openFileAsync ("Open panel",
 						File(getProperty(Ids::ctrlrLastBrowsedFileDirectory)),
-						"*.panel;*.panelz;*.bpanel;*.bpanelz;*.*",
+						"*.panel;*.panelz;*.bpanel;*.bpanelz",
 						(bool)getProperty(Ids::ctrlrNativeFileDialogs),
 						[this, safeThis] (const File &panelFile)
 	{
 		if (safeThis == nullptr || panelFile == File())
 			return;
 
-		openPanelInternal(panelFile);
-		panelFileOpened (panelFile);
+		if (openPanelInternal(panelFile))
+			panelFileOpened (panelFile);
+		else
+			panelFileNotOpened (panelFile);
 	});
+}
+
+void CtrlrManager::panelFileNotOpened(const File &panelFile)
+{
+	AW::showMessageBox (AlertWindow::WarningIcon, "Open panel",
+						"CtrlrX can't open this file. It is not a panel, or it is damaged:\n\n" + panelFile.getFullPathName());
 }
 
 void CtrlrManager::panelFileOpened(const File &panelFile)
@@ -772,7 +787,7 @@ void CtrlrManager::panelFileOpened(const File &panelFile)
 	setProperty (Ids::ctrlrLastBrowsedFileDirectory, panelFile.getFullPathName());
 }
 
-void CtrlrManager::openPanelInternal(const File &fileToOpen)
+bool CtrlrManager::openPanelInternal(const File &fileToOpen)
 {
 	setProperty(Ids::panelLastSaveDir, fileToOpen.getParentDirectory().getFullPathName());
 
@@ -786,12 +801,14 @@ void CtrlrManager::openPanelInternal(const File &fileToOpen)
 	{
 		panelTree = CtrlrPanel::openXmlPanel(fileToOpen);
 	}
-	if (panelTree.isValid())
-	{
-		// Patch panelFilePath property to match the actual file
-		panelTree.setProperty(Ids::panelFilePath, fileToOpen.getFullPathName(), nullptr);
-		addPanel(panelTree, true);
-	}
+	// Updated v8.0.100. A file that holds something else than a panel is not opened (it made an empty panel)
+	if (!panelTree.hasType (Ids::panel))
+		return (false);
+
+	// Patch panelFilePath property to match the actual file
+	panelTree.setProperty(Ids::panelFilePath, fileToOpen.getFullPathName(), nullptr);
+	addPanel(panelTree, true);
+	return (true);
 }
 
 void CtrlrManager::openPanelInternal(const ValueTree &panelTree)

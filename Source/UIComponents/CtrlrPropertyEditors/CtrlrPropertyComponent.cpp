@@ -6,6 +6,15 @@
 #include <juce_gui_basics/juce_gui_basics.h>  // ADDED v5.6.35. For Multi MIDI Message. Thanks to @dnaldoog
 using namespace juce; // ADDED v5.6.35. For Multi MIDI Message. Thanks to @dnaldoog
 
+// Added v8.0.100. The colours of selected text in all text fields of the property panel, thanks to
+// @dnaldoog (his v8.23). With the theme's colours it could not be read in many themes. For a text
+// editor, or a label: JUCE copies these colours to the editor that the label opens.
+static void setSelectionColours (Component &field)
+{
+    field.setColour (TextEditor::highlightColourId, Colours::darkmagenta);
+    field.setColour (TextEditor::highlightedTextColourId, Colours::white);
+}
+
 CtrlrPropertyComponent::CtrlrPropertyComponent (const Identifier &_propertyName,
 								const ValueTree &_propertyElement,
 								const ValueTree &_identifierDefinition,
@@ -55,21 +64,79 @@ const String CtrlrPropertyComponent::getVisibleText()
 {
 	return visibleText;
 }
+
+// Added v8.0.100. The rows that are looked for most get a tint, after John Goodland's highlight (his
+// v8.44 to v8.0.95). A translucent tint lets the theme's row colour through.
+Colour CtrlrPropertyComponent::getRowTint() const
+{
+    if (panel == nullptr || ! (bool) panel->getOwner().getManagerTree().getProperty (Ids::ctrlrPropertyLineHighlight, true))
+        return {};
+
+    // The name of a modulator, not the name of the panel or a layer
+    if (propertyName == Ids::name && ! propertyElement.hasType (Ids::modulator))
+        return {};
+
+    static const Colour nameTint (0x33ffaa00), midiTint (0x44ff69b4), settingTint (Colours::lightsteelblue);
+    static const std::pair<Identifier, Colour> tints[] = {
+        { Ids::name, nameTint },
+        { Ids::componentVisibleName, nameTint },
+        { Ids::midiMessageType, midiTint },
+        { Ids::midiMessageSysExFormula, midiTint },
+        { Ids::luaModulatorValueChange, Colours::mediumslateblue },
+        { Ids::modulatorIsStatic, settingTint },
+        { Ids::modulatorExcludeFromSnapshot, settingTint },
+        { Ids::modulatorMute, settingTint },
+        { Ids::modulatorMuteOnStart, settingTint },
+        { Ids::uiPanelImageResource, Colours::aqua }
+    };
+
+    for (const auto &row : tints)
+        if (row.first == propertyName)
+            return row.second;
+
+    return {};
+}
+
+Colour CtrlrPropertyComponent::getLabelColour() const
+{
+    const Colour tint = getRowTint();
+    if (tint.isTransparent())
+        return findColour (CtrlrPropertyComponent::labelTextColourId);
+
+    // Black or white, whichever can be read on what is drawn: the property panel's background
+    // (CtrlrPanelComponentProperties::paint()), the row's own (translucent in the V2 theme), the tint
+    return findColour (DocumentWindow::backgroundColourId).brighter (0.2f)
+               .overlaidWith (findColour (PropertyComponent::backgroundColourId))
+               .overlaidWith (tint)
+               .contrasting();
+}
+
 void CtrlrPropertyComponent::paint (Graphics &g) // Property ID/Description
 {
-	getLookAndFeel().drawPropertyComponentBackground (g, getLookAndFeel().getPropertyComponentContentPosition (*this).getX(), getHeight(), *this);
-	if (isMouseOver(false) && !currentFont.isUnderlined())
-	{
-		currentFont.setUnderline(true);
-	}
-	else if (currentFont.isUnderlined())
-	{
-		currentFont.setUnderline(false);
-	}
-  
+    const int labelWidth = getLookAndFeel().getPropertyComponentContentPosition (*this).getX();
+    getLookAndFeel().drawPropertyComponentBackground (g, labelWidth, getHeight(), *this);
+
+    const Colour tint = getRowTint();
+    if (! tint.isTransparent())
+    {
+        g.setColour (tint);
+        g.fillRect (0, 0, labelWidth, getHeight() - 1);
+        g.setColour (tint.withAlpha (1.0f));
+        g.fillRect (0, 0, 4, getHeight() - 1);
+    }
+
+    if (isMouseOver(false) && !currentFont.isUnderlined())
+    {
+        currentFont.setUnderline(true);
+    }
+    else if (currentFont.isUnderlined())
+    {
+        currentFont.setUnderline(false);
+    }
+
     g.setFont (currentFont);
-	g.setColour (findColour(CtrlrPropertyComponent::labelTextColourId));
-    g.drawFittedText (visibleText, 6, 0, getLookAndFeel().getPropertyComponentContentPosition (*this).getX()-12, getHeight(), Justification::centredLeft, 2, 1.0f);
+    g.setColour (getLabelColour());
+    g.drawFittedText (visibleText, 6, 0, labelWidth - 12, getHeight(), Justification::centredLeft, 2, 1.0f);
 }
 
 void CtrlrPropertyComponent::resized()
@@ -770,8 +837,7 @@ CtrlrExpressionProperty::CtrlrExpressionProperty (const Value &_valeToControl) :
     text->setColour (TextEditor::backgroundColourId, findColour (TextEditor::backgroundColourId));
 	text->setColour (TextEditor::textColourId, findColour (TextEditor::textColourId));
     text->setColour (TextEditor::outlineColourId, findColour (TextEditor::outlineColourId));
-	text->setColour (TextEditor::highlightedTextColourId, findColour(TextEditor::highlightedTextColourId));
-	text->setColour (TextEditor::highlightColourId, findColour(TextEditor::focusedOutlineColourId));
+	setSelectionColours (*text);
 
     addAndMakeVisible (apply = gui::createDrawableButton("Apply", BIN2STR(bug_svg)));
     apply->addListener (this);
@@ -1791,6 +1857,14 @@ void CtrlrMultiMidiPropertyComponent::labelTextChanged (Label* l)
 }
 
 //==============================================================================
+void CtrlrSliderPropertyComponent::NumberSlider::childrenChanged()
+{
+    // The slider makes its text box again with every new LookAndFeel
+    for (auto *child : getChildren())
+        if (auto *textBox = dynamic_cast<Label *> (child))
+            setSelectionColours (*textBox);
+}
+
 CtrlrSliderPropertyComponent::CtrlrSliderPropertyComponent (const Value &_valueToControl, double rangeMin, double rangeMax, double interval)
 	: valueToControl(_valueToControl)
 {
@@ -2298,7 +2372,7 @@ CtrlrSysExPropertyComponent::CtrlrSysExPropertyComponent (const Value &_valueToC
     sysexPreview->addListener (this);
 	sysexPreview->setColour (Label::backgroundColourId, findColour(ComboBox::backgroundColourId));
 	sysexPreview->setColour (Label::outlineColourId, findColour (ComboBox::outlineColourId));
-	sysexPreview->setColour (TextEditor::highlightColourId, findColour(TextEditor::focusedOutlineColourId));
+	setSelectionColours (*sysexPreview);
 
     addAndMakeVisible (editButton = new TextButton (L"editButton"));
     editButton->setButtonText (L"Edit");
@@ -2421,7 +2495,7 @@ public:
 
         setColour(Label::outlineColourId, findColour (Slider::textBoxOutlineColourId));
         setColour(Label::backgroundWhenEditingColourId, findColour(Slider::backgroundColourId).withAlpha(0.7f));
-        setColour(Label::textWhenEditingColourId, findColour(Label::textWhenEditingColourId).withAlpha(0.7f));
+        setColour(Label::textWhenEditingColourId, gui::findColourOrBlack(*this, Label::textWhenEditingColourId).withAlpha(0.7f));
         setColour(Label::outlineWhenEditingColourId, findColour(Slider::textBoxOutlineColourId));
     }
 
@@ -2431,19 +2505,17 @@ public:
         textEditor->setInputRestrictions (maxChars);
         textEditor->setJustification(juce::Justification::centredLeft);
 
+        setSelectionColours (*textEditor);
+
         if (useImprovedLegibility) // Uses the member variable
         {
 			textEditor->setColour(juce::TextEditor::backgroundColourId, juce::Colour(0xffffffff)); // white
             textEditor->setColour(juce::TextEditor::textColourId, juce::Colour(0xff000000)); // black
-            textEditor->setColour(juce::TextEditor::highlightColourId, juce::Colour(0xffF5F5F5)); //  CSS WhiteSmoke. Added v5.6.34
-            textEditor->setColour(juce::TextEditor::highlightedTextColourId, juce::Colour(0xff000000)); // black. Added v5.6.34
         }
         else
         {
             textEditor->setColour(juce::TextEditor::backgroundColourId, findColour(juce::Slider::backgroundColourId));
             textEditor->setColour(juce::TextEditor::textColourId, findColour(juce::Slider::textBoxTextColourId));
-            textEditor->setColour(juce::TextEditor::highlightColourId, findColour(juce::TextEditor::highlightColourId));
-            textEditor->setColour(juce::TextEditor::highlightedTextColourId, findColour(juce::TextEditor::highlightColourId));
             textEditor->setColour(juce::TextEditor::outlineColourId, findColour(juce::Slider::textBoxOutlineColourId));
         }
 

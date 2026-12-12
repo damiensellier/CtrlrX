@@ -24,7 +24,7 @@ protected:
 
     void SetUp() override
     {
-        FC::testAnswer() = [this] (const juce::String &title, int flags) {
+        FC::testAnswer() = [this] (const juce::String &title, int flags, const juce::String &) {
             ++hookCalls;
             askedTitle = title;
             askedFlags = flags;
@@ -136,7 +136,7 @@ protected:
         dir = juce::File::getSpecialLocation (juce::File::tempDirectory)
                   .getChildFile (juce::String ("ctrlrx_fc_") + test->name() + "_" + juce::Uuid().toString());
         ASSERT_TRUE(dir.createDirectory().wasOk());
-        FC::testAnswer() = [this] (const juce::String &title, int) {
+        FC::testAnswer() = [this] (const juce::String &title, int, const juce::String &) {
             askedTitles.add (title);
             return answer;
         };

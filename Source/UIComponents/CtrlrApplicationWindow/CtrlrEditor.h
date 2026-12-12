@@ -86,6 +86,7 @@ class CtrlrEditor  : public AudioProcessorEditor,
 			showComparatorTables		= 0x3018,
 			doRefreshPropertyLists		= 0x3019,
 			doViewPropertyDisplayIDs	= 0x3020,
+			doRemoveProperty			= 0x3021, // Added v8.0.100. John Goodland's command ID
 			doExportFileText			= 0x4001,
 			doExportFileZText			= 0x4002,
 			doExportFileBin				= 0x4003,
@@ -169,6 +170,7 @@ class CtrlrEditor  : public AudioProcessorEditor,
 		void performRecentFileOpen(const int menuItemID);
 		void performKeyGenerator();
 		void performMidiDeviceRefresh();
+		void performRemoveProperty();
 		void setMenuBarVisible(const bool shouldBeVisible=true);
     
         // New method to set the main LookAndFeel for the editor and its children

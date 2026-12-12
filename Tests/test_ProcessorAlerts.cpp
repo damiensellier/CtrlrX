@@ -221,7 +221,7 @@ protected:
                 index = request.buttons.size() - 1;
             return AW::resultForButton (index, request.buttons.size());
         };
-        FC::testAnswer() = [this] (const juce::String &title, int) {
+        FC::testAnswer() = [this] (const juce::String &title, int, const juce::String &) {
             askedTitles.add (title);
             return chooserAnswer;
         };

@@ -18,31 +18,27 @@ TEST_F(ProcessorInstance, midi_io_capabilities)
 }
 
 // JUCE 8's LookAndFeel::findColour() asserts on an undefined colour ID; 5.6.37's JUCE 6 returned
-// black silently. Components read Label "when editing" and ScrollBar track colours from the default
-// LookAndFeel in their constructors, before they have a parent. CtrlrX defines those IDs as black,
-// and must not change a colour the LookAndFeel already defines.
-TEST_F(ProcessorInstance, lookandfeel_defaults_add_missing_colours_as_black_only)
+// black silently. CtrlrX's components read Label's "when editing" and ScrollBar's track colours in
+// their constructors with findColourOrBlack(). The LookAndFeel itself must not get them: JUCE does
+// something else without them (black ones made every label's text field black).
+TEST_F(ProcessorInstance, find_colour_or_black_leaves_the_lookandfeel_as_it_is)
 {
-    const juce::LookAndFeel &defaultLnf = juce::LookAndFeel::getDefaultLookAndFeel();
-    EXPECT_TRUE(defaultLnf.isColourSpecified(juce::Label::backgroundWhenEditingColourId))
-        << "the processor did not prepare the default LookAndFeel";
-    EXPECT_TRUE(defaultLnf.isColourSpecified(juce::ScrollBar::trackColourId));
-    // The MIDI settings window reads it in its constructor; no JUCE LookAndFeel defines it.
-    EXPECT_TRUE(defaultLnf.isColourSpecified(juce::Label::outlineWhenEditingColourId));
-
     juce::LookAndFeel_V3 v3;
-    ASSERT_FALSE(v3.isColourSpecified(juce::Label::textWhenEditingColourId));
-    gui::initLookAndFeelDefaults(v3);
-    EXPECT_EQ(v3.findColour(juce::Label::textWhenEditingColourId), juce::Colours::black);
-    EXPECT_EQ(v3.findColour(juce::ScrollBar::trackColourId), juce::Colours::black);
-
-    juce::LookAndFeel_V4 v4;
-    const juce::Colour thumb = v4.findColour(juce::ScrollBar::thumbColourId);
-    const juce::Colour editText = v4.findColour(juce::Label::textWhenEditingColourId);
-    ASSERT_NE(thumb, juce::Colours::black);
-    gui::initLookAndFeelDefaults(v4);
-    EXPECT_EQ(v4.findColour(juce::ScrollBar::thumbColourId), thumb);
-    EXPECT_EQ(v4.findColour(juce::Label::textWhenEditingColourId), editText);
+    juce::Component component;
+    component.setLookAndFeel(&v3);
+    for (const int id : {(int)juce::Label::textWhenEditingColourId, (int)juce::Label::backgroundWhenEditingColourId,
+                         (int)juce::Label::outlineWhenEditingColourId, (int)juce::ScrollBar::trackColourId}) {
+        EXPECT_EQ(gui::findColourOrBlack(component, id), juce::Colours::black);
+        EXPECT_FALSE(v3.isColourSpecified(id)) << id;
+        EXPECT_FALSE(juce::LookAndFeel::getDefaultLookAndFeel().isColourSpecified(id)
+                     && id != juce::Label::textWhenEditingColourId && id != juce::ScrollBar::trackColourId)
+            << id << ": JUCE's default (V4) has only the text and the track colour";
+        component.setColour(id, juce::Colours::red);
+        EXPECT_EQ(gui::findColourOrBlack(component, id), juce::Colours::red);
+    }
+    v3.setColour(juce::ScrollBar::thumbColourId, juce::Colours::green);
+    EXPECT_EQ(gui::findColourOrBlack(component, juce::ScrollBar::thumbColourId), juce::Colours::green);
+    component.setLookAndFeel(nullptr);
 }
 
 // patches/juce8_codeeditor_setfont.patch (5.6.37: v5.6.34, #140): a font of size 0, e.g. a Lua
