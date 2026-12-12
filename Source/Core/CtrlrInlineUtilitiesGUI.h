@@ -124,10 +124,10 @@ namespace gui {
 // component must check that it still exists: the user can close it while the chooser is open.
 namespace FC
 {
-    // Test hook. When set, no chooser is shown: the hook gets the title and the
-    // FileBrowserComponent flags and returns the answer (an empty array for Cancel). The callback
+    // Test hook. When set, no chooser is shown: the hook gets the title, the FileBrowserComponent
+    // flags and the file patterns, and returns the answer (an empty array for Cancel). The callback
     // still runs later, from the message loop, as it does after a real chooser.
-    using TestAnswer = std::function<juce::Array<juce::File> (const juce::String &title, int flags)>;
+    using TestAnswer = std::function<juce::Array<juce::File> (const juce::String &title, int flags, const juce::String &patterns)>;
 
     inline TestAnswer &testAnswer()
     {
@@ -141,7 +141,7 @@ namespace FC
     {
         if (const TestAnswer &hook = testAnswer())
         {
-            const juce::Array<juce::File> answer = hook (dialogTitle, flags);
+            const juce::Array<juce::File> answer = hook (dialogTitle, flags, filePatternsAllowed);
             juce::MessageManager::callAsync ([answer, callback] {
                 if (callback)
                     callback (answer);

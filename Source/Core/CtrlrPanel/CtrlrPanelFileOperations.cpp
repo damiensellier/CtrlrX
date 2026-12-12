@@ -636,6 +636,8 @@ const ValueTree CtrlrPanel::openBinPanel(const MemoryBlock &panelData, const boo
 	}
 }
 
+// Updated v8.0.100. The reasons go to the log only (each was an alert of its own): the callers show
+// one message, CtrlrManager::panelFileNotOpened()
 const ValueTree CtrlrPanel::openXmlPanel(const File &panelFile)
 {
 	String xmlData;
@@ -650,7 +652,7 @@ const ValueTree CtrlrPanel::openXmlPanel(const File &panelFile)
 		}
 		else
 		{
-			_ERR("CtrlrPanel::openXmlPanel can't create input stream for file: " + panelFile.getFullPathName());
+			_WRN("CtrlrPanel::openXmlPanel can't create input stream for file: " + panelFile.getFullPathName());
 		}
 
 		std::unique_ptr<XmlElement> xml(XmlDocument::parse(xmlData));
@@ -661,7 +663,7 @@ const ValueTree CtrlrPanel::openXmlPanel(const File &panelFile)
 		}
 		else
 		{
-			_ERR("CtrlrPanel::openXmlPanel can't parse file contents as XML");
+			_WRN("CtrlrPanel::openXmlPanel can't parse file contents as XML: " + panelFile.getFullPathName());
 		}
 	}
 	else if (panelFile.hasFileExtension("panel"))
@@ -673,15 +675,15 @@ const ValueTree CtrlrPanel::openXmlPanel(const File &panelFile)
 		}
 		else
 		{
-			_ERR("CtrlrPanel::openXmlPanel can't parse file contents as XML");
+			_WRN("CtrlrPanel::openXmlPanel can't parse file contents as XML: " + panelFile.getFullPathName());
 		}
 	}
 	else
 	{
-		_ERR("CtrlrPanel::openXmlPanel unknown file type");
+		_WRN("CtrlrPanel::openXmlPanel unknown file type: " + panelFile.getFullPathName());
 	}
 
-	_ERR("CtrlrPanel::openXmlPanel can't open panel");
+	_WRN("CtrlrPanel::openXmlPanel can't open panel: " + panelFile.getFullPathName());
 	return (ValueTree());
 }
 
@@ -701,7 +703,8 @@ const ValueTree CtrlrPanel::openPanel(const File &panelFile)
 		result = ValueTree();
 	}
 	// Patch panelFilePath property to match the actual file
-	result.setProperty(Ids::panelFilePath,panelFile.getFullPathName(),nullptr);
+	if (result.isValid())
+		result.setProperty(Ids::panelFilePath,panelFile.getFullPathName(),nullptr);
 	return result;
 }
 

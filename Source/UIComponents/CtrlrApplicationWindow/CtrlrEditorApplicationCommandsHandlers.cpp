@@ -538,7 +538,11 @@ void CtrlrEditor::performRecentFileOpen(const int menuItemID)
 
 	if (f.existsAsFile())
 	{
-		owner.addPanel (CtrlrPanel::openPanel (f), true);
+		const ValueTree panelTree = CtrlrPanel::openPanel (f);
+		if (panelTree.hasType (Ids::panel))
+			owner.addPanel (panelTree, true);
+		else
+			owner.panelFileNotOpened (f);
 	}
 }
 

@@ -756,16 +756,24 @@ void CtrlrManager::openPanelFromFile(Component *componentToAttachMenu)
 	WeakReference<CtrlrManager> safeThis (this);
 	FC::openFileAsync ("Open panel",
 						File(getProperty(Ids::ctrlrLastBrowsedFileDirectory)),
-						"*.panel;*.panelz;*.bpanel;*.bpanelz;*.*",
+						"*.panel;*.panelz;*.bpanel;*.bpanelz",
 						(bool)getProperty(Ids::ctrlrNativeFileDialogs),
 						[this, safeThis] (const File &panelFile)
 	{
 		if (safeThis == nullptr || panelFile == File())
 			return;
 
-		openPanelInternal(panelFile);
-		panelFileOpened (panelFile);
+		if (openPanelInternal(panelFile))
+			panelFileOpened (panelFile);
+		else
+			panelFileNotOpened (panelFile);
 	});
+}
+
+void CtrlrManager::panelFileNotOpened(const File &panelFile)
+{
+	AW::showMessageBox (AlertWindow::WarningIcon, "Open panel",
+						"CtrlrX can't open this file. It is not a panel, or it is damaged:\n\n" + panelFile.getFullPathName());
 }
 
 void CtrlrManager::panelFileOpened(const File &panelFile)
@@ -779,7 +787,7 @@ void CtrlrManager::panelFileOpened(const File &panelFile)
 	setProperty (Ids::ctrlrLastBrowsedFileDirectory, panelFile.getFullPathName());
 }
 
-void CtrlrManager::openPanelInternal(const File &fileToOpen)
+bool CtrlrManager::openPanelInternal(const File &fileToOpen)
 {
 	setProperty(Ids::panelLastSaveDir, fileToOpen.getParentDirectory().getFullPathName());
 
@@ -793,12 +801,14 @@ void CtrlrManager::openPanelInternal(const File &fileToOpen)
 	{
 		panelTree = CtrlrPanel::openXmlPanel(fileToOpen);
 	}
-	if (panelTree.isValid())
-	{
-		// Patch panelFilePath property to match the actual file
-		panelTree.setProperty(Ids::panelFilePath, fileToOpen.getFullPathName(), nullptr);
-		addPanel(panelTree, true);
-	}
+	// Updated v8.0.100. A file that holds something else than a panel is not opened (it made an empty panel)
+	if (!panelTree.hasType (Ids::panel))
+		return (false);
+
+	// Patch panelFilePath property to match the actual file
+	panelTree.setProperty(Ids::panelFilePath, fileToOpen.getFullPathName(), nullptr);
+	addPanel(panelTree, true);
+	return (true);
 }
 
 void CtrlrManager::openPanelInternal(const ValueTree &panelTree)

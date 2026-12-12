@@ -485,3 +485,100 @@ TEST_F(Preferences, the_window_fits_a_small_screen)
     if (display != nullptr)
         EXPECT_LE(settings.getHeight(), display->userArea.getHeight());
 }
+
+//==============================================================================
+// File > Open
+
+class OpenPanel : public PropertyRows
+{
+    protected:
+        juce::StringArray asked; // the messages shown
+        juce::Array<juce::File> answer;
+        juce::String patterns;
+        std::unique_ptr<juce::TemporaryFile> file;
+
+        void SetUp() override
+        {
+            PropertyRows::SetUp();
+            allowAndRecordDeviceSends();
+            AW::testAnswer() = [this](const AW::Request &request) {
+                asked.add(request.message);
+                return 0;
+            };
+            FC::testAnswer() = [this](const juce::String &, int, const juce::String &p) {
+                patterns = p;
+                return answer;
+            };
+        }
+
+        void TearDown() override
+        {
+            AW::testAnswer() = nullptr;
+            FC::testAnswer() = nullptr;
+            PropertyRows::TearDown();
+        }
+
+        juce::File fileWith(const juce::String &extension, const juce::String &text)
+        {
+            file = std::make_unique<juce::TemporaryFile>(extension);
+            file->getFile().replaceWithText(text);
+            return file->getFile();
+        }
+
+        juce::String recentFiles() { return processor->getManager().getProperty(Ids::ctrlrRecenetOpenedPanelFiles).toString(); }
+};
+
+TEST_F(OpenPanel, the_chooser_lists_only_panel_files)
+{
+    processor->getManager().openPanelFromFile(nullptr);
+    EXPECT_EQ(patterns, "*.panel;*.panelz;*.bpanel;*.bpanelz");
+    pumpInputThreads(50);
+    EXPECT_EQ(asked.size(), 0) << "Cancel";
+}
+
+/** A file that is not a panel: the user is told, and it does not enter File > Open Recent. */
+TEST_F(OpenPanel, a_file_that_is_not_a_panel_gives_a_message)
+{
+    const juce::String before = recentFiles();
+    for (const auto &f : {std::make_pair(".txt", "text"), std::make_pair(".panel", "no xml"),
+                          std::make_pair(".panel", "<?xml version=\"1.0\"?>\n<html/>"), std::make_pair(".bpanel", "")}) {
+        SCOPED_TRACE(juce::String(f.first) + ": " + f.second);
+        asked.clear();
+        answer = {fileWith(f.first, f.second)};
+        processor->getManager().openPanelFromFile(nullptr);
+        pumpInputThreads(100);
+        ASSERT_EQ(asked.size(), 1);
+        EXPECT_TRUE(asked[0].contains(answer[0].getFullPathName())) << asked[0];
+        EXPECT_EQ(recentFiles(), before);
+        EXPECT_EQ(processor->getManager().getNumPanels(), 0);
+    }
+}
+
+/** The same for a file given on the command line (or double-clicked). */
+TEST_F(OpenPanel, a_file_from_the_command_line_that_is_not_a_panel_gives_a_message)
+{
+    processor->openFileFromCli(fileWith(".panel", "no xml"));
+    pumpInputThreads(100);
+    EXPECT_EQ(asked.size(), 1);
+    EXPECT_EQ(processor->getManager().getNumPanels(), 0);
+}
+
+TEST_F(OpenPanel, a_panel_opens_and_enters_the_recent_files)
+{
+    answer = {juce::File::getCurrentWorkingDirectory().getChildFile("fixtures/fixture_lua_values.panel")};
+    processor->getManager().openPanelFromFile(nullptr);
+    pumpInputThreads(200);
+    EXPECT_EQ(asked.size(), 0);
+    EXPECT_EQ(processor->getManager().getNumPanels(), 1);
+    EXPECT_TRUE(recentFiles().startsWith(answer[0].getFullPathName()));
+}
+
+/** A recent file that was damaged since: a message (it opened a new, empty panel). */
+TEST_F(OpenPanel, a_damaged_recent_file_gives_a_message)
+{
+    processor->getManager().setProperty(Ids::ctrlrRecenetOpenedPanelFiles, fileWith(".panel", "no xml").getFullPathName());
+    appEditor->performRecentFileOpen(0x9000);
+    pumpInputThreads(100);
+    EXPECT_EQ(asked.size(), 1);
+    EXPECT_EQ(processor->getManager().getNumPanels(), 0);
+}
