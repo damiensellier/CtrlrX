@@ -195,7 +195,8 @@ jobs:
           if [ -n "$BOOST_ZIP" ]; then
             echo "Found Boost zip at: $BOOST_ZIP"
             # Explicitly extract to avoid silent skips or path positioning bugs on macOS/Windows
-            unzip -o "$BOOST_ZIP" -d "./Source/Misc/"
+            # CMake unpacks it: the windows-2022 image has no unzip any more (20261207)
+            (cd ./Source/Misc && cmake -E tar xf "../../$BOOST_ZIP")
           else
             echo "boost.zip not found, skipping extraction"
           fi
