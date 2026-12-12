@@ -143,7 +143,7 @@ CtrlrSettings::~CtrlrSettings()
         // Updated v8.0.100. Only when a setting was changed. The callback runs after this object is gone.
         if (settingsChanged())
         {
-            const String message ("Restarting CtrlrX is required to apply new settings.");
+            const String message ("The new settings are saved. Some of them apply only after a restart.\n\nRestart CtrlrX now?");
             AW::queueAlert (MessageBoxOptions::makeOptionsOkCancel (MessageBoxIconType::QuestionIcon, "CtrlrX", message),
                             [message] (ModalComponentManager::Callback *closed) {
                                 NativeMessageBox::showOkCancelBox (MessageBoxIconType::QuestionIcon, "CtrlrX", message, nullptr, closed);

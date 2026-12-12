@@ -468,7 +468,7 @@ TEST_F(Preferences, closing_after_a_change_asks_to_restart)
     processor->getManager().setProperty(Ids::ctrlrPropertyLineHighlight, false);
     settings.reset();
     pumpInputThreads(50);
-    EXPECT_EQ(asked.joinIntoString("|"), "Restarting CtrlrX is required to apply new settings.");
+    EXPECT_EQ(asked.joinIntoString("|"), "The new settings are saved. Some of them apply only after a restart.\n\nRestart CtrlrX now?");
 }
 
 TEST_F(Preferences, the_window_fits_a_small_screen)
