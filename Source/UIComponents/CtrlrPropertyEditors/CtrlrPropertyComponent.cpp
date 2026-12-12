@@ -6,6 +6,15 @@
 #include <juce_gui_basics/juce_gui_basics.h>  // ADDED v5.6.35. For Multi MIDI Message. Thanks to @dnaldoog
 using namespace juce; // ADDED v5.6.35. For Multi MIDI Message. Thanks to @dnaldoog
 
+// Added v8.0.100. The colours of selected text in all text fields of the property panel, thanks to
+// @dnaldoog (his v8.23). With the theme's colours it could not be read in many themes. For a text
+// editor, or a label: JUCE copies these colours to the editor that the label opens.
+static void setSelectionColours (Component &field)
+{
+    field.setColour (TextEditor::highlightColourId, Colours::darkmagenta);
+    field.setColour (TextEditor::highlightedTextColourId, Colours::white);
+}
+
 CtrlrPropertyComponent::CtrlrPropertyComponent (const Identifier &_propertyName,
 								const ValueTree &_propertyElement,
 								const ValueTree &_identifierDefinition,
@@ -828,8 +837,7 @@ CtrlrExpressionProperty::CtrlrExpressionProperty (const Value &_valeToControl) :
     text->setColour (TextEditor::backgroundColourId, findColour (TextEditor::backgroundColourId));
 	text->setColour (TextEditor::textColourId, findColour (TextEditor::textColourId));
     text->setColour (TextEditor::outlineColourId, findColour (TextEditor::outlineColourId));
-	text->setColour (TextEditor::highlightedTextColourId, findColour(TextEditor::highlightedTextColourId));
-	text->setColour (TextEditor::highlightColourId, findColour(TextEditor::focusedOutlineColourId));
+	setSelectionColours (*text);
 
     addAndMakeVisible (apply = gui::createDrawableButton("Apply", BIN2STR(bug_svg)));
     apply->addListener (this);
@@ -1849,6 +1857,14 @@ void CtrlrMultiMidiPropertyComponent::labelTextChanged (Label* l)
 }
 
 //==============================================================================
+void CtrlrSliderPropertyComponent::NumberSlider::childrenChanged()
+{
+    // The slider makes its text box again with every new LookAndFeel
+    for (auto *child : getChildren())
+        if (auto *textBox = dynamic_cast<Label *> (child))
+            setSelectionColours (*textBox);
+}
+
 CtrlrSliderPropertyComponent::CtrlrSliderPropertyComponent (const Value &_valueToControl, double rangeMin, double rangeMax, double interval)
 	: valueToControl(_valueToControl)
 {
@@ -2356,7 +2372,7 @@ CtrlrSysExPropertyComponent::CtrlrSysExPropertyComponent (const Value &_valueToC
     sysexPreview->addListener (this);
 	sysexPreview->setColour (Label::backgroundColourId, findColour(ComboBox::backgroundColourId));
 	sysexPreview->setColour (Label::outlineColourId, findColour (ComboBox::outlineColourId));
-	sysexPreview->setColour (TextEditor::highlightColourId, findColour(TextEditor::focusedOutlineColourId));
+	setSelectionColours (*sysexPreview);
 
     addAndMakeVisible (editButton = new TextButton (L"editButton"));
     editButton->setButtonText (L"Edit");
@@ -2489,10 +2505,7 @@ public:
         textEditor->setInputRestrictions (maxChars);
         textEditor->setJustification(juce::Justification::centredLeft);
 
-        // Updated v8.0.100. One selection colour for both cases, thanks to @dnaldoog (his v8.23).
-        // The selected text had the colour of the selection, or no visible selection.
-        textEditor->setColour(juce::TextEditor::highlightColourId, juce::Colours::darkmagenta);
-        textEditor->setColour(juce::TextEditor::highlightedTextColourId, juce::Colours::white);
+        setSelectionColours (*textEditor);
 
         if (useImprovedLegibility) // Uses the member variable
         {

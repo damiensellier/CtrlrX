@@ -632,7 +632,11 @@ class CtrlrSliderPropertyComponent   : public Component, private Slider::Listene
 
 	private:
 		JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CtrlrSliderPropertyComponent);
-		Slider slider;
+		struct NumberSlider : public Slider
+		{
+			void childrenChanged() override;
+		};
+		NumberSlider slider;
 		Value valueToControl;
 };
 

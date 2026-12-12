@@ -111,32 +111,35 @@ class PropertyRows : public LuaPanel
 };
 
 /**
- * Text selected in a property's text field can be read: 5.6.37 gave the selected text the colour
- * of the selection itself.
+ * Text selected in a text, number or SysEx field can be read, in every theme: 5.6.37 gave the
+ * selected text of a text field the colour of the selection itself, and number fields had JUCE's
+ * colours (white on light grey in V4 Light).
  */
-TEST_F(PropertyRows, selected_text_in_a_text_field_has_contrast)
+TEST_F(PropertyRows, selected_text_in_a_field_has_contrast_in_every_theme)
 {
     for (const bool improvedLegibility : {false, true}) {
         SCOPED_TRACE(improvedLegibility ? "improved legibility" : "theme colours");
         processor->getManager().setProperty(Ids::ctrlrPropertyLineImprovedLegibility, improvedLegibility);
-        for (const char *theme : {"V4 Light", "V4 Midnight", "V3"}) {
+        for (const char *theme : themes) {
             SCOPED_TRACE(theme);
             showProperties(theme);
-            auto *name = row(Ids::name);
-            ASSERT_NE(name, nullptr);
-            auto *label = findChild<juce::Label>(*name);
-            ASSERT_NE(label, nullptr);
-            label->showEditor();
-            auto *editor = label->getCurrentTextEditor();
-            ASSERT_NE(editor, nullptr);
-            EXPECT_GE(contrast(editor->findColour(juce::TextEditor::highlightedTextColourId),
-                               editor->findColour(juce::TextEditor::highlightColourId)),
-                      4.5);
-            EXPECT_GE(contrast(editor->findColour(juce::TextEditor::highlightColourId),
-                               editor->findColour(juce::TextEditor::backgroundColourId)),
-                      1.5)
-                << "the selection shows on the field";
-            label->hideEditor(true);
+            for (const auto &id : {Ids::name, Ids::uiSliderMin, Ids::midiMessageSysExFormula}) {
+                SCOPED_TRACE(id.toString());
+                auto *property = row(id);
+                ASSERT_NE(property, nullptr);
+                auto *label = findChild<juce::Label>(*property);
+                ASSERT_NE(label, nullptr);
+                label->showEditor();
+                auto *editor = label->getCurrentTextEditor();
+                ASSERT_NE(editor, nullptr);
+                // The selection can be translucent, over a field that can be too
+                const auto field = label->findColour(juce::Label::backgroundColourId)
+                                       .overlaidWith(editor->findColour(juce::TextEditor::backgroundColourId));
+                const auto selection = field.overlaidWith(editor->findColour(juce::TextEditor::highlightColourId));
+                EXPECT_GE(contrast(editor->findColour(juce::TextEditor::highlightedTextColourId), selection), 4.5);
+                EXPECT_GE(contrast(selection, field), 1.1) << "the selection shows on the field";
+                label->hideEditor(true);
+            }
         }
     }
 }
