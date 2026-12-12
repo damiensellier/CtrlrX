@@ -11,12 +11,15 @@ class CtrlrSettings  : public Component
 		~CtrlrSettings();
 		void paint (Graphics& g);
 		void resized();
-        void restart();
+		static void restart(); // static: it is called after this component was deleted
+		bool settingsChanged() const; // since the window was opened
+		static int getHeightFor (int contentHeight, const Rectangle<int> &workArea);
 		JUCE_LEAK_DETECTOR(CtrlrSettings)
 
 	private:
 		CtrlrManager &owner;
 		PropertyPanel* propertyPanel;
+		NamedValueSet settingsWhenOpened;
 };
 
 

@@ -412,3 +412,76 @@ TEST_F(RemoveProperty, the_tools_menu_has_it)
         found = found || it.getItem().itemID == CtrlrEditor::doRemoveProperty;
     EXPECT_TRUE(found);
 }
+
+//==============================================================================
+// Edit > Preferences
+
+class Preferences : public PropertyRows
+{
+    protected:
+        juce::StringArray asked;
+        juce::JUCEApplicationBase::CreateInstanceFunction createInstance = nullptr;
+
+        void SetUp() override
+        {
+            PropertyRows::SetUp();
+            // The question is the Standalone's
+            createInstance = juce::JUCEApplicationBase::createInstance;
+            juce::JUCEApplicationBase::createInstance = []() -> juce::JUCEApplicationBase * { return nullptr; };
+            AW::testAnswer() = [this](const AW::Request &request) {
+                asked.add(request.message);
+                return 0; // Cancel
+            };
+        }
+
+        void TearDown() override
+        {
+            juce::JUCEApplicationBase::createInstance = createInstance;
+            AW::testAnswer() = nullptr;
+            PropertyRows::TearDown();
+        }
+};
+
+TEST_F(Preferences, closing_without_a_change_asks_nothing)
+{
+    auto &manager = processor->getManager();
+    auto settings = std::make_unique<CtrlrSettings>(manager);
+    manager.setProperty(Ids::ctrlrMenuBarHeight, 30);
+    EXPECT_TRUE(settings->settingsChanged());
+    manager.setProperty(Ids::ctrlrMenuBarHeight, 24);
+    EXPECT_FALSE(settings->settingsChanged()) << "back to the value it had";
+    // CtrlrX's own state, not a setting of the user
+    manager.setProperty(Ids::ctrlrLastBrowsedFileDirectory, "/somewhere/else");
+    manager.setProperty(Ids::panelLastSaveDir, "/somewhere/else");
+
+    settings.reset();
+    pumpInputThreads(50);
+    EXPECT_EQ(asked.size(), 0);
+}
+
+TEST_F(Preferences, closing_after_a_change_asks_to_restart)
+{
+    auto settings = std::make_unique<CtrlrSettings>(processor->getManager());
+    processor->getManager().setProperty(Ids::ctrlrPropertyLineHighlight, false);
+    settings.reset();
+    pumpInputThreads(50);
+    EXPECT_EQ(asked.joinIntoString("|"), "Restarting CtrlrX is required to apply new settings.");
+}
+
+TEST_F(Preferences, the_window_fits_a_small_screen)
+{
+    CtrlrSettings settings(processor->getManager());
+    auto *rows = findChild<juce::PropertyPanel>(settings);
+    ASSERT_NE(rows, nullptr);
+    const int content = rows->getTotalContentHeight();
+    EXPECT_GT(content, 768) << "the reason for the limit";
+
+    const juce::Rectangle<int> laptop(0, 24, 1366, 744);
+    EXPECT_EQ(CtrlrSettings::getHeightFor(content, laptop), 558);
+    EXPECT_EQ(CtrlrSettings::getHeightFor(300, laptop), 300);
+    EXPECT_EQ(CtrlrSettings::getHeightFor(content, {}), content) << "no display known";
+
+    const auto *display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay();
+    if (display != nullptr)
+        EXPECT_LE(settings.getHeight(), display->userArea.getHeight());
+}
