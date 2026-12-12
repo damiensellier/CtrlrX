@@ -34,8 +34,6 @@ CtrlrManager::CtrlrManager(CtrlrProcessor *_owner, CtrlrLog &_ctrlrLog)
     nullPanel = new CtrlrPanel(*this);
     nullModulator = new CtrlrModulator (*nullPanel);
     ctrlrFontManager.reset(new CtrlrFontManager (*this));
-
-    gui::initLookAndFeelDefaults(LookAndFeel::getDefaultLookAndFeel()); // JUCE's own default, until a panel sets one
 }
 
 CtrlrManager::~CtrlrManager()

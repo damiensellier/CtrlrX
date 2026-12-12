@@ -29,6 +29,7 @@
 #include "CtrlrManager/CtrlrManager.h"
 #include "CtrlrPanel/CtrlrPanel.h"
 #include "CtrlrMacros.h"
+#include "CtrlrInlineUtilitiesGUI.h"
 //[/MiscUserDefs]
 
 //==============================================================================
@@ -120,8 +121,8 @@ CtrlrMIDISettingsDevices::CtrlrMIDISettingsDevices (CtrlrPanel &_owner)
     oscPort->setColour (Label::backgroundColourId, findColour(Label::backgroundColourId));
     oscPort->setColour (Label::textColourId, findColour(Label::textColourId));
     oscPort->setColour (Label::outlineColourId, findColour(Label::outlineColourId));
-    oscPort->setColour (Label::textWhenEditingColourId, findColour(Label::textWhenEditingColourId));
-    oscPort->setColour (Label::outlineWhenEditingColourId, findColour(Label:: outlineWhenEditingColourId));
+    oscPort->setColour (Label::textWhenEditingColourId, gui::findColourOrBlack(*this, Label::textWhenEditingColourId));
+    oscPort->setColour (Label::outlineWhenEditingColourId, gui::findColourOrBlack(*this, Label:: outlineWhenEditingColourId));
     oscPort->addListener (this);
 
     label5 = std::make_unique<Label> ("new label",

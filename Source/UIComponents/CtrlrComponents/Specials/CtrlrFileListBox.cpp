@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "CtrlrFileListBox.h"
 #include "CtrlrIDs.h"
+#include "CtrlrInlineUtilitiesGUI.h"
 #include "CtrlrModulator/CtrlrModulator.h"
 #include "CtrlrPanel/CtrlrPanel.h"
 #include "CtrlrLuaManager.h"
@@ -113,10 +114,10 @@ CtrlrFileListBox::CtrlrFileListBox (CtrlrModulator &owner)
 	setProperty (Ids::uiFileListBoxOutlineColour, (String)findColour(TextEditor::outlineColourId).toString()); // "0xff000000"
 	setProperty (Ids::uiFileListBoxVScrollBgColour, (String)findColour(ScrollBar::backgroundColourId).toString()); // "0xffffffff"
 	setProperty (Ids::uiFileListBoxVScrollThumbColour, (String)findColour(ScrollBar::thumbColourId).toString()); // "0xffababab"
-	setProperty (Ids::uiFileListBoxVScrollTrackColour, (String)findColour(ScrollBar::trackColourId).toString()); // "0xffff0000"
+	setProperty (Ids::uiFileListBoxVScrollTrackColour, (String)gui::findColourOrBlack(*this, ScrollBar::trackColourId).toString()); // "0xffff0000"
 	setProperty (Ids::uiFileListBoxHScrollBgColour, (String)findColour(ScrollBar::backgroundColourId).toString()); // "0xffffffff"
 	setProperty (Ids::uiFileListBoxHScrollThumbColour, (String)findColour(ScrollBar::thumbColourId).toString()); // "0xffababab"
-	setProperty (Ids::uiFileListBoxHScrollTrackColour, (String)findColour(ScrollBar::trackColourId).toString()); // "0xffff0000"
+	setProperty (Ids::uiFileListBoxHScrollTrackColour, (String)gui::findColourOrBlack(*this, ScrollBar::trackColourId).toString()); // "0xffff0000"
 
 	setProperty (Ids::uiFileListOpenButtonVisible, true);
 	setProperty (Ids::uiFileListFileClicked, COMBO_NONE_ITEM);

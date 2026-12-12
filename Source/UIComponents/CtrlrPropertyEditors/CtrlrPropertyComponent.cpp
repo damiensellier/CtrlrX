@@ -2421,7 +2421,7 @@ public:
 
         setColour(Label::outlineColourId, findColour (Slider::textBoxOutlineColourId));
         setColour(Label::backgroundWhenEditingColourId, findColour(Slider::backgroundColourId).withAlpha(0.7f));
-        setColour(Label::textWhenEditingColourId, findColour(Label::textWhenEditingColourId).withAlpha(0.7f));
+        setColour(Label::textWhenEditingColourId, gui::findColourOrBlack(*this, Label::textWhenEditingColourId).withAlpha(0.7f));
         setColour(Label::outlineWhenEditingColourId, findColour(Slider::textBoxOutlineColourId));
     }
 
