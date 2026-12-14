@@ -15,6 +15,7 @@
 - [Standalone vs. plugin](#standalone-vs-plugin)
 - [Installing / launching](#installing--launching)
 - [First launch](#first-launch)
+- [Open a panel](#open-a-panel)
 - [Create a new panel](#create-a-new-panel)
 - [Where to go next](#where-to-go-next)
 
@@ -123,15 +124,25 @@ The menu bar across the top is your main control center:
 | Menu | What lives here |
 |---|---|
 | **File** | New / Open / Save / Export panels, save the global CTRLR state |
-| **Edit** | Undo / redo, cut / copy / paste of selected modulators |
+| **Edit** | Undo / redo, cut / copy / paste of selected modulators, keyboard mapping, Preferences |
 | **View** | Toggle editor panes |
 | **Panel** | **Panel Mode** (edit/use toggle), Panel lock, Modulator list, Layer editor, LUA Editor, LUA Console |
 | **MIDI** | Choose Input / Output / Controller devices and channels |
 | **Programs** | Snapshot / program management |
-| **Tools** | MIDI Monitor, MIDI Calculator, Log viewer, Comparator tables |
+| **Tools** | MIDI Monitor, MIDI Calculator, Log viewer, Comparator tables, Remove property |
 
 Don't worry about memorizing these — [Chapter 2](02-core-concepts.md) explains the editor, and the
 later chapters walk you through each menu as you need it.
+
+**Edit → Preferences** has the settings of CtrlrX itself: autosave, the look of the editor, debug
+options. When you close the window after a change, the Standalone offers to restart, because some
+settings apply only then.
+
+## Open a panel
+
+**File → Open Panel** lists the panel files in a folder (`.panel`, `.panelz`, `.bpanel`, `.bpanelz`).
+**File → Open Recent** has the panels you opened last. If a file can't be opened, CtrlrX says so: it
+is not a panel, or it is damaged.
 
 ## Create a new panel
 

@@ -3,6 +3,7 @@
 #include "CtrlrValueMap.h"
 #include "CtrlrIDs.h"
 #include "CtrlrFontManager.h"
+#include "CtrlrInlineUtilitiesGUI.h"
 #include "CtrlrUtilitiesGUI.h"
 #include "CtrlrModulator/CtrlrModulator.h"
 #include "CtrlrPanel/CtrlrPanel.h"
@@ -33,10 +34,10 @@ CtrlrListBox::CtrlrListBox (CtrlrModulator &owner)
 	
     setProperty (Ids::uiListBoxVScrollBgColour, (String)findColour(ScrollBar::backgroundColourId).toString()); // "0xffffffff"
 	setProperty (Ids::uiListBoxVScrollThumbColour, (String)findColour(ScrollBar::thumbColourId).toString()); // "0xffababab"
-	setProperty (Ids::uiListBoxVScrollTrackColour, (String)findColour(ScrollBar::trackColourId).toString()); // "0xffff0000"
+	setProperty (Ids::uiListBoxVScrollTrackColour, (String)gui::findColourOrBlack(*this, ScrollBar::trackColourId).toString()); // "0xffff0000"
 	setProperty (Ids::uiListBoxHScrollBgColour, (String)findColour(ScrollBar::backgroundColourId).toString()); // "0xffffffff"
 	setProperty (Ids::uiListBoxHScrollThumbColour, (String)findColour(ScrollBar::thumbColourId).toString()); // "0xffababab"
-	setProperty (Ids::uiListBoxHScrollTrackColour, (String)findColour(ScrollBar::trackColourId).toString()); // "0xffff0000"
+	setProperty (Ids::uiListBoxHScrollTrackColour, (String)gui::findColourOrBlack(*this, ScrollBar::trackColourId).toString()); // "0xffff0000"
 	
 	setProperty (Ids::uiListBoxMultipleSelection, false);
 	setProperty (Ids::uiListBoxItemClicked, COMBO_NONE_ITEM);

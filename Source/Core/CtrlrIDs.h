@@ -5,7 +5,9 @@
 
 namespace Ids
     {
+#ifndef DECLARE_ID // CtrlrIDsKnown.cpp defines its own, to list the names
 #define DECLARE_ID(name)      static const Identifier name (#name)
+#endif
     
     DECLARE_ID (ctrlr);
     DECLARE_ID (panel);
@@ -851,6 +853,7 @@ namespace Ids
     DECLARE_ID (ctrlrFontSizeBaseValue);
     DECLARE_ID (ctrlrPropertyLineheightBaseValue); // Added v5.6.33
     DECLARE_ID (ctrlrPropertyLineImprovedLegibility); // Added v5.6.34
+    DECLARE_ID (ctrlrPropertyLineHighlight);
     DECLARE_ID (ctrlrScrollbarThickness);
     DECLARE_ID (ctrlrLegacyMode);
     DECLARE_ID (ctrlrColourScheme);

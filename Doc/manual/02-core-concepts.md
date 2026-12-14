@@ -85,6 +85,24 @@ In Edit mode the window has three regions you'll use all the time:
 > the property's name or its description, and forgives gaps and small typos: `vstind` finds
 > *VST Index*. A `*` or `?` you type makes it a wildcard search (`*Rect*`). **×** clears the box.
 
+The rows you need most have a coloured background, so you find them faster while you scroll: the
+modulator's name and visible name, the MIDI message type and SysEx formula, the *value changes*
+method, the mute and snapshot settings, and the panel's background image. To switch that off, untick
+**Edit → Preferences → GUI → Highlight key property rows**.
+
+### Removing a property you don't need
+
+A panel file can hold properties that your version of CtrlrX doesn't know: leftovers of an older
+version, or values that the panel's Lua methods stored in the panel.
+
+1. **Tools → Remove property...** lists them. When there are none, it says so.
+2. Choose one and click **Remove**. **Edit → Undo** brings it back.
+3. Save the panel.
+
+> ⚠️ Gotcha: A name you don't recognise can still be in use. Search the panel's Lua methods for it
+> before you remove it. CtrlrX lists only the properties of the panel itself, not those of its
+> modulators.
+
 ## The Modulator list
 
 Once controls are grouped or have **size and position locked**, you often can't click them directly on

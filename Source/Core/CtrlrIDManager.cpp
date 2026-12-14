@@ -1,11 +1,16 @@
 #include "stdafx.h"
 #include "CtrlrIDManager.h"
+#include "CtrlrIDsKnown.h"
 #include "CtrlrLog.h"
 #include "CtrlrPropertyEditors/CtrlrPropertyComponent.h"
 
 CtrlrIDManager::CtrlrIDManager() : ctrlrIdTree(Ids::ctrlr)
 {
-	XmlDocument contstantsDoc (String (BinaryData::CtrlrIDs_xml, BinaryData::CtrlrIDs_xmlSize));
+	// Updated v8.0.100. Read by name: BinaryData::CtrlrIDs_xmlSize is the one of JuceLibraryCode/BinaryData.h,
+	// which is updated by hand; a longer CtrlrIDs.xml was cut off there and gave no IDs at all.
+	int idsSize = 0;
+	const char *idsData = BinaryData::getNamedResource ("CtrlrIDs_xml", idsSize);
+	XmlDocument contstantsDoc (String (idsData, (size_t) idsSize));
 	XmlDocument vendorsDoc (String (BinaryData::CtrlrMIDIVendors_xml, BinaryData::CtrlrMIDIVendors_xmlSize));
 
 	{
@@ -146,6 +151,34 @@ PropertyComponent *CtrlrIDManager::createComponentForProperty (const Identifier 
     }
 
 	return (new CtrlrPropertyComponent (propertyName, propertyElement, identifierDefinition, panel, &choices, &values));
+}
+
+bool CtrlrIDManager::isKnownProperty (const Identifier &propertyName) const
+{
+    return Ids::isDeclaredId (propertyName.toString())
+           || ctrlrIdTree.getChildWithProperty (Ids::name, propertyName.toString()).isValid();
+}
+
+std::vector<CtrlrIDManager::UnlistedProperty> CtrlrIDManager::findUnknownProperties (const Array<ValueTree> &nodes) const
+{
+    std::vector<UnlistedProperty> unknown;
+
+    for (const auto &node : nodes)
+    {
+        for (int i = 0; i < node.getNumProperties(); ++i)
+        {
+            const Identifier name = node.getPropertyName (i);
+            if (isKnownProperty (name))
+                continue;
+
+            auto found = std::find_if (unknown.begin(), unknown.end(), [&] (const UnlistedProperty &p) { return p.name == name; });
+            if (found == unknown.end())
+                found = unknown.insert (unknown.end(), { name, {} });
+            found->nodes.add (node);
+        }
+    }
+
+    return unknown;
 }
 
 const String CtrlrIDManager::typeToString (const PropertyType t)

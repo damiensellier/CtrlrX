@@ -258,6 +258,8 @@ PopupMenu CtrlrEditor::getMenuForIndex(int topLevelMenuIndex, const String &menu
 		
         if(!isRestricted()) // Updated v5.6.36. Thanks to @dnaldoog. SEE : https://github.com/damiensellier/CtrlrX/issues/279
 		{
+			menu.addSeparator();
+			menu.addCommandItem (commandManager, doRemoveProperty);
 #if JUCE_WINDOWS
 			menu.addCommandItem(commandManager, doRegisterExtension);
 #endif

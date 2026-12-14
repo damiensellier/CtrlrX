@@ -39,6 +39,7 @@ void CtrlrEditor::getAllCommands (Array< CommandID > &commands)
 								showLuaEditor,
 								showLuaConsole,
 								showComparatorTables,
+								doRemoveProperty,
 								showModulatorList,
 								showBufferEditor,
 								showLayers,
@@ -349,6 +350,11 @@ void CtrlrEditor::getCommandInfo (CommandID commandID, ApplicationCommandInfo &r
 		case showComparatorTables:
 			result.setInfo ("Comparator tables", "Show/hide the dump for the comparator tables", panelCategory, 0);
 			result.setActive (isPanelActive());
+			break;
+
+		case doRemoveProperty:
+			result.setInfo ("Remove property...", "Remove a property that this version of CtrlrX doesn't know from the panel", panelCategory, 0);
+			result.setActive (isPanelActive (true));
 			break;
 
 		case showMidiLibrary:

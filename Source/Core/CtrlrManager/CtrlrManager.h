@@ -288,6 +288,7 @@ class CtrlrManager :    public ValueTree::Listener,
 		CtrlrFontManager &getFontManager()																		{ return (*ctrlrFontManager); }
 		ApplicationCommandManager &getCommandManager()															{ return (commandManager); }
 		void panelFileOpened(const File &panelFile);
+		void panelFileNotOpened(const File &panelFile); // tells the user
 		CtrlrModulator *getInvalidModulator()																	{ return (nullModulator); }  
 	
 		/** Detects if the current Linux session is running Wayland */
@@ -341,7 +342,7 @@ class CtrlrManager :    public ValueTree::Listener,
 		void markInstanceResourcesImported();
 		ValueTree &getInstanceTree();
 		ValueTree &getInstanceResourcesTree();
-		void openPanelInternal(const File &fileToOpen);
+		bool openPanelInternal(const File &fileToOpen); // false: the file holds no panel
 		Result initEmbeddedInstance();
 		void setManagerReady();
 		CtrlrPanel *nullPanel;

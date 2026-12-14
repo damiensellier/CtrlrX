@@ -63,6 +63,16 @@ class CtrlrIDManager
 		StringArray getValuesArray(const ValueTree &cid);
 		ValueTree &getObjectTree() { return (ctrlrIdTree); }
 
+		// Added v8.0.100. A property name that this version of CtrlrX doesn't know: it comes from
+		// another version, or a Lua method of the panel made it. `nodes` are the trees that hold it.
+		struct UnlistedProperty
+		{
+			Identifier name;
+			Array<ValueTree> nodes;
+		};
+		bool isKnownProperty (const Identifier &propertyName) const;
+		std::vector<UnlistedProperty> findUnknownProperties (const Array<ValueTree> &nodes) const;
+
 		const String getVendorForId (const MemoryBlock &vendorId);
 		const String getVendorForId (const String &vendorId);
 		ValueTree getVendorTree();

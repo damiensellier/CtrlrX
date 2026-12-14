@@ -6,6 +6,7 @@
 #include "CtrlrModulator/CtrlrModulator.h"
 #include "CtrlrPanel/CtrlrPanel.h"
 #include "CtrlrPanel/CtrlrPanelEditor.h"
+#include "CtrlrInlineUtilitiesGUI.h"
 #include "CtrlrUtilitiesGUI.h"
 #include "JuceClasses/LLookAndFeel.h"
 #include <algorithm>
@@ -113,8 +114,8 @@ CtrlrCombo::CtrlrCombo (CtrlrModulator &owner)
     ctrlrCombo->setColour (Label::textColourId, findColour(Label::textColourId));
     ctrlrCombo->setColour (Label::backgroundColourId, Colours::transparentBlack); // Keep transparent to see the Combo bg
     ctrlrCombo->setColour (TextEditor::outlineColourId, Colours::transparentBlack);
-    ctrlrCombo->setColour (Label::textWhenEditingColourId, findColour(Label::textWhenEditingColourId));
-    ctrlrCombo->setColour (Label::backgroundWhenEditingColourId, findColour(Label::backgroundWhenEditingColourId));
+    ctrlrCombo->setColour (Label::textWhenEditingColourId, gui::findColourOrBlack(*this, Label::textWhenEditingColourId));
+    ctrlrCombo->setColour (Label::backgroundWhenEditingColourId, gui::findColourOrBlack(*this, Label::backgroundWhenEditingColourId));
     
 	_DBG("--- CONSTRUCTION PHASE END ---");
 }

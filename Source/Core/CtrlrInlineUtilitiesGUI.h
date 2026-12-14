@@ -103,29 +103,16 @@ namespace gui {
     // that map directly to the names used in createLookAndFeelFromDescription)
     juce::LookAndFeel_V4::ColourScheme colourSchemeFromProperty(const juce::var &property);
 
-    // Added v8.0.85. JUCE 8's LookAndFeel::findColour() asserts on a colour ID that the LookAndFeel
-    // does not define. JUCE 6 in 5.6.37 had that jassert commented out (v5.6.34) and returned black.
-    // Define these IDs as black where they are missing, so the colours stay the same and Debug
-    // builds don't stop on panel load. From John Goodland's v8.08/v8.18 (dnaldoog e2ad82542).
-    inline void initLookAndFeelDefaults(juce::LookAndFeel &lf)
+    // Updated v8.0.100. Component::findColour() for a colour that a LookAndFeel may leave out: black,
+    // as 5.6.37 returned; JUCE 8 asserts there. JUCE's themes leave out some of Label's "when editing"
+    // colours and ScrollBar::trackColourId, and JUCE does something else when they are missing. So
+    // they must not be added to the LookAndFeel (v8.0.85 did: every label's text field was black).
+    inline juce::Colour findColourOrBlack(const juce::Component &component, int colourId)
     {
-        const int ids[] = {juce::Label::backgroundWhenEditingColourId,
-                           juce::Label::textWhenEditingColourId,
-                           juce::Label::outlineWhenEditingColourId,
-                           juce::ScrollBar::backgroundColourId,
-                           juce::ScrollBar::thumbColourId,
-                           juce::ScrollBar::trackColourId,
-                           juce::TextEditor::highlightColourId,
-                           juce::TextEditor::highlightedTextColourId,
-                           juce::TextEditor::outlineColourId,
-                           juce::TextButton::textColourOffId,
-                           juce::ProgressBar::foregroundColourId,
-                           juce::CodeEditorComponent::backgroundColourId,
-                           juce::CodeEditorComponent::defaultTextColourId};
+        if (component.isColourSpecified(colourId) || component.getLookAndFeel().isColourSpecified(colourId))
+            return component.findColour(colourId);
 
-        for (const int id : ids)
-            if (!lf.isColourSpecified(id))
-                lf.setColour(id, juce::Colours::black);
+        return juce::Colours::black;
     }
 }
 // Added v8.0.100. Asynchronous file choosers, after John Goodland's FC helpers (his v8.49 to v8.79).
@@ -137,10 +124,10 @@ namespace gui {
 // component must check that it still exists: the user can close it while the chooser is open.
 namespace FC
 {
-    // Test hook. When set, no chooser is shown: the hook gets the title and the
-    // FileBrowserComponent flags and returns the answer (an empty array for Cancel). The callback
+    // Test hook. When set, no chooser is shown: the hook gets the title, the FileBrowserComponent
+    // flags and the file patterns, and returns the answer (an empty array for Cancel). The callback
     // still runs later, from the message loop, as it does after a real chooser.
-    using TestAnswer = std::function<juce::Array<juce::File> (const juce::String &title, int flags)>;
+    using TestAnswer = std::function<juce::Array<juce::File> (const juce::String &title, int flags, const juce::String &patterns)>;
 
     inline TestAnswer &testAnswer()
     {
@@ -154,7 +141,7 @@ namespace FC
     {
         if (const TestAnswer &hook = testAnswer())
         {
-            const juce::Array<juce::File> answer = hook (dialogTitle, flags);
+            const juce::Array<juce::File> answer = hook (dialogTitle, flags, filePatternsAllowed);
             juce::MessageManager::callAsync ([answer, callback] {
                 if (callback)
                     callback (answer);

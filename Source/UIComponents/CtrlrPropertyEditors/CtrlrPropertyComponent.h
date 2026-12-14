@@ -40,6 +40,8 @@ class CtrlrPropertyComponent  : public PropertyComponent, public ValueTree::List
 		void refresh();
 		const String getPropertyName();
 		const String getVisibleText();
+		Colour getRowTint() const; // transparent for a row without a highlight
+		Colour getLabelColour() const;
 		const String getElementSubType();
 		const String getElementType();
     
@@ -630,7 +632,11 @@ class CtrlrSliderPropertyComponent   : public Component, private Slider::Listene
 
 	private:
 		JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CtrlrSliderPropertyComponent);
-		Slider slider;
+		struct NumberSlider : public Slider
+		{
+			void childrenChanged() override;
+		};
+		NumberSlider slider;
 		Value valueToControl;
 };
 

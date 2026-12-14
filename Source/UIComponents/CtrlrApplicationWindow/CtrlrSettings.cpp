@@ -1,5 +1,7 @@
 #include "stdafx.h"
 #include "CtrlrSettings.h"
+#include "CtrlrApplicationWindow/CtrlrEditor.h"
+#include "CtrlrInlineUtilitiesGUI.h"
 
 CtrlrSettings::CtrlrSettings (CtrlrManager &_owner) : Component ("Global Properties"), owner(_owner), propertyPanel (0)
 {
@@ -55,6 +57,7 @@ CtrlrSettings::CtrlrSettings (CtrlrManager &_owner) : Component ("Global Propert
     guiProperties.add(owner.getIDManager().createComponentForProperty(Identifier("ctrlrNativeFileDialogs"), owner.getManagerTree(), nullptr));
     guiProperties.add(owner.getIDManager().createComponentForProperty(Identifier("ctrlrNativeAlerts"), owner.getManagerTree(), nullptr));
     guiProperties.add(owner.getIDManager().createComponentForProperty(Identifier("ctrlrPropertyLineImprovedLegibility"), owner.getManagerTree(), nullptr));
+    guiProperties.add(owner.getIDManager().createComponentForProperty(Ids::ctrlrPropertyLineHighlight, owner.getManagerTree(), nullptr));
     // guiProperties.add(owner.getIDManager().createComponentForProperty(Identifier("ctrlrUseEditorWrapper"), owner.getManagerTree(), nullptr)); // Useless, only for Ableton live.  Automatically set to true via CtrlrProcessor.cpp OS & DAW detection
     
     if (JUCEApplication::isStandaloneApp())
@@ -81,6 +84,11 @@ CtrlrSettings::CtrlrSettings (CtrlrManager &_owner) : Component ("Global Propert
     directoriesProperties.add(owner.getIDManager().createComponentForProperty(Identifier("ctrlrLastBrowsedFileDirectory"), owner.getManagerTree(), nullptr));
     directoriesProperties.add(owner.getIDManager().createComponentForProperty(Identifier("ctrlrLastBrowsedResourceDir"), owner.getManagerTree(), nullptr));
     
+    // The last used paths are not remembered: CtrlrX changes them itself, and they need no restart
+    for (const auto &section : { globalProperties, midiProperties, guiProperties, debugProperties })
+        for (auto *property : section)
+            settingsWhenOpened.set (property->getName(), owner.getProperty (property->getName()));
+
     // propertyPanel->addSection("Global | Restart to apply settings", globalProperties, true);
     propertyPanel->addSection("Global", globalProperties, true);
     propertyPanel->addSection("MIDI", midiProperties, true);
@@ -91,7 +99,28 @@ CtrlrSettings::CtrlrSettings (CtrlrManager &_owner) : Component ("Global Propert
 	propertyPanel->getViewport().setScrollBarThickness(owner.getManagerTree().getProperty(Ids::ctrlrScrollbarThickness));
     
     const int totalContentHeight = propertyPanel->getTotalContentHeight(); // Added v5.6.31. Returns totalContentHeight
-    setSize (600, totalContentHeight);
+
+    // Updated v8.0.100. At most as high as fits on the screen that shows the editor; the property
+    // panel scrolls the rest. After John Goodland's smaller window (his v8.58).
+    const Displays &displays = Desktop::getInstance().getDisplays();
+    const auto *display = owner.getEditor() != nullptr ? displays.getDisplayForRect (owner.getEditor()->getScreenBounds())
+                                                       : displays.getPrimaryDisplay();
+    setSize (600, getHeightFor (totalContentHeight, display != nullptr ? display->userArea : Rectangle<int>()));
+}
+
+int CtrlrSettings::getHeightFor (int contentHeight, const Rectangle<int> &workArea)
+{
+    return workArea.isEmpty() ? contentHeight : jmin (contentHeight, roundToInt (workArea.getHeight() * 0.75));
+}
+
+bool CtrlrSettings::settingsChanged() const
+{
+    // As text: a property editor can store the same value as another type
+    for (const auto &setting : settingsWhenOpened)
+        if (owner.getProperty (setting.name).toString() != setting.value.toString())
+            return true;
+
+    return false;
 }
 
 void CtrlrSettings::paint (Graphics& g)
@@ -110,12 +139,20 @@ CtrlrSettings::~CtrlrSettings()
     
     if (JUCEApplication::isStandaloneApp())
     {
-    // Show Ok/Cancel dialog to confirm restart
-    const auto callbackRestart = juce::ModalCallbackFunction::create([this] (int resultBox){
-        if (resultBox == 0){nullptr;} // for Cancel
-        if (resultBox == 1){restart();} // for OK
-    });
-    juce::NativeMessageBox::showOkCancelBox(juce::AlertWindow::QuestionIcon,"CtrlrX", "Restarting CtrlrX is required to apply new settings.", nullptr, callbackRestart);
+        // Show Ok/Cancel dialog to confirm restart
+        // Updated v8.0.100. Only when a setting was changed. The callback runs after this object is gone.
+        if (settingsChanged())
+        {
+            const String message ("The new settings are saved. Some of them apply only after a restart.\n\nRestart CtrlrX now?");
+            AW::queueAlert (MessageBoxOptions::makeOptionsOkCancel (MessageBoxIconType::QuestionIcon, "CtrlrX", message),
+                            [message] (ModalComponentManager::Callback *closed) {
+                                NativeMessageBox::showOkCancelBox (MessageBoxIconType::QuestionIcon, "CtrlrX", message, nullptr, closed);
+                            },
+                            [] (int resultBox) {
+                                if (resultBox == 1) // OK
+                                    restart();
+                            });
+        }
     }
     else{
         // For VST/AU instances

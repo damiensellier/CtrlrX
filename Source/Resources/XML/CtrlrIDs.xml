@@ -923,6 +923,9 @@
   <id name="transReqNameLen"		    text="Request name length"			type="Numeric" min="0" max="65565" int="1" />
   <id name="transReqNameOffset"		  text="Request name offset"			type="Numeric" min="0" max="65565" int="1" />
 
+  <!-- Add new IDs here, at the end: panels save the columns of the modulator list as positions in this list -->
+  <id name="ctrlrPropertyLineHighlight"   text="Highlight key property rows" type="Bool"/>
+
   <!-- Constants used in properties -->
   <constants>
     <const name="justification"     value="left=1,right=2,horizontallyCentred=4,top=8,bottom=16,verticallyCentred=32,horizontallyJustified=64,centred=36,centredLeft=33,centredRight=34,centredTop=12,centredBottom=20,topLeft=9,topRight=10,bottomLeft=17,bottomRight=18" />
