@@ -8,9 +8,11 @@
 #include "boost/function.hpp"
 #include "CtrlrMacros.h"
 #include "CtrlrLog.h"
+#include "Native/CtrlrNative.h"
 
 #include <atomic>
 #include <fstream> // Added v5.6.33. Required for vst3 logger
+#include <functional>
 
 class CtrlrLog;
 class CtrlrManager;
@@ -142,6 +144,8 @@ class CtrlrProcessor : public AudioProcessor, public ChangeBroadcaster
 		void setParameterHandler (int index, float value);
 
         void openFileFromCli(const File &file);
+        void exportFromCli(const File &panelFile, const CtrlrExportOptions &options,
+                           std::function<void (juce::Result)> callback); // Added v8.0.100
 		AudioPlayHead::CurrentPositionInfo lastPosInfo;
 		const var &getProperty (const Identifier& name) const;
 		bool hasProperty(const Identifier &name) const;

@@ -20,6 +20,19 @@ class CtrlrManager;
 #define CTRLR_INTERNAL_RESOURCES_SECTION		"ctrlr_panel_resources"
 #define CTRLR_INTERNAL_SIGNATURE_SECTION		"ctrlr_panel_signature"
 #define CTRLR_INTERNAL_SIGNATURE_MASTER_SECTION	"ctrlr_panel_signature_master"
+
+// Added v8.0.100: options for non-interactive command-line instance exports.
+struct CtrlrExportOptions
+{
+    File outputFile;
+    File templateFile;
+    String midiInputDevice;
+    String midiOutputDevice;
+    bool isRestricted = true;
+    bool signPanel = true;
+    bool nonInteractive = false;
+};
+
 class CtrlrNative
 {
 	public:
@@ -36,6 +49,18 @@ class CtrlrNative
 		    if (callback)
 		        callback (Result::fail("Native, implement me"));
         }
+		virtual void exportWithDefaultPanel (CtrlrPanel *panelToWrite,
+		                                     const CtrlrExportOptions &options,
+		                                     std::function<void (juce::Result)> callback)
+		{
+		    if (options.nonInteractive)
+		    {
+		        if (callback)
+		            callback (Result::fail ("Command-line instance export is not implemented on this platform"));
+		        return;
+		    }
+		    exportWithDefaultPanel (panelToWrite, options.isRestricted, options.signPanel, std::move (callback));
+		}
 		virtual const Result getDefaultPanel(MemoryBlock&)												{ return (Result::fail("Native, implement me")); }
 		virtual const Result getDefaultResources(MemoryBlock&)											{ return (Result::fail("Native, implement me")); }
 		virtual const Result registerFileHandler()														{ return (Result::fail("Native, implement me")); }
