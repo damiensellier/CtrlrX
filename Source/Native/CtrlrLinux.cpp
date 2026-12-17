@@ -16,6 +16,7 @@
 #include <sstream>
 #include <vector>
 #include <cstring>  // For strlen, memcpy
+#include <dlfcn.h>
 
 // --- Utility Functions ---
 
@@ -80,6 +81,19 @@ static int replaceAllOccurrences(MemoryBlock& target, const MemoryBlock& search,
 // FIX: Improved detection logic for VST2 .so files on Linux
 static File getVST3PluginPath()
 {
+    // Added v8.0.100: resolve the module that actually owns this function via dladdr first.
+    // Scanning /proc/self/maps returns whichever .vst3 module is mapped at the lowest virtual
+    // address in the host process, loading the wrong panel when multiple exported VST3 panels
+    // share one host.
+    Dl_info moduleInfo;
+    if (dladdr (reinterpret_cast<void*> (&getVST3PluginPath), &moduleInfo) != 0 && moduleInfo.dli_fname != nullptr)
+    {
+        const File self (String::fromUTF8 (moduleInfo.dli_fname));
+
+        if (self.getFullPathName().contains (".vst3/Contents/"))
+            return self;
+    }
+
     std::ifstream maps("/proc/self/maps");
     std::string line;
     

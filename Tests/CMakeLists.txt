@@ -50,6 +50,27 @@ if (TARGET "${PROJECT_NAME}_VST3")
         CTRLRX_VST3_BINARY="$<TARGET_FILE:${PROJECT_NAME}_VST3>")
 endif ()
 
+# Small separate VST3 host executable (deliberately NOT linked with SharedCode / CtrlrX) used to
+# load two exported .vst3 bundles simultaneously in one process via juce::VST3PluginFormat.
+if (LINUX)
+    juce_add_console_app(CtrlrVst3HostProbe PRODUCT_NAME "CtrlrVst3HostProbe")
+    target_sources(CtrlrVst3HostProbe PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/vst3host_Main.cpp")
+    target_compile_features(CtrlrVst3HostProbe PRIVATE cxx_std_17)
+    target_compile_definitions(CtrlrVst3HostProbe PRIVATE
+        JUCE_PLUGINHOST_VST3=1
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0
+        JUCE_MODAL_LOOPS_PERMITTED=1)
+    target_link_libraries(CtrlrVst3HostProbe PRIVATE
+        juce::juce_audio_processors
+        juce::juce_gui_basics
+        juce::juce_events
+        juce::juce_core
+        juce::juce_recommended_config_flags)
+    target_compile_definitions(TestsProcessor PRIVATE
+        CTRLRX_VST3_HOST_PROBE_BINARY="$<TARGET_FILE:CtrlrVst3HostProbe>")
+endif ()
+
 # JUCE 7 and later need C++17
 target_compile_features(TestsProcessor PRIVATE cxx_std_17)
 

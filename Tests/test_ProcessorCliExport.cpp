@@ -241,4 +241,123 @@ TEST_F(CliExport, missing_panel_exits_with_nonzero_status_without_hanging)
 #endif
 }
 
+TEST_F(CliExport, two_exported_vst3_panels_in_one_host_each_load_their_own_panel)
+{
+#if !defined(CTRLRX_STANDALONE_BINARY) || !defined(CTRLRX_VST3_BINARY) || !defined(CTRLRX_VST3_HOST_PROBE_BINARY)
+    GTEST_SKIP() << "CtrlrX_Standalone / CtrlrX_VST3 / CtrlrVst3HostProbe targets are not enabled";
+#else
+    const juce::File standalone(CTRLRX_STANDALONE_BINARY);
+    const juce::File vst3So(CTRLRX_VST3_BINARY);
+    const juce::File hostProbe(CTRLRX_VST3_HOST_PROBE_BINARY);
+    if (!standalone.existsAsFile() || !vst3So.existsAsFile() || !hostProbe.existsAsFile())
+    {
+#ifdef CI
+        FAIL() << "Built Standalone, VST3, or CtrlrVst3HostProbe binary missing in CI";
+#else
+        GTEST_SKIP() << "Build CtrlrX_Standalone, CtrlrX_VST3, and CtrlrVst3HostProbe to run this test";
+#endif
+    }
+
+    ScopedTempDir tmp;
+    const juce::File tempHome = tmp.dir.getChildFile("home");
+    ASSERT_TRUE(tempHome.createDirectory());
+    const ScopedEnvVar isolatedHome("HOME", tempHome.getFullPathName().toStdString());
+
+    const juce::File srcFixture =
+        juce::File::getCurrentWorkingDirectory().getChildFile("fixtures/fixture_host2device_cc.panel");
+    ASSERT_TRUE(srcFixture.existsAsFile());
+
+    auto exportCustomizedPanel = [&](const juce::String& panelName,
+                                     const juce::String& pluginUid,
+                                     const juce::String& mfrUid,
+                                     const juce::String& canvasRect,
+                                     const juce::String& modName,
+                                     juce::File& outBundle) {
+        std::unique_ptr<juce::XmlElement> xml(juce::XmlDocument::parse(srcFixture));
+        ASSERT_NE(xml, nullptr);
+        xml->setAttribute("name", panelName);
+        xml->setAttribute("panelUID", "8." + pluginUid + mfrUid);
+        xml->setAttribute("panelInstanceUID", pluginUid);
+        xml->setAttribute("panelInstanceManufacturerID", mfrUid);
+        xml->setAttribute("panelMidiOutputDevice", "-- None");
+        if (auto* ed = xml->getChildByName("uiPanelEditor"))
+        {
+            ed->setAttribute("uiPanelCanvasRectangle", canvasRect);
+            ed->setAttribute("uiPanelMenuBarHideOnExport", 1);
+        }
+        if (auto* mod = xml->getChildByName("modulator"))
+            mod->setAttribute("name", modName);
+
+        const juce::File panelFile = tmp.dir.getChildFile(pluginUid + ".panel");
+        ASSERT_TRUE(xml->writeTo(panelFile));
+
+        outBundle = tmp.dir.getChildFile(panelName + ".vst3");
+        juce::ChildProcess exporter;
+        ASSERT_TRUE(exporter.start(juce::StringArray{
+            standalone.getFullPathName(),
+            "--export-vst3=" + outBundle.getFullPathName(),
+            "--export-template=" + vst3So.getFullPathName(),
+            panelFile.getFullPathName()
+        }));
+        const juce::String out = exporter.readAllProcessOutput();
+        ASSERT_TRUE(exporter.waitForProcessToFinish(60000));
+        ASSERT_EQ(exporter.getExitCode(), 0) << out.toStdString();
+    };
+
+    juce::File alphaBundle, bravoBundle;
+    exportCustomizedPanel("Alpha Synth", "Alp1", "AlM1", "0 0 420 310", "AlphaCutoff", alphaBundle);
+    exportCustomizedPanel("Bravo Synth", "Brv2", "BrM2", "0 0 640 480", "BravoResonance", bravoBundle);
+
+    // Instantiate Alpha, then Bravo, then a second Alpha while Bravo's .so is already mapped in
+    // the host process (on Linux x86_64 top-down mmap places the later-dlopened Bravo .so at a
+    // lower virtual address than Alpha .so, so /proc/self/maps lists Bravo .so first once both
+    // modules are mapped!).
+    juce::ChildProcess host;
+    ASSERT_TRUE(host.start(juce::StringArray{
+        hostProbe.getFullPathName(),
+        alphaBundle.getFullPathName(),
+        bravoBundle.getFullPathName(),
+        alphaBundle.getFullPathName()
+    }));
+    const juce::String hostOutput = host.readAllProcessOutput();
+    ASSERT_TRUE(host.waitForProcessToFinish(60000)) << "CtrlrVst3HostProbe timed out";
+    ASSERT_EQ(host.getExitCode(), 0) << "Host output:\n" << hostOutput.toStdString();
+
+    juce::StringArray lines;
+    lines.addLines(hostOutput);
+    juce::String instance0, instance1, instance2;
+    for (const auto& l : lines)
+    {
+        if (l.startsWith("INSTANCE 0|"))
+            instance0 = l;
+        else if (l.startsWith("INSTANCE 1|"))
+            instance1 = l;
+        else if (l.startsWith("INSTANCE 2|"))
+            instance2 = l;
+    }
+
+    ASSERT_TRUE(instance0.isNotEmpty()) << "Host output:\n" << hostOutput.toStdString();
+    ASSERT_TRUE(instance1.isNotEmpty()) << "Host output:\n" << hostOutput.toStdString();
+    ASSERT_TRUE(instance2.isNotEmpty()) << "Host output:\n" << hostOutput.toStdString();
+
+    EXPECT_TRUE(instance0.contains("desc=Alpha Synth")) << instance0.toStdString();
+    EXPECT_TRUE(instance0.contains("AlphaCutoff")) << instance0.toStdString();
+    EXPECT_FALSE(instance0.contains("BravoResonance")) << instance0.toStdString();
+
+    EXPECT_TRUE(instance1.contains("desc=Bravo Synth")) << instance1.toStdString();
+    EXPECT_TRUE(instance1.contains("BravoResonance")) << instance1.toStdString();
+    EXPECT_FALSE(instance1.contains("AlphaCutoff")) << instance1.toStdString();
+
+    // Without dladdr in getVST3PluginPath(), once both modules are mapped in the host process,
+    // whichever module sits lower in /proc/self/maps wins for EVERY newly created instance!
+    EXPECT_TRUE(instance2.contains("desc=Alpha Synth")) << instance2.toStdString();
+    EXPECT_TRUE(instance2.contains("AlphaCutoff")) << instance2.toStdString();
+    EXPECT_FALSE(instance2.contains("BravoResonance")) << instance2.toStdString();
+    EXPECT_NE(instance0.upToFirstOccurrenceOf("|params=", false, false).fromFirstOccurrenceOf("|editor=", false, false),
+              instance1.upToFirstOccurrenceOf("|params=", false, false).fromFirstOccurrenceOf("|editor=", false, false))
+        << "Each exported VST3 instance should size its editor to its own panel canvas:\n"
+        << instance0.toStdString() << "\n" << instance1.toStdString();
+#endif
+}
+
 #endif // JUCE_LINUX
