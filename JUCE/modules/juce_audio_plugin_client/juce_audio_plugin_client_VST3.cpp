@@ -806,6 +806,22 @@ private:
     SharedResourcePointer<EventHandler> eventHandler;
     RunLoop runLoop;
 };
+
+class ScopedPluginMessageThreadLock
+{
+public:
+    ScopedPluginMessageThreadLock()
+    {
+        if (MessageManager::getInstance()->isThisTheMessageThread()
+            || SharedResourcePointer<detail::MessageThread>()->isRunning())
+        {
+            mmLock.emplace();
+        }
+    }
+
+private:
+    std::optional<MessageManagerLock> mmLock;
+};
 #else
 struct RunLoop
 {
@@ -822,6 +838,8 @@ public:
 private:
     ScopedJuceInitialiser_GUI libraryInitialiser;
 };
+
+struct ScopedPluginMessageThreadLock {};
 #endif
 
 class JuceVST3Component;
@@ -860,6 +878,12 @@ public:
         blueCatPatchwork |= isBlueCatHost (host.get());
     }
 
+    ~JuceVST3EditController() override
+    {
+        const ScopedPluginMessageThreadLock mmLock;
+        audioProcessor = nullptr;
+    }
+
     //==============================================================================
     inline static const FUID iid = toSteinbergUID (getVST3InterfaceId (VST3Interface::Type::controller));
 
@@ -894,10 +918,15 @@ public:
 
     tresult PLUGIN_API terminate() override
     {
-        if (auto* pluginInstance = getPluginInstance())
-            pluginInstance->removeListener (this);
+        {
+            const ScopedPluginMessageThreadLock mmLock;
 
-        audioProcessor = nullptr;
+            if (auto* pluginInstance = getPluginInstance())
+                pluginInstance->removeListener (this);
+
+            audioProcessor = nullptr;
+        }
+
         componentHandlerRunLoop.reset();
 
         return EditController::terminate();
@@ -1196,6 +1225,7 @@ public:
     {
         // As an IEditController member, the host should only call this from the message thread.
         assertHostMessageThread();
+        const ScopedPluginMessageThreadLock mmLock;
 
         auto restartFlags = toUnderlyingType (Vst::kParamValuesChanged);
 
@@ -1238,6 +1268,8 @@ public:
 
     tresult PLUGIN_API connect (IConnectionPoint* other) override
     {
+        const ScopedPluginMessageThreadLock mmLock;
+
         if (other != nullptr && audioProcessor == nullptr)
         {
             auto result = ComponentBase::connect (other);
@@ -2768,6 +2800,7 @@ public:
 
     tresult PLUGIN_API terminate() override
     {
+        const ScopedPluginMessageThreadLock mmLock;
         getPluginInstance().releaseResources();
         return kResultTrue;
     }
@@ -3056,6 +3089,7 @@ public:
         // The VST3 spec requires that this function is called from the UI thread.
         // If this assertion fires, your host is misbehaving!
         assertHostMessageThread();
+        const ScopedPluginMessageThreadLock mmLock;
 
         if (state == nullptr)
             return kInvalidArgument;
@@ -3100,6 +3134,8 @@ public:
 
     tresult PLUGIN_API getState (IBStream* state) override
     {
+       const ScopedPluginMessageThreadLock mmLock;
+
        if (state == nullptr)
            return kInvalidArgument;
 
@@ -4126,6 +4162,7 @@ public:
                                                   void** obj) override
     {
         const ScopedRunLoop scope { runLoop };
+        const ScopedPluginMessageThreadLock mmLock;
         return JucePluginFactoryBase::createInstance (cid, sourceIid, obj);
     }
 
