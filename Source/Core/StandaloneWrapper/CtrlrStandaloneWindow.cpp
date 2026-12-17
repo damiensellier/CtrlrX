@@ -8,12 +8,13 @@
 
 extern AudioProcessor* JUCE_CALLTYPE createPluginFilter();
 
-CtrlrStandaloneWindow::CtrlrStandaloneWindow (const String& title, const Colour& backgroundColour)
-	:	DocumentWindow (title, backgroundColour, DocumentWindow::allButtons, true),
+CtrlrStandaloneWindow::CtrlrStandaloneWindow (const String& title, const Colour& backgroundColour, bool _persistUserState)
+	:	DocumentWindow (title, backgroundColour, DocumentWindow::allButtons, _persistUserState),
 		ctrlrProcessor(nullptr),
 		filter(nullptr),
 		appProperties(nullptr),
-        restoreState(true)
+        restoreState(true),
+        persistUserState(_persistUserState)
 {
 	filter = createPluginFilter();
 	setTitleBarButtonsRequired (DocumentWindow::allButtons, false);
@@ -49,18 +50,21 @@ CtrlrStandaloneWindow::CtrlrStandaloneWindow (const String& title, const Colour&
         if (appProperties != nullptr)
         {
             _DBG("appProperties != nullptr");
-            std::unique_ptr<XmlElement> xml(appProperties->getUserSettings()->getXmlValue(CTRLR_PROPERTIES_FILTER_STATE));
-            
-            if (xml != nullptr)
+            if (persistUserState)
             {
-                _DBG("xml != nullptr");
-                ctrlrProcessor->setStateInformation (xml.get());
+                std::unique_ptr<XmlElement> xml(appProperties->getUserSettings()->getXmlValue(CTRLR_PROPERTIES_FILTER_STATE));
+
+                if (xml != nullptr)
+                {
+                    _DBG("xml != nullptr");
+                    ctrlrProcessor->setStateInformation (xml.get());
+                }
             }
 
             AudioProcessorEditor *editor = ctrlrProcessor->createEditorIfNeeded();
             setName (ctrlrProcessor->getManager().getInstanceName());
 
-            if (appProperties->getUserSettings()->getValue(CTRLR_PROPERTIES_WINDOW_STATE,"") != "")
+            if (persistUserState && appProperties->getUserSettings()->getValue(CTRLR_PROPERTIES_WINDOW_STATE,"") != "")
             {
                 _DBG("CTRLR_PROPERTIES_WINDOW_STATE != null");
                 restoreWindowStateFromString (appProperties->getUserSettings()->getValue(CTRLR_PROPERTIES_WINDOW_STATE));
@@ -136,14 +140,16 @@ CtrlrStandaloneWindow::CtrlrStandaloneWindow (const String& title, const Colour&
     }
     
     restoreState = false;
-    setVisible (true);
+    if (persistUserState)
+        setVisible (true);
 }
 
 CtrlrStandaloneWindow::~CtrlrStandaloneWindow()
 {
 	ctrlrProcessor->removeChangeListener(this);
     ctrlrProcessor->getManager().removeActionListener (this);
-    saveStateNow();
+    if (persistUserState)
+        saveStateNow();
     deleteFilter();
 }
 
@@ -230,7 +236,7 @@ void CtrlrStandaloneWindow::resized()
 		resizeGrip->setBounds(getWidth() - size, getHeight() - size, size, size);
 	}
 
-	if (appProperties != nullptr && !restoreState)
+	if (persistUserState && appProperties != nullptr && !restoreState)
 	{
 		appProperties->getUserSettings()->setValue (CTRLR_PROPERTIES_WINDOW_STATE, getWindowStateAsString());
 	}
@@ -240,7 +246,7 @@ void CtrlrStandaloneWindow::moved()
 {
 	DocumentWindow::moved();
 
-	if (appProperties != nullptr)
+	if (persistUserState && appProperties != nullptr)
 	{
 		appProperties->getUserSettings()->setValue (CTRLR_PROPERTIES_WINDOW_STATE, getWindowStateAsString());
 	}
@@ -257,4 +263,17 @@ void CtrlrStandaloneWindow::openFileFromCli(const File &file)
 	{
 		ctrlrProcessor->openFileFromCli (file);
 	}
+}
+
+void CtrlrStandaloneWindow::exportFromCli(const File &panelFile, const CtrlrExportOptions &options,
+                                          std::function<void (juce::Result)> callback)
+{
+    if (ctrlrProcessor)
+    {
+        ctrlrProcessor->exportFromCli (panelFile, options, std::move (callback));
+    }
+    else if (callback)
+    {
+        callback (Result::fail ("CtrlrProcessor is not initialized"));
+    }
 }
