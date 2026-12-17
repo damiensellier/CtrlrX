@@ -806,6 +806,30 @@ private:
     SharedResourcePointer<EventHandler> eventHandler;
     RunLoop runLoop;
 };
+
+template <typename Fn>
+static auto callOnPluginMessageThread (Fn&& fn) -> decltype (fn())
+{
+    using Ret = decltype (fn());
+    SharedResourcePointer<detail::MessageThread> messageThread;
+
+    if (! MessageManager::getInstance()->currentThreadHasLockedMessageManager()
+        && messageThread->isRunning())
+    {
+        if constexpr (std::is_void_v<Ret>)
+        {
+            if (MessageManager::callSync ([&fn] { fn(); }))
+                return;
+        }
+        else
+        {
+            if (auto result = MessageManager::callSync ([&fn] { return fn(); }))
+                return std::move (*result);
+        }
+    }
+
+    return fn();
+}
 #else
 struct RunLoop
 {
@@ -822,6 +846,12 @@ public:
 private:
     ScopedJuceInitialiser_GUI libraryInitialiser;
 };
+
+template <typename Fn>
+static auto callOnPluginMessageThread (Fn&& fn) -> decltype (fn())
+{
+    return fn();
+}
 #endif
 
 class JuceVST3Component;
@@ -860,6 +890,11 @@ public:
         blueCatPatchwork |= isBlueCatHost (host.get());
     }
 
+    ~JuceVST3EditController() override
+    {
+        callOnPluginMessageThread ([this] { audioProcessor = nullptr; });
+    }
+
     //==============================================================================
     inline static const FUID iid = toSteinbergUID (getVST3InterfaceId (VST3Interface::Type::controller));
 
@@ -894,10 +929,14 @@ public:
 
     tresult PLUGIN_API terminate() override
     {
-        if (auto* pluginInstance = getPluginInstance())
-            pluginInstance->removeListener (this);
+        callOnPluginMessageThread ([this]
+        {
+            if (auto* pluginInstance = getPluginInstance())
+                pluginInstance->removeListener (this);
 
-        audioProcessor = nullptr;
+            audioProcessor = nullptr;
+        });
+
         componentHandlerRunLoop.reset();
 
         return EditController::terminate();
@@ -1197,37 +1236,40 @@ public:
         // As an IEditController member, the host should only call this from the message thread.
         assertHostMessageThread();
 
-        auto restartFlags = toUnderlyingType (Vst::kParamValuesChanged);
-
-        if (audioProcessor != nullptr)
+        return callOnPluginMessageThread ([this]() -> tresult
         {
-            auto* pluginInstance = getPluginInstance();
+            auto restartFlags = toUnderlyingType (Vst::kParamValuesChanged);
 
-            for (auto vstParamId : audioProcessor->getParamIDs())
+            if (audioProcessor != nullptr)
             {
-                auto paramValue = std::invoke ([&]
+                auto* pluginInstance = getPluginInstance();
+
+                for (auto vstParamId : audioProcessor->getParamIDs())
                 {
-                    if (vstParamId == audioProcessor->getProgramParamID() && pluginInstance != nullptr)
-                        return EditController::plainParamToNormalized (audioProcessor->getProgramParamID(),
-                                                                       pluginInstance->getCurrentProgram());
+                    auto paramValue = std::invoke ([&]
+                    {
+                        if (vstParamId == audioProcessor->getProgramParamID() && pluginInstance != nullptr)
+                            return EditController::plainParamToNormalized (audioProcessor->getProgramParamID(),
+                                                                           pluginInstance->getCurrentProgram());
 
-                    return (double) audioProcessor->getParamForVSTParamID (vstParamId)->getValue();
-                });
+                        return (double) audioProcessor->getParamForVSTParamID (vstParamId)->getValue();
+                    });
 
-                setParamNormalized (vstParamId, paramValue);
+                    setParamNormalized (vstParamId, paramValue);
+                }
+
+                if (! getAllVST3CompatibleClasses().empty())
+                {
+                    restartFlags |= Vst::kParamIDMappingChanged;
+                    audioProcessor->updateParameterMapping();
+                }
             }
 
-            if (! getAllVST3CompatibleClasses().empty())
-            {
-                restartFlags |= Vst::kParamIDMappingChanged;
-                audioProcessor->updateParameterMapping();
-            }
-        }
+            if (auto* handler = getComponentHandler())
+                handler->restartComponent (restartFlags);
 
-        if (auto* handler = getComponentHandler())
-            handler->restartComponent (restartFlags);
-
-        return kResultOk;
+            return kResultOk;
+        });
     }
 
     void setAudioProcessor (JuceAudioProcessor* audioProc)
@@ -1238,20 +1280,23 @@ public:
 
     tresult PLUGIN_API connect (IConnectionPoint* other) override
     {
-        if (other != nullptr && audioProcessor == nullptr)
+        return callOnPluginMessageThread ([this, other]() -> tresult
         {
-            auto result = ComponentBase::connect (other);
+            if (other != nullptr && audioProcessor == nullptr)
+            {
+                auto result = ComponentBase::connect (other);
 
-            if (! audioProcessor.loadFrom (other))
-                sendIntMessage ("JuceVST3EditController", (Steinberg::int64) (pointer_sized_int) this);
-            else
-                installAudioProcessor (audioProcessor);
+                if (! audioProcessor.loadFrom (other))
+                    sendIntMessage ("JuceVST3EditController", (Steinberg::int64) (pointer_sized_int) this);
+                else
+                    installAudioProcessor (audioProcessor);
 
-            return result;
-        }
+                return result;
+            }
 
-        jassertfalse;
-        return kResultFalse;
+            jassertfalse;
+            return kResultFalse;
+        });
     }
 
     //==============================================================================
@@ -2768,7 +2813,7 @@ public:
 
     tresult PLUGIN_API terminate() override
     {
-        getPluginInstance().releaseResources();
+        callOnPluginMessageThread ([this] { getPluginInstance().releaseResources(); });
         return kResultTrue;
     }
 
@@ -3060,23 +3105,26 @@ public:
         if (state == nullptr)
             return kInvalidArgument;
 
-        FUnknownPtr<IBStream> stateRefHolder (state); // just in case the caller hasn't properly ref-counted the stream object
-
-        const auto seekToBeginningOfStream = [&]
+        return callOnPluginMessageThread ([this, state]() -> tresult
         {
-            return state->seek (0, IBStream::kIBSeekSet, nullptr) == kResultTrue;
-        };
+            FUnknownPtr<IBStream> stateRefHolder (state); // just in case the caller hasn't properly ref-counted the stream object
 
-        if (seekToBeginningOfStream() && shouldTryToLoadVst2State() && readVst2State (state))
-            return kResultTrue;
+            const auto seekToBeginningOfStream = [&]
+            {
+                return state->seek (0, IBStream::kIBSeekSet, nullptr) == kResultTrue;
+            };
 
-        if (seekToBeginningOfStream() && ! detail::PluginUtilities::getHostType().isFruityLoops() && readFromMemoryStream (state))
-            return kResultTrue;
+            if (seekToBeginningOfStream() && shouldTryToLoadVst2State() && readVst2State (state))
+                return kResultTrue;
 
-        if (seekToBeginningOfStream() && readFromUnknownStream (state))
-            return kResultTrue;
+            if (seekToBeginningOfStream() && ! detail::PluginUtilities::getHostType().isFruityLoops() && readFromMemoryStream (state))
+                return kResultTrue;
 
-        return kResultFalse;
+            if (seekToBeginningOfStream() && readFromUnknownStream (state))
+                return kResultTrue;
+
+            return kResultFalse;
+        });
     }
 
     tresult getStateWithVst2Compatibility (const MemoryBlock& dataChunk, IBStream& outState)
@@ -3100,19 +3148,22 @@ public:
 
     tresult PLUGIN_API getState (IBStream* state) override
     {
-       if (state == nullptr)
-           return kInvalidArgument;
+        if (state == nullptr)
+            return kInvalidArgument;
 
-        MemoryBlock mem;
-        getStateInformation (mem);
+        return callOnPluginMessageThread ([this, state]() -> tresult
+        {
+            MemoryBlock mem;
+            getStateInformation (mem);
 
-        if (mem.isEmpty())
-            return kResultFalse;
+            if (mem.isEmpty())
+                return kResultFalse;
 
-        if (shouldWriteStateWithVst2Compatibility())
-            return getStateWithVst2Compatibility (mem, *state);
+            if (shouldWriteStateWithVst2Compatibility())
+                return getStateWithVst2Compatibility (mem, *state);
 
-        return state->write (mem.getData(), (Steinberg::int32) mem.getSize());
+            return state->write (mem.getData(), (Steinberg::int32) mem.getSize());
+        });
     }
 
     //==============================================================================
@@ -4126,7 +4177,10 @@ public:
                                                   void** obj) override
     {
         const ScopedRunLoop scope { runLoop };
-        return JucePluginFactoryBase::createInstance (cid, sourceIid, obj);
+        return callOnPluginMessageThread ([&]
+        {
+            return JucePluginFactoryBase::createInstance (cid, sourceIid, obj);
+        });
     }
 
     Steinberg::tresult PLUGIN_API setHostContext (Steinberg::FUnknown* context) override
