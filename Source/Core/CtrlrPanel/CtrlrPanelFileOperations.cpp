@@ -29,6 +29,12 @@ ValueTree CtrlrPanel::getCleanPanelTree()
     {
         exportTree.removeChild(exportTree.getChildWithName(Ids::panelCustomData), nullptr);
     }
+
+    // Added v8.0.100: development windows (Lua editor, modulator list, console, ...) must not reopen in an exported instance
+    if (exportTree.getChildWithName(Ids::uiWindowManager).isValid())
+    {
+        exportTree.removeChild(exportTree.getChildWithName(Ids::uiWindowManager), nullptr);
+    }
     
     ValueTree ed = exportTree.getChildWithName(Ids::uiPanelEditor);
     
@@ -420,6 +426,7 @@ namespace
 	// The part of CtrlrPanel::exportPanelAsync() after the licence questions.
 	void finishPanelExport (WeakReference<CtrlrPanel> panelRef, ValueTree resources, const File &exportedFile,
 	                        const Image &panelSnapshot, const bool toMemory, const bool isRestricted,
+	                        const String &midiInputDevice, const String &midiOutputDevice,
 	                        const CtrlrPanel::ExportCallback &callback)
 	{
 		const auto done = [&callback] (const String &error, const MemoryBlock &outputPanelData, const MemoryBlock &outputResourcesData)
@@ -437,6 +444,11 @@ namespace
 		}
 
 		ValueTree exportTree	= panel->getCleanPanelTree();
+
+		if (midiInputDevice.isNotEmpty())
+			exportTree.setProperty (Ids::panelMidiInputDevice, midiInputDevice, nullptr);
+		if (midiOutputDevice.isNotEmpty())
+			exportTree.setProperty (Ids::panelMidiOutputDevice, midiOutputDevice, nullptr);
 
 		if (isRestricted)
 		{
@@ -513,7 +525,15 @@ namespace
 // alerts, and the export goes on in their callbacks. The callback gets the error ("" when it
 // worked) and, with toMemory, the panel and resources data for an exported instance (the
 // MemoryBlock pointers of the blocking version).
-void CtrlrPanel::exportPanelAsync(CtrlrPanel *panel, const File &lastBrowsedDir, const File &destinationFile, const bool toMemory, const bool isRestricted, ExportCallback callback)
+void CtrlrPanel::exportPanelAsync(CtrlrPanel *panel,
+                                  const File &lastBrowsedDir,
+                                  const File &destinationFile,
+                                  const bool toMemory,
+                                  const bool isRestricted,
+                                  ExportCallback callback,
+                                  const bool nonInteractive,
+                                  const String &midiInputDevice,
+                                  const String &midiOutputDevice)
 {
 	const auto fail = [&callback] (const String &error)
 	{
@@ -522,18 +542,24 @@ void CtrlrPanel::exportPanelAsync(CtrlrPanel *panel, const File &lastBrowsedDir,
 	};
 
 	Image panelSnapshot (Image::ARGB, 400, 400, true);
-	CtrlrPanelCanvas *canvas = panel->getEditor()->getCanvas();
-	// CtrlrPanelEditor *editor = panel->getEditor();
 
 	if (panel == 0 || panel == nullptr)
 		return (fail ("Undefined panel passeed to exporter"));
 
+	CtrlrPanelCanvas *canvas = panel->getEditor() ? panel->getEditor()->getCanvas() : nullptr;
+
 	File exportedFile = File();
 
 	if (destinationFile == File())
+	{
+		if (nonInteractive)
+			return (fail ("No destination file specified for non-interactive export"));
 		exportedFile = askForPanelFileToSave (panel, lastBrowsedDir, false, true);
+	}
 	else
+	{
 		exportedFile = destinationFile;
+	}
 
 	if (exportedFile == File())
 		return (fail ("Destination file does not exist or is invalid"));
@@ -560,13 +586,13 @@ void CtrlrPanel::exportPanelAsync(CtrlrPanel *panel, const File &lastBrowsedDir,
 
 	WeakReference<CtrlrPanel> panelRef (panel);
 
-	if (panel->getResourceManager().getNumResources() > 0)
+	if (panel->getResourceManager().getNumResources() > 0 && !nonInteractive)
 	{
 		AW::showOkCancelBox (AlertWindow::QuestionIcon, "License question", "Would you like to attach a license to this panel?", "Yes", "No", nullptr,
 		                     [=] (bool attachLicense)
 		{
 			if (!attachLicense)
-				return (finishPanelExport (panelRef, resources, exportedFile, panelSnapshot, toMemory, isRestricted, callback));
+				return (finishPanelExport (panelRef, resources, exportedFile, panelSnapshot, toMemory, isRestricted, midiInputDevice, midiOutputDevice, callback));
 
 			AW::runModalAsync<LicenseContentWindow> (std::make_unique<LicenseContentWindow>(),
 			                                         [=] (int result, LicenseContentWindow &licenseWindow)
@@ -577,13 +603,13 @@ void CtrlrPanel::exportPanelAsync(CtrlrPanel *panel, const File &lastBrowsedDir,
 					licTree.setProperty(Ids::resourceData, licenseWindow.lic.getText(), 0);
 					ValueTree (resources).addChild (licTree, -1, 0);
 				}
-				finishPanelExport (panelRef, resources, exportedFile, panelSnapshot, toMemory, isRestricted, callback);
+				finishPanelExport (panelRef, resources, exportedFile, panelSnapshot, toMemory, isRestricted, midiInputDevice, midiOutputDevice, callback);
 			});
 		});
 		return;
 	}
 
-	finishPanelExport (panelRef, resources, exportedFile, panelSnapshot, toMemory, isRestricted, callback);
+	finishPanelExport (panelRef, resources, exportedFile, panelSnapshot, toMemory, isRestricted, midiInputDevice, midiOutputDevice, callback);
 }
 
 const ValueTree CtrlrPanel::openBinPanel(const File &panelFile)
