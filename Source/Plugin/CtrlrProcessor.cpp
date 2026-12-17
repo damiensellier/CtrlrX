@@ -744,6 +744,44 @@ void CtrlrProcessor::openFileFromCli(const File &file)
 	}
 }
 
+void CtrlrProcessor::exportFromCli(const File &panelFile, const CtrlrExportOptions &options,
+                                   std::function<void (juce::Result)> callback) // Added v8.0.100
+{
+    if (!ctrlrManager)
+    {
+        if (callback)
+            callback (Result::fail ("CtrlrManager is not initialized"));
+        return;
+    }
+
+    if (!panelFile.existsAsFile())
+    {
+        if (callback)
+            callback (Result::fail ("Panel file does not exist: " + panelFile.getFullPathName()));
+        return;
+    }
+
+    const int panelsBefore = ctrlrManager->getNumPanels();
+    if (!ctrlrManager->openPanelInternal (panelFile) || ctrlrManager->getNumPanels() <= panelsBefore)
+    {
+        if (callback)
+            callback (Result::fail ("Cannot open panel file: " + panelFile.getFullPathName()));
+        return;
+    }
+
+    WeakReference<CtrlrPanel> panelRef (ctrlrManager->getPanel (ctrlrManager->getNumPanels() - 1));
+    MessageManager::callAsync ([this, panelRef, options, cb = std::move (callback)]() mutable
+    {
+        if (!ctrlrManager || panelRef == nullptr)
+        {
+            if (cb)
+                cb (Result::fail ("Panel was closed before export started"));
+            return;
+        }
+        ctrlrManager->getNativeObject().exportWithDefaultPanel (panelRef.get(), options, std::move (cb));
+    });
+}
+
 //==============================================================================
 // This creates new instances of the plugin.
 

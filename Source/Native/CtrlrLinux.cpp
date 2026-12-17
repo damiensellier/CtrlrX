@@ -307,6 +307,60 @@ const std::string SimpleEmbeddedDataManager::SECTION_DELIMITER = "__END_SECTIONS
 
 // --- CtrlrLinux Implementation ---
 
+static File findSoInsideVst3Bundle(const File &bundleDir)
+{
+    if (!bundleDir.isDirectory())
+        return File();
+
+    Array<File> modules;
+    bundleDir.getChildFile("Contents").findChildFiles(modules, File::findFiles, true, "*.so");
+    return modules.isEmpty() ? File() : modules.getFirst();
+}
+
+static File resolveLinuxExportTemplate(const CtrlrExportOptions &options, String &errorOut)
+{
+    if (options.templateFile != File())
+    {
+        if (options.templateFile.isDirectory() && options.templateFile.getFileName().endsWithIgnoreCase(".vst3"))
+        {
+            const File so = findSoInsideVst3Bundle(options.templateFile);
+            if (so.existsAsFile())
+                return so;
+            errorOut = "No .so module found inside VST3 template bundle: " + options.templateFile.getFullPathName();
+            return File();
+        }
+        if (options.templateFile.existsAsFile())
+            return options.templateFile;
+
+        errorOut = "Export template does not exist: " + options.templateFile.getFullPathName();
+        return File();
+    }
+
+    const File detected = getVST3PluginPath();
+    if (!options.nonInteractive || !options.outputFile.getFileName().endsWithIgnoreCase(".vst3")
+        || detected.getFullPathName().contains(".vst3/Contents/"))
+    {
+        return detected;
+    }
+
+    const File exeDir = File::getSpecialLocation(File::currentExecutableFile).getParentDirectory();
+    const File candidates[] = {
+        exeDir.getParentDirectory().getChildFile("VST3/CtrlrX.vst3"),
+        exeDir.getParentDirectory().getChildFile("vst3/CtrlrX.vst3"),
+        File("/usr/share/ctrlrx/vst3/CtrlrX.vst3"),
+        File("/usr/lib/vst3/CtrlrX.vst3")
+    };
+    for (const auto &candidate : candidates)
+    {
+        const File so = findSoInsideVst3Bundle(candidate);
+        if (so.existsAsFile())
+            return so;
+    }
+
+    errorOut = "No VST3 template binary found; pass --export-template=<CtrlrX.vst3 or CtrlrX.so>";
+    return File();
+}
+
 CtrlrLinux::CtrlrLinux(CtrlrManager &_owner) : owner(_owner) {}
 CtrlrLinux::~CtrlrLinux() {}
 
@@ -314,26 +368,56 @@ CtrlrLinux::~CtrlrLinux() {}
 void CtrlrLinux::exportWithDefaultPanel(CtrlrPanel *panelToWrite, const bool isRestricted, const bool signPanel,
                                         std::function<void (juce::Result)> callback)
 {
+    CtrlrExportOptions options;
+    options.isRestricted = isRestricted;
+    options.signPanel = signPanel;
+    options.nonInteractive = false;
+    exportWithDefaultPanel(panelToWrite, options, std::move(callback));
+}
+
+void CtrlrLinux::exportWithDefaultPanel(CtrlrPanel *panelToWrite, const CtrlrExportOptions &options,
+                                        std::function<void (juce::Result)> callback)
+{
     if (panelToWrite == nullptr) {
         if (callback)
             callback (Result::fail("Linux native, panel pointer is invalid"));
         return;
     }
-    
-    File me = getVST3PluginPath();
-    
-    // Check if the current binary is running as VST3 or VST2/Standalone
+
+    String templateError;
+    File me = resolveLinuxExportTemplate(options, templateError);
+    if (templateError.isNotEmpty())
+    {
+        if (callback)
+            callback (Result::fail(templateError));
+        return;
+    }
+
+    // Check if the template binary is a VST3, VST2, or Standalone binary
     File parentDir = me.getParentDirectory();
     File contentsDir = parentDir.getParentDirectory();
     File bundleDir = contentsDir.getParentDirectory();
-    
-    bool isVST3 = bundleDir.getFileName().endsWith(".vst3");
-    bool isVST2 = isVST2Plugin();
-    
+
+    bool isVST3 = bundleDir.getFileName().endsWithIgnoreCase(".vst3");
+    bool isVST2 = !isVST3 && me.hasFileExtension(".so")
+                  && me != File::getSpecialLocation(File::currentApplicationFile);
+
     // Cast bool to int to fix the compile error
     _DBG("Export detection: isVST3=" + String((int)isVST3) + ", isVST2=" + String((int)isVST2));
     _DBG("Current binary path: " + me.getFullPathName());
-    
+
+    if (options.nonInteractive)
+    {
+        if (options.outputFile == File())
+        {
+            if (callback)
+                callback (Result::fail("No export output path specified"));
+            return;
+        }
+        writeInstance(panelToWrite, me, options.outputFile, isVST3, isVST2, options, callback);
+        return;
+    }
+
     String panelName = File::createLegalFileName(panelToWrite->getProperty(Ids::name));
     
     // Build suggested file based on type
@@ -358,7 +442,7 @@ void CtrlrLinux::exportWithDefaultPanel(CtrlrPanel *panelToWrite, const bool isR
     WeakReference<CtrlrPanel> panelRef (panelToWrite);
     FC::saveFileAsync(CTRLR_NEW_INSTANCE_DIALOG_TITLE, suggestedFile, filePattern,
                       panelToWrite->getOwner().getProperty(Ids::ctrlrNativeFileDialogs),
-                      [this, panelRef, me, isVST3, isVST2, isRestricted, callback] (const File &chosenFile) {
+                      [this, panelRef, me, isVST3, isVST2, options, callback] (const File &chosenFile) {
         // The panel may have been closed while the chooser was open.
         if (panelRef == nullptr)
         {
@@ -366,14 +450,14 @@ void CtrlrLinux::exportWithDefaultPanel(CtrlrPanel *panelToWrite, const bool isR
                 callback (Result::fail("User cancelled the export operation."));
             return;
         }
-        writeInstance(panelRef.get(), me, chosenFile, isVST3, isVST2, isRestricted, callback);
+        writeInstance(panelRef.get(), me, chosenFile, isVST3, isVST2, options, callback);
     });
 }
 
 // The part of the export after the chooser. chosenFile is empty for Cancel. The callback gets the
 // result, after the licence questions of exportPanelAsync().
 void CtrlrLinux::writeInstance(CtrlrPanel *panelToWrite, const File &me, File chosenFile,
-                               const bool isVST3, const bool isVST2, const bool isRestricted,
+                               const bool isVST3, const bool isVST2, const CtrlrExportOptions &options,
                                std::function<void (juce::Result)> callback)
 {
     const auto fail = [&callback] (const Result &res) {
@@ -387,12 +471,15 @@ void CtrlrLinux::writeInstance(CtrlrPanel *panelToWrite, const File &me, File ch
         _DBG("FileChooser returned: " + chosenFile.getFullPathName());
         
         if (isVST3) {
-            if (!chosenFile.getFileName().endsWith(".vst3")) {
+            if (!chosenFile.getFileName().endsWithIgnoreCase(".vst3")) {
                 chosenFile = chosenFile.withFileExtension(".vst3");
             }
             
+            const String archDirName = me.getFullPathName().contains(".vst3/Contents/")
+                                           ? me.getParentDirectory().getFileName()
+                                           : String("x86_64-linux");
             File bundleDir = chosenFile;
-            File binaryDir = bundleDir.getChildFile("Contents/x86_64-linux");
+            File binaryDir = bundleDir.getChildFile("Contents").getChildFile(archDirName);
             String binaryName = bundleDir.getFileNameWithoutExtension() + ".so";
             File binaryFile = binaryDir.getChildFile(binaryName);
             
@@ -439,7 +526,7 @@ void CtrlrLinux::writeInstance(CtrlrPanel *panelToWrite, const File &me, File ch
     // Export panel data
     CtrlrPanel p(owner, "", 0);
     WeakReference<CtrlrPanel> panelRef (panelToWrite);
-    p.exportPanelAsync(panelToWrite, File(), newMe, true, isRestricted,
+    p.exportPanelAsync(panelToWrite, File(), newMe, true, options.isRestricted,
                        [this, panelRef, newMe, isVST3, isVST2, callback] (const String &error, const MemoryBlock &panelExportData,
                                                                           const MemoryBlock &panelResourcesData) {
         Result res = Result::ok();
@@ -451,7 +538,8 @@ void CtrlrLinux::writeInstance(CtrlrPanel *panelToWrite, const File &me, File ch
             res = writeInstanceData(panelRef.get(), newMe, isVST3, isVST2, panelExportData, panelResourcesData);
         if (callback)
             callback (res);
-    });
+    },
+                       options.nonInteractive, options.midiInputDevice, options.midiOutputDevice);
 }
 
 // The part of the export after exportPanelAsync().
@@ -475,18 +563,35 @@ const Result CtrlrLinux::writeInstanceData(CtrlrPanel *panelToWrite, const File 
             MemoryBlock manufacturerNameBytes = stringToFixedBytes(manufacturerName, 16);
             MemoryBlock manufacturerCodeBytes = stringToFixedBytes(manufacturerCode, 4);
             MemoryBlock plugTypeBytes = stringToFixedBytes(plugType, 16);
+
+            // Added v8.0.100: JUCE 8 computes VST3 FUIDs from 32-bit integer constants
+            // ('cTrX' / 'cTrl'), which appear in little-endian byte order in ELF binaries.
+            auto reverse4Bytes = [] (const MemoryBlock &b) {
+                MemoryBlock r (4, true);
+                const auto *src = static_cast<const uint8 *> (b.getData());
+                auto *dst = static_cast<uint8 *> (r.getData());
+                dst[0] = src[3];
+                dst[1] = src[2];
+                dst[2] = src[1];
+                dst[3] = src[0];
+                return r;
+            };
             
             MemoryBlock searchPluginName = hexToBytes("43 74 72 6C 72 58 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20");
             MemoryBlock searchPluginCode = hexToBytes("63 54 72 58");
+            MemoryBlock searchPluginCodeLE = hexToBytes("58 72 54 63");
             MemoryBlock searchManufacturerName = hexToBytes("43 74 72 6C 72 58 20 50 72 6F 6A 65 63 74 20 20");
             MemoryBlock searchManufacturerCode = hexToBytes("63 54 72 6C");
+            MemoryBlock searchManufacturerCodeLE = hexToBytes("6C 72 54 63");
             MemoryBlock searchPlugTypeHex = hexToBytes("49 6E 73 74 72 75 6D 65 6E 74 7C 54 6F 6F 6C 73");
             
             int totalReplacements = 0;
             totalReplacements += replaceAllOccurrences(binaryData, searchPluginName, pluginNameBytes);
             totalReplacements += replaceAllOccurrences(binaryData, searchPluginCode, pluginCodeBytes);
+            totalReplacements += replaceAllOccurrences(binaryData, searchPluginCodeLE, reverse4Bytes(pluginCodeBytes));
             totalReplacements += replaceAllOccurrences(binaryData, searchManufacturerName, manufacturerNameBytes);
             totalReplacements += replaceAllOccurrences(binaryData, searchManufacturerCode, manufacturerCodeBytes);
+            totalReplacements += replaceAllOccurrences(binaryData, searchManufacturerCodeLE, reverse4Bytes(manufacturerCodeBytes));
             totalReplacements += replaceAllOccurrences(binaryData, searchPlugTypeHex, plugTypeBytes);
             
             _DBG("Binary patching complete: " + String(totalReplacements) + " replacements");

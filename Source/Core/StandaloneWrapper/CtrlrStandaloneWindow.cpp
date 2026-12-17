@@ -7,12 +7,13 @@
 
 extern AudioProcessor* JUCE_CALLTYPE createPluginFilter();
 
-CtrlrStandaloneWindow::CtrlrStandaloneWindow (const String& title, const Colour& backgroundColour)
-	:	DocumentWindow (title, backgroundColour, DocumentWindow::allButtons, true),
+CtrlrStandaloneWindow::CtrlrStandaloneWindow (const String& title, const Colour& backgroundColour, bool _persistUserState)
+	:	DocumentWindow (title, backgroundColour, DocumentWindow::allButtons, _persistUserState),
 		ctrlrProcessor(nullptr),
 		filter(nullptr),
 		appProperties(nullptr),
-        restoreState(true)
+        restoreState(true),
+        persistUserState(_persistUserState)
 {
 	filter = createPluginFilter();
 	setTitleBarButtonsRequired (DocumentWindow::allButtons, false);
@@ -47,18 +48,21 @@ CtrlrStandaloneWindow::CtrlrStandaloneWindow (const String& title, const Colour&
         if (appProperties != nullptr)
         {
             _DBG("appProperties != nullptr");
-            std::unique_ptr<XmlElement> xml(appProperties->getUserSettings()->getXmlValue(CTRLR_PROPERTIES_FILTER_STATE));
-            
-            if (xml != nullptr)
+            if (persistUserState)
             {
-                _DBG("xml != nullptr");
-                ctrlrProcessor->setStateInformation (xml.get());
+                std::unique_ptr<XmlElement> xml(appProperties->getUserSettings()->getXmlValue(CTRLR_PROPERTIES_FILTER_STATE));
+
+                if (xml != nullptr)
+                {
+                    _DBG("xml != nullptr");
+                    ctrlrProcessor->setStateInformation (xml.get());
+                }
             }
 
             AudioProcessorEditor *editor = ctrlrProcessor->createEditorIfNeeded();
             setName (ctrlrProcessor->getManager().getInstanceName());
 
-            if (appProperties->getUserSettings()->getValue(CTRLR_PROPERTIES_WINDOW_STATE,"") != "")
+            if (persistUserState && appProperties->getUserSettings()->getValue(CTRLR_PROPERTIES_WINDOW_STATE,"") != "")
             {
                 _DBG("CTRLR_PROPERTIES_WINDOW_STATE != null");
                 restoreWindowStateFromString (appProperties->getUserSettings()->getValue(CTRLR_PROPERTIES_WINDOW_STATE));
@@ -91,13 +95,22 @@ CtrlrStandaloneWindow::CtrlrStandaloneWindow (const String& title, const Colour&
        
     vpResizable = ed.getProperty(Ids::uiViewPortResizable, true);
     vpEnableFixedAspectRatio = ed.getProperty(Ids::uiViewPortEnableFixedAspectRatio, false);
-    
-    vpOsFrameTop = getPeer()->getFrameSize().getTop(); // OS Native Title Bar Height
-    vpOsFrameBtm = getPeer()->getFrameSize().getBottom(); // OS Native Window Border Bottom thickness
-    vpOsFrameLeft = getPeer()->getFrameSize().getLeft(); // OS Native Window Border Left thickness
-    vpOsFrameRight = getPeer()->getFrameSize().getRight(); // OS Native Window Border Right thickness
-    vpOsWindowWidth = getPeer()->getBounds().getWidth(); // OS Native Window Height incl borders
-    vpOsWindowHeight = getPeer()->getBounds().getHeight(); // OS Native Window Height incl borders
+
+    if (auto *peer = getPeer())
+    {
+        vpOsFrameTop = peer->getFrameSize().getTop(); // OS Native Title Bar Height
+        vpOsFrameBtm = peer->getFrameSize().getBottom(); // OS Native Window Border Bottom thickness
+        vpOsFrameLeft = peer->getFrameSize().getLeft(); // OS Native Window Border Left thickness
+        vpOsFrameRight = peer->getFrameSize().getRight(); // OS Native Window Border Right thickness
+        vpOsWindowWidth = peer->getBounds().getWidth(); // OS Native Window Height incl borders
+        vpOsWindowHeight = peer->getBounds().getHeight(); // OS Native Window Height incl borders
+    }
+    else
+    {
+        vpOsFrameTop = vpOsFrameBtm = vpOsFrameLeft = vpOsFrameRight = 0;
+        vpOsWindowWidth = panelCanvasWidth;
+        vpOsWindowHeight = panelCanvasHeight;
+    }
     //Native Window size is stored in the OS.
     //If the APP has value off the target, it's because the same UID was used previously with different sizes & ratio
     //OR width and Height require to be set from inner content + Borders
@@ -159,14 +172,16 @@ CtrlrStandaloneWindow::CtrlrStandaloneWindow (const String& title, const Colour&
     }
     
     restoreState = false;
-    setVisible (true);
+    if (persistUserState)
+        setVisible (true);
 }
 
 CtrlrStandaloneWindow::~CtrlrStandaloneWindow()
 {
 	ctrlrProcessor->removeChangeListener(this);
     ctrlrProcessor->getManager().removeActionListener (this);
-    saveStateNow();
+    if (persistUserState)
+        saveStateNow();
     deleteFilter();
 }
 
@@ -247,7 +262,7 @@ void CtrlrStandaloneWindow::resized()
 {
 	DocumentWindow::resized();
 
-	if (appProperties != nullptr && !restoreState)
+	if (persistUserState && appProperties != nullptr && !restoreState)
 	{
 		appProperties->getUserSettings()->setValue (CTRLR_PROPERTIES_WINDOW_STATE, getWindowStateAsString());
 	}
@@ -257,7 +272,7 @@ void CtrlrStandaloneWindow::moved()
 {
 	DocumentWindow::moved();
 
-	if (appProperties != nullptr)
+	if (persistUserState && appProperties != nullptr)
 	{
 		appProperties->getUserSettings()->setValue (CTRLR_PROPERTIES_WINDOW_STATE, getWindowStateAsString());
 	}
@@ -274,4 +289,17 @@ void CtrlrStandaloneWindow::openFileFromCli(const File &file)
 	{
 		ctrlrProcessor->openFileFromCli (file);
 	}
+}
+
+void CtrlrStandaloneWindow::exportFromCli(const File &panelFile, const CtrlrExportOptions &options,
+                                          std::function<void (juce::Result)> callback)
+{
+    if (ctrlrProcessor)
+    {
+        ctrlrProcessor->exportFromCli (panelFile, options, std::move (callback));
+    }
+    else if (callback)
+    {
+        callback (Result::fail ("CtrlrProcessor is not initialized"));
+    }
 }
