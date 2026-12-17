@@ -41,6 +41,14 @@ target_compile_definitions(TestsProcessor PRIVATE $<TARGET_PROPERTY:${PROJECT_NA
 target_include_directories(TestsProcessor PRIVATE $<TARGET_PROPERTY:${PROJECT_NAME},INCLUDE_DIRECTORIES>)
 # The manual's link check looks at the files that its links to the repository name
 target_compile_definitions(TestsProcessor PRIVATE CTRLRX_REPO_DIR="${CMAKE_SOURCE_DIR}")
+if (LINUX)
+    target_include_directories(TestsProcessor PRIVATE
+        "${CMAKE_SOURCE_DIR}/JUCE/modules/juce_audio_processors_headless/format_types/VST3_SDK")
+    if (TARGET "${PROJECT_NAME}_VST3")
+        target_compile_definitions(TestsProcessor PRIVATE
+            CTRLRX_VST3_BINARY="$<TARGET_FILE:${PROJECT_NAME}_VST3>")
+    endif ()
+endif ()
 
 # JUCE 7 and later need C++17
 target_compile_features(TestsProcessor PRIVATE cxx_std_17)

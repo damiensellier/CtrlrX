@@ -1,4 +1,4 @@
-# JUCE 8.0.12 -- Linux VST3: attach ScopedRunLoop from IComponentHandler when hostContext lacks IRunLoop
+# JUCE 8.0.12 -- Linux VST3: attach ScopedRunLoop from IComponentHandler and lock MessageManager while fallback MessageThread runs
 #
 # Applies to: JUCE/modules/juce_audio_plugin_client/juce_audio_plugin_client_VST3.cpp
 # Documentation only: the change is already in the vendored JUCE tree, and CMake
@@ -6,31 +6,114 @@
 #   git diff <pristine JUCE 8.0.12> HEAD -- JUCE/modules/juce_audio_plugin_client/juce_audio_plugin_client_VST3.cpp
 # Check from the repo root:  git apply -R --check patches/juce8_vst3_component_handler_runloop.patch
 #
-# JUCE 8.0.12 queries Steinberg::Linux::IRunLoop from the factory host context
-# (IPluginFactory3::setHostContext) and from the editor's IPlugFrame. Older Linux
-# VST3 hosts such as Ardour before 8.8 (including Ardour 8.4 on Ubuntu 24.04) do
-# not expose IRunLoop on HostApplication, only on VST3PI (IComponentHandler and
-# IPlugFrame). Once the editor has been opened, EventHandler::updateCurrentMessageThread()
-# stops JUCE's internal detail::MessageThread; closing the editor then destroys
-# viewRunLoop, leaving hostRunLoops empty and the JUCE message queue unserviced so
-# timers and async callbacks stop running while the editor is closed.
+# 1. JUCE 8.0.12 queries Steinberg::Linux::IRunLoop from the factory host context
+#    (IPluginFactory3::setHostContext) and from the editor's IPlugFrame. Older Linux
+#    VST3 hosts such as Ardour before 8.8 (including Ardour 8.4 on Ubuntu 24.04) do
+#    not expose IRunLoop on HostApplication, only on VST3PI (IComponentHandler and
+#    IPlugFrame). Once the editor has been opened, EventHandler::updateCurrentMessageThread()
+#    stops JUCE's internal detail::MessageThread; closing the editor then destroys
+#    viewRunLoop, leaving hostRunLoops empty and the JUCE message queue unserviced so
+#    timers and async callbacks stop running while the editor is closed.
+#    JuceVST3EditController::setComponentHandler() attaches a ScopedRunLoop from
+#    IComponentHandler and releases it on handler replacement or terminate().
 #
-# The patch queries IRunLoop from IComponentHandler in JuceVST3EditController::setComponentHandler()
-# via JUCE's ScopedRunLoop and releases it on handler replacement or terminate().
+# 2. Whenever no host IRunLoop is attached (e.g. in ardour-vst3-scanner or before
+#    setComponentHandler / IPlugView::attached runs), JUCE services its message queue
+#    on a background detail::MessageThread while the host thread concurrently invokes
+#    JucePluginFactory::createInstance, JuceVST3EditController::{connect,setComponentState,
+#    terminate,~JuceVST3EditController}, and JuceVST3Component::{getState,setState,terminate}
+#    without locking MessageManager (unlike LockedVSTComSmartPtr on JuceVST3Component),
+#    racing with CtrlrX ValueTree listeners and Lua state. ScopedPluginMessageThreadLock
+#    acquires MessageManagerLock across those entry points whenever detail::MessageThread
+#    is running (or the caller is already on the JUCE message thread).
 #
 diff --git a/JUCE/modules/juce_audio_plugin_client/juce_audio_plugin_client_VST3.cpp b/JUCE/modules/juce_audio_plugin_client/juce_audio_plugin_client_VST3.cpp
-index c7b02c377..5ec9c49ae 100644
+index c7b02c377..c80aa1f6e 100644
 --- a/JUCE/modules/juce_audio_plugin_client/juce_audio_plugin_client_VST3.cpp
 +++ b/JUCE/modules/juce_audio_plugin_client/juce_audio_plugin_client_VST3.cpp
-@@ -898,6 +898,7 @@ public:
-             pluginInstance->removeListener (this);
+@@ -806,6 +806,22 @@ private:
+     SharedResourcePointer<EventHandler> eventHandler;
+     RunLoop runLoop;
+ };
++
++class ScopedPluginMessageThreadLock
++{
++public:
++    ScopedPluginMessageThreadLock()
++    {
++        if (MessageManager::getInstance()->isThisTheMessageThread()
++            || SharedResourcePointer<detail::MessageThread>()->isRunning())
++        {
++            mmLock.emplace();
++        }
++    }
++
++private:
++    std::optional<MessageManagerLock> mmLock;
++};
+ #else
+ struct RunLoop
+ {
+@@ -822,6 +838,8 @@ public:
+ private:
+     ScopedJuceInitialiser_GUI libraryInitialiser;
+ };
++
++struct ScopedPluginMessageThreadLock {};
+ #endif
  
-         audioProcessor = nullptr;
+ class JuceVST3Component;
+@@ -860,6 +878,12 @@ public:
+         blueCatPatchwork |= isBlueCatHost (host.get());
+     }
+ 
++    ~JuceVST3EditController() override
++    {
++        const ScopedPluginMessageThreadLock mmLock;
++        audioProcessor = nullptr;
++    }
++
+     //==============================================================================
+     inline static const FUID iid = toSteinbergUID (getVST3InterfaceId (VST3Interface::Type::controller));
+ 
+@@ -894,10 +918,16 @@ public:
+ 
+     tresult PLUGIN_API terminate() override
+     {
+-        if (auto* pluginInstance = getPluginInstance())
+-            pluginInstance->removeListener (this);
++        {
++            const ScopedPluginMessageThreadLock mmLock;
+ 
+-        audioProcessor = nullptr;
++            if (auto* pluginInstance = getPluginInstance())
++                pluginInstance->removeListener (this);
++
++            audioProcessor = nullptr;
++        }
++
 +        componentHandlerRunLoop.reset();
  
          return EditController::terminate();
      }
-@@ -1423,11 +1424,26 @@ public:
+@@ -1195,6 +1225,7 @@ public:
+     {
+         // As an IEditController member, the host should only call this from the message thread.
+         assertHostMessageThread();
++        const ScopedPluginMessageThreadLock mmLock;
+ 
+         auto restartFlags = toUnderlyingType (Vst::kParamValuesChanged);
+ 
+@@ -1237,6 +1268,8 @@ public:
+ 
+     tresult PLUGIN_API connect (IConnectionPoint* other) override
+     {
++        const ScopedPluginMessageThreadLock mmLock;
++
+         if (other != nullptr && audioProcessor == nullptr)
+         {
+             auto result = ComponentBase::connect (other);
+@@ -1423,11 +1456,26 @@ public:
  
      tresult PLUGIN_API setComponentHandler (Vst::IComponentHandler* handler) override
      {
@@ -57,7 +140,7 @@ index c7b02c377..5ec9c49ae 100644
          if (audioProcessor != nullptr)
          {
              if (auto* extensions = audioProcessor->get()->getVST3ClientExtensions())
-@@ -1599,6 +1615,7 @@ private:
+@@ -1599,6 +1647,7 @@ private:
  
      //==============================================================================
      ScopedRunLoop scopedRunLoop;
@@ -65,3 +148,36 @@ index c7b02c377..5ec9c49ae 100644
      VSTComSmartPtr<JuceAudioProcessor> audioProcessor;
  
      struct MidiController
+@@ -2751,6 +2800,7 @@ public:
+ 
+     tresult PLUGIN_API terminate() override
+     {
++        const ScopedPluginMessageThreadLock mmLock;
+         getPluginInstance().releaseResources();
+         return kResultTrue;
+     }
+@@ -3039,6 +3089,7 @@ public:
+         // The VST3 spec requires that this function is called from the UI thread.
+         // If this assertion fires, your host is misbehaving!
+         assertHostMessageThread();
++        const ScopedPluginMessageThreadLock mmLock;
+ 
+         if (state == nullptr)
+             return kInvalidArgument;
+@@ -3083,6 +3134,8 @@ public:
+ 
+     tresult PLUGIN_API getState (IBStream* state) override
+     {
++       const ScopedPluginMessageThreadLock mmLock;
++
+        if (state == nullptr)
+            return kInvalidArgument;
+ 
+@@ -4109,6 +4162,7 @@ public:
+                                                   void** obj) override
+     {
+         const ScopedRunLoop scope { runLoop };
++        const ScopedPluginMessageThreadLock mmLock;
+         return JucePluginFactoryBase::createInstance (cid, sourceIid, obj);
+     }
+ 
