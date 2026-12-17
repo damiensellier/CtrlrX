@@ -9,6 +9,7 @@
 #include "CtrlrMacros.h"
 #include "CtrlrLog.h"
 
+#include <atomic>
 #include <fstream> // Added v5.6.33. Required for vst3 logger
 
 class CtrlrLog;
@@ -159,6 +160,8 @@ class CtrlrProcessor : public AudioProcessor, public ChangeBroadcaster
 		int numExportedParameters;          // snapshotted in the constructor; see getNumParameters()
 		int computeExportedParameterCount() const;
 		MidiMessageCollector midiCollector;
+        std::atomic<int> currentProgram{0};        // Added v8.0.100
+        std::atomic<int> pendingProgramChange{-1}; // Added v8.0.100: host program waiting to be injected as MIDI
 		Array <PanelProcessorReference,CriticalSection> panelProcessors;
 		Array <CtrlrParameterFromHost,CriticalSection> parameterUpdates;
 		bool	thruHostToHost,
