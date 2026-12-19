@@ -42,10 +42,13 @@ CtrlrToggleButton::CtrlrToggleButton (CtrlrModulator &owner)
     }
     else
     {
-        setProperty (Ids::uiButtonTextColourOn, (String)LookAndFeel::findColour(ToggleButton::textColourId).toString()); // Text colour
-        setProperty (Ids::uiButtonColourOff, (String)LookAndFeel::findColour(ToggleButton::textColourId).withAlpha(0.7f).toString()); // V2 specific Colour
-        setProperty (Ids::uiToggleButtonFocusOutline, (String)LookAndFeel::findColour(ToggleButton::tickDisabledColourId).withAlpha(0.5f).toString()); // Tick colour
-        setProperty (Ids::uiToggleButtontickColour, (String)LookAndFeel::findColour(ToggleButton::tickColourId).toString()); // Tick colour
+        // Updated v8.0.100. The panel's colours. LookAndFeel::findColour() read the toggle's own
+        // LookAndFeel_V4 base, which has JUCE's Dark scheme whatever the panel uses.
+        const LookAndFeel &panelLookAndFeel = owner.getOwnerPanel().getEditor()->getLookAndFeel();
+        setProperty (Ids::uiButtonTextColourOn, (String)panelLookAndFeel.findColour(ToggleButton::textColourId).toString()); // Text colour
+        setProperty (Ids::uiButtonColourOff, (String)panelLookAndFeel.findColour(ToggleButton::textColourId).withAlpha(0.7f).toString()); // V2 specific Colour
+        setProperty (Ids::uiToggleButtonFocusOutline, (String)panelLookAndFeel.findColour(ToggleButton::tickDisabledColourId).withAlpha(0.5f).toString()); // Tick colour
+        setProperty (Ids::uiToggleButtontickColour, (String)panelLookAndFeel.findColour(ToggleButton::tickColourId).toString()); // Tick colour
     }
     setSize (88, 48);
 }
@@ -238,7 +241,10 @@ void CtrlrToggleButton::resetLookAndFeelOverrides()
 {
     if (restoreStateInProgress == false) // To prevent the props lines position stacking up to top and keep their original position
     {
-        setProperty (Ids::componentLabelColour, (String)LookAndFeel::findColour(Label::textColourId).toString());
+        // The colours of the LookAndFeel the toggle uses (its own, or the panel's
+        // for Default), not of its LookAndFeel_V4 base (JUCE's Dark scheme)
+        const LookAndFeel &lookAndFeel = getLookAndFeel();
+        setProperty (Ids::componentLabelColour, (String)lookAndFeel.findColour(Label::textColourId).toString());
 
         if (getProperty(Ids::uiButtonLookAndFeel) == "V4 Light") // Because V4 Light scheme returns white on white colours
         {
@@ -249,10 +255,10 @@ void CtrlrToggleButton::resetLookAndFeelOverrides()
         }
         else
         {
-            setProperty (Ids::uiButtonTextColourOn, (String)LookAndFeel::findColour(ToggleButton::textColourId).toString()); // Text colour
-            setProperty (Ids::uiButtonColourOff, (String)LookAndFeel::findColour(ToggleButton::textColourId).withAlpha(0.7f).toString()); // V2 specific Colour
-            setProperty (Ids::uiToggleButtonFocusOutline, (String)LookAndFeel::findColour(ToggleButton::tickDisabledColourId).withAlpha(0.5f).toString()); // Tick colour
-            setProperty (Ids::uiToggleButtontickColour, (String)LookAndFeel::findColour(ToggleButton::tickColourId).toString()); // Tick colour
+            setProperty (Ids::uiButtonTextColourOn, (String)lookAndFeel.findColour(ToggleButton::textColourId).toString()); // Text colour
+            setProperty (Ids::uiButtonColourOff, (String)lookAndFeel.findColour(ToggleButton::textColourId).withAlpha(0.7f).toString()); // V2 specific Colour
+            setProperty (Ids::uiToggleButtonFocusOutline, (String)lookAndFeel.findColour(ToggleButton::tickDisabledColourId).withAlpha(0.5f).toString()); // Tick colour
+            setProperty (Ids::uiToggleButtontickColour, (String)lookAndFeel.findColour(ToggleButton::tickColourId).toString()); // Tick colour
         }
 		
         updatePropertiesPanel(); // Refreshes property pane

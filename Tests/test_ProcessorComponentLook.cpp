@@ -1,16 +1,20 @@
 #include "test_ProcessorFixture.h"
 
 #include "CtrlrComponents/CtrlrComponent.h"
+#include "CtrlrIDs.h"
+#include "CtrlrInlineUtilitiesGUI.h"
 #include "CtrlrManager.h"
 #include "CtrlrModulator/CtrlrModulator.h"
 #include "CtrlrPanel.h"
+#include "CtrlrPanel/CtrlrPanelEditor.h"
 
 #include <iostream>
 #include <vector>
 
 /**
- * The look of the panel components: the LookAndFeel each component makes for itself.
+ * The look of the panel components.
  *
+ * ComponentLookAndFeel: the LookAndFeel each component makes for itself.
  * A component makes a LookAndFeel when its ui*LookAndFeel property names one (V1..V4 and the V4
  * schemes), and the slider and button constructors make one for V1..V3 panels. Each must be
  * deleted when the component gets another one, and when the component is deleted.
@@ -18,9 +22,16 @@
  * The tests see a deletion through a WeakReference. JUCE's ~LookAndFeel asserts once for each
  * reference still held (juce_LookAndFeel.cpp:80), so those tests show that assertion by design.
  *
+ * ToggleColours: the colour properties a uiToggleButton writes for a LookAndFeel.
+ *
  * Fixture fixture_component_lookandfeel.panel: one modulator per component type (V4 Light panel,
  * no MIDI devices). A test that needs another panel LookAndFeel loads a copy with it.
  */
+
+namespace juce
+{
+inline void PrintTo (const Colour& c, std::ostream* os) { *os << c.toDisplayString (true); }
+} // namespace juce
 
 namespace
 {
@@ -45,7 +56,7 @@ const ComponentCase componentCases[] = {
 };
 } // namespace
 
-class ComponentLookAndFeel : public ProcessorInstance, public ::testing::WithParamInterface<ComponentCase>
+class ComponentLookFixture : public ProcessorInstance
 {
 protected:
     CtrlrPanel* panel = nullptr;
@@ -69,6 +80,8 @@ protected:
         else
         {
             const auto fixture = juce::File::getCurrentWorkingDirectory().getChildFile ("fixtures/fixture_component_lookandfeel.panel");
+            if (panelCopy != juce::File())
+                panelCopy.deleteFile();
             panelCopy = juce::File::createTempFile (".panel");
             ASSERT_TRUE (panelCopy.replaceWithText (fixture.loadFileAsString().replace (
                 "uiPanelLookAndFeel=\"V4 Light\"", "uiPanelLookAndFeel=\"" + panelLookAndFeel + "\"")));
@@ -77,11 +90,20 @@ protected:
         }
         ASSERT_NE (panel, nullptr);
         ASSERT_NE (panel->getEditor(), nullptr);
-        ASSERT_NE (component(), nullptr);
         juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
     }
 
-    CtrlrComponent* component() { return panel->getModulator (GetParam().modulator)->getComponent(); }
+    CtrlrComponent* comp (const char* name)
+    {
+        auto* m = panel->getModulator (name);
+        return m != nullptr ? m->getComponent() : nullptr;
+    }
+};
+
+class ComponentLookAndFeel : public ComponentLookFixture, public ::testing::WithParamInterface<ComponentCase>
+{
+protected:
+    CtrlrComponent* component() { return comp (GetParam().modulator); }
 
     // The LookAndFeel the component set on itself; nullptr when it uses its parent's.
     juce::LookAndFeel* ownLookAndFeel()
@@ -103,6 +125,7 @@ protected:
 TEST_P (ComponentLookAndFeel, replaced_lookandfeel_is_deleted)
 {
     load();
+    ASSERT_NE (component(), nullptr);
 
     std::vector<juce::WeakReference<juce::LookAndFeel>> made;
     for (const char* name : { "V2", "V3", "V4 Dark", "V4 Midnight", "Default" })
@@ -127,6 +150,7 @@ TEST_P (ComponentLookAndFeel, replaced_lookandfeel_is_deleted)
 TEST_P (ComponentLookAndFeel, lookandfeel_made_for_a_v3_panel_is_deleted)
 {
     load ("V3");
+    ASSERT_NE (component(), nullptr);
 
     juce::WeakReference<juce::LookAndFeel> first (ownLookAndFeel());
     setComponentLookAndFeel ("V2");
@@ -140,6 +164,7 @@ TEST_P (ComponentLookAndFeel, lookandfeel_made_for_a_v3_panel_is_deleted)
 TEST_P (ComponentLookAndFeel, closing_the_panel_deletes_the_lookandfeel)
 {
     load();
+    ASSERT_NE (component(), nullptr);
     setComponentLookAndFeel ("V2");
     juce::WeakReference<juce::LookAndFeel> made (ownLookAndFeel());
     ASSERT_NE (made.get(), nullptr);
@@ -160,6 +185,7 @@ TEST_P (ComponentLookAndFeel, closing_the_panel_deletes_the_lookandfeel)
 TEST_P (ComponentLookAndFeel, lookandfeel_changes_and_close_hold_no_reference)
 {
     load ("V3");
+    ASSERT_NE (component(), nullptr);
     for (int round = 0; round < 2; round++)
         for (const char* name : { "V2", "V3", "V4 Dark", "Default", "V4 Light" })
             setComponentLookAndFeel (name);
@@ -172,3 +198,79 @@ TEST_P (ComponentLookAndFeel, lookandfeel_changes_and_close_hold_no_reference)
 
 INSTANTIATE_TEST_SUITE_P (AllComponents, ComponentLookAndFeel, ::testing::ValuesIn (componentCases),
                           [] (const ::testing::TestParamInfo<ComponentCase>& info) { return std::string (info.param.uiType); });
+
+//==============================================================================
+// uiToggleButton colours
+
+namespace
+{
+// The four colour properties of a uiToggleButton, as its constructor and
+// resetLookAndFeelOverrides() derive them from a LookAndFeel.
+void expectToggleColours (CtrlrComponent* toggle, const juce::LookAndFeel& lnf, bool withLabel)
+{
+    auto prop = [toggle] (const juce::Identifier& id) { return juce::Colour::fromString (toggle->getProperty (id).toString()); };
+    const auto text = lnf.findColour (juce::ToggleButton::textColourId);
+
+    EXPECT_EQ (prop (Ids::uiButtonTextColourOn), text);
+    EXPECT_EQ (prop (Ids::uiButtonColourOff), text.withAlpha (0.7f));
+    EXPECT_EQ (prop (Ids::uiToggleButtonFocusOutline), lnf.findColour (juce::ToggleButton::tickDisabledColourId).withAlpha (0.5f));
+    EXPECT_EQ (prop (Ids::uiToggleButtontickColour), lnf.findColour (juce::ToggleButton::tickColourId));
+    if (withLabel)
+        EXPECT_EQ (prop (Ids::componentLabelColour), lnf.findColour (juce::Label::textColourId));
+}
+} // namespace
+
+class ToggleColours : public ComponentLookFixture, public ::testing::WithParamInterface<const char*>
+{
+};
+
+/**
+ * Choosing a LookAndFeel for the toggle (uiButtonLookAndFeel) writes that LookAndFeel's colours
+ * into its colour properties. V4 Light is left out: it has fixed colours on purpose (its scheme
+ * gives white on white).
+ */
+TEST_P (ToggleColours, choosing_a_lookandfeel_takes_its_colours)
+{
+    load ("V4 Midnight");
+    auto* toggle = comp ("tg");
+    ASSERT_NE (toggle, nullptr);
+    toggle->setProperty (Ids::uiToggleButtontickColour, "ff00aa00");
+
+    toggle->setProperty (Ids::uiButtonLookAndFeel, GetParam());
+
+    std::unique_ptr<juce::LookAndFeel> chosen (gui::createLookAndFeelFromDescription (GetParam(), juce::var()));
+    expectToggleColours (toggle, *chosen, true);
+}
+
+INSTANTIATE_TEST_SUITE_P (Themes, ToggleColours,
+                          ::testing::Values ("V4 Grey", "V4 Dark", "V4 Midnight", "V4 JetBlack", "V3", "V2"),
+                          [] (const ::testing::TestParamInfo<const char*>& info) {
+                              return juce::String (info.param).replaceCharacter (' ', '_').toStdString();
+                          });
+
+/** Default (no own LookAndFeel) takes the panel's colours. */
+TEST_F (ComponentLookFixture, toggle_default_lookandfeel_takes_the_panel_colours)
+{
+    load ("V4 Midnight");
+    auto* toggle = comp ("tg");
+    ASSERT_NE (toggle, nullptr);
+
+    toggle->setProperty (Ids::uiButtonLookAndFeel, "V2");
+    toggle->setProperty (Ids::uiButtonLookAndFeel, "Default");
+
+    expectToggleColours (toggle, panel->getEditor()->getLookAndFeel(), true);
+}
+
+/** A toggle made in a V4 panel other than Light takes that panel's colours. */
+TEST_F (ComponentLookFixture, new_toggle_takes_the_colours_of_its_v4_panel)
+{
+    for (const char* scheme : { "V4 Midnight", "V4 Grey" })
+    {
+        SCOPED_TRACE (scheme);
+        load (scheme);
+        auto* toggle = comp ("tg");
+        ASSERT_NE (toggle, nullptr);
+        std::unique_ptr<juce::LookAndFeel> theme (gui::createLookAndFeelFromDescription (scheme, juce::var()));
+        expectToggleColours (toggle, *theme, false);
+    }
+}
