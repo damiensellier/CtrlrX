@@ -274,3 +274,123 @@ TEST_F (ComponentLookFixture, new_toggle_takes_the_colours_of_its_v4_panel)
         expectToggleColours (toggle, *theme, false);
     }
 }
+
+//==============================================================================
+// Inc/dec button colours of uiSlider and uiFixedSlider (uiSliderIncDecButtonColour,
+// uiSliderIncDecTextColour) in the IncDecButtons style, per panel LookAndFeel
+
+namespace
+{
+const juce::Colour green (0xff00aa00);
+const juce::Colour red (0xffaa0000);
+
+juce::String hex (juce::Colour c) { return c.toDisplayString (true).toLowerCase(); }
+
+juce::Colour themeColour (const juce::String& description, int colourId)
+{
+    std::unique_ptr<juce::LookAndFeel> lnf (gui::createLookAndFeelFromDescription (description, juce::var()));
+    return lnf->findColour (colourId);
+}
+
+// A theme other than the panel's, for the slider's own LookAndFeel.
+juce::String otherTheme (const juce::String& panelLookAndFeel)
+{
+    return panelLookAndFeel == "V4 Midnight" ? "V4 Grey" : "V4 Midnight";
+}
+} // namespace
+
+class IncDecColours : public ComponentLookFixture,
+                      public ::testing::WithParamInterface<std::tuple<const char*, const char*>>
+{
+protected:
+    // "V3 + Default": a V3 panel whose slider has the Default LookAndFeel (no own LookAndFeel).
+    juce::String panelLookAndFeel() const { return juce::String (std::get<0> (GetParam())).upToFirstOccurrenceOf (" + ", false, false); }
+    bool sliderDefault() const { return juce::String (std::get<0> (GetParam())).endsWith (" + Default"); }
+    const char* slider() const { return std::get<1> (GetParam()); }
+
+    void loadIncDec()
+    {
+        load (panelLookAndFeel());
+        ASSERT_NE (comp (slider()), nullptr);
+        if (sliderDefault())
+            comp (slider())->setProperty (Ids::uiSliderLookAndFeel, "Default");
+        comp (slider())->setProperty (Ids::uiSliderStyle, "IncDecButtons");
+    }
+
+    juce::TextButton* incButton()
+    {
+        juce::Array<juce::TextButton*> buttons;
+        for (auto* child : comp (slider())->getChildren())
+            for (auto* grandChild : child->getChildren())
+                if (auto* b = dynamic_cast<juce::TextButton*> (grandChild))
+                    buttons.add (b);
+        for (auto* b : buttons)
+            if (b->getButtonText() == "+")
+                return b;
+        return nullptr;
+    }
+
+    // Saves the panel tree and loads it as a new panel, which becomes `panel`.
+    void saveAndReload()
+    {
+        const auto saved = juce::File::createTempFile (".panel");
+        ASSERT_TRUE (saved.replaceWithText (panel->getPanelTree().toXmlString()));
+        processor->openFileFromCli (saved);
+        panel = processor->getManager().getPanel (processor->getManager().getNumPanels() - 1);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+        saved.deleteFile();
+    }
+};
+
+/** Setting the two colour properties colours the buttons. */
+TEST_P (IncDecColours, colour_properties_colour_the_buttons)
+{
+    loadIncDec();
+    comp (slider())->setProperty (Ids::uiSliderIncDecButtonColour, hex (green));
+    comp (slider())->setProperty (Ids::uiSliderIncDecTextColour, hex (red));
+
+    auto* b = incButton();
+    ASSERT_NE (b, nullptr);
+    EXPECT_EQ (b->findColour (juce::TextButton::buttonColourId), green);
+    EXPECT_EQ (b->findColour (juce::TextButton::textColourOffId), red);
+}
+
+/** Choosing the slider's own LookAndFeel resets the button colour to that theme's. */
+TEST_P (IncDecColours, choosing_the_slider_lookandfeel_resets_the_colours_to_its_theme)
+{
+    loadIncDec();
+    const auto theme = otherTheme (panelLookAndFeel());
+    comp (slider())->setProperty (Ids::uiSliderIncDecButtonColour, hex (green));
+
+    comp (slider())->setProperty (Ids::uiSliderLookAndFeel, theme);
+
+    const auto expected = themeColour (theme, juce::TextButton::buttonColourId);
+    EXPECT_EQ (juce::Colour::fromString (comp (slider())->getProperty (Ids::uiSliderIncDecButtonColour).toString()), expected);
+    auto* b = incButton();
+    ASSERT_NE (b, nullptr);
+    EXPECT_EQ (b->findColour (juce::TextButton::buttonColourId), expected);
+}
+
+/** A saved and reloaded panel keeps the colours. */
+TEST_P (IncDecColours, save_and_reload_keep_the_colours)
+{
+    loadIncDec();
+    comp (slider())->setProperty (Ids::uiSliderIncDecButtonColour, hex (green));
+    comp (slider())->setProperty (Ids::uiSliderIncDecTextColour, hex (red));
+
+    saveAndReload();
+
+    auto* b = incButton();
+    ASSERT_NE (b, nullptr);
+    EXPECT_EQ (b->findColour (juce::TextButton::buttonColourId), green);
+    EXPECT_EQ (b->findColour (juce::TextButton::textColourOffId), red);
+}
+
+INSTANTIATE_TEST_SUITE_P (PanelLookAndFeels, IncDecColours,
+                          ::testing::Combine (::testing::Values ("V4 Light", "V4 Midnight", "V3", "V2", "V3 + Default"),
+                                              ::testing::Values ("sl", "fs")),
+                          [] (const auto& info) {
+                              return (juce::String (std::get<0> (info.param)).replace (" + ", "_").replaceCharacter (' ', '_') + "_"
+                                      + (juce::String (std::get<1> (info.param)) == "sl" ? "uiSlider" : "uiFixedSlider"))
+                                  .toStdString();
+                          });

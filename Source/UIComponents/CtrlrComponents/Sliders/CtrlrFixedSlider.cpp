@@ -293,9 +293,10 @@ void CtrlrFixedSlider::valueTreePropertyChanged (ValueTree &treeWhosePropertyHas
         }
         else
         {
-            //ctrlrSlider->setLookAndFeel (nullptr); // Warning, it resets the LnF on loading
-            //ctrlrSlider->setLookAndFeel (&lfV4); // V5.6.28+
+            ctrlrSlider->setLookAndFeel (nullptr); // Warning, it resets the LnF on loading. Uncommented v8.0.100, as in CtrlrSlider (v5.6.32): the inc/dec colours did nothing under V4
+            ctrlrSlider->setLookAndFeel (&lfV4); // V5.6.28+
         }
+        ctrlrSlider->lookAndFeelChanged();
     }
     else if (property == Ids::uiSliderVelocityMode
         || property == Ids::uiSliderVelocityModeKeyTrigger
