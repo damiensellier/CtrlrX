@@ -156,7 +156,7 @@ void CtrlrToggleButton::valueTreePropertyChanged (ValueTree &treeWhosePropertyHa
     else if (property == Ids::uiButtonLookAndFeel)
     {
         String LookAndFeelType = getProperty(property);
-        setLookAndFeel(CtrlrToggleButton::getLookAndFeelFromComponentProperty(LookAndFeelType)); // Updates the current component LookAndFeel
+        setOwnLookAndFeel(CtrlrToggleButton::getLookAndFeelFromComponentProperty(LookAndFeelType)); // Updates the current component LookAndFeel
         
         updatingLookAndFeel = true; // Set guard flag
 

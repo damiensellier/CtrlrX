@@ -118,6 +118,7 @@ class CtrlrComponent : public Component,
         void setCustomLookAndFeel (const luabind::object &customLookAndFeel);
         void setCustomLookAndFeel (LookAndFeelBase *customLookAndFeel);
         virtual void customLookAndFeelChanged(LookAndFeelBase *customLookAndFeel = nullptr) = 0;
+        void setOwnLookAndFeel (LookAndFeel *newLookAndFeel);
         bool isInternal();
         void triggerBubbleHelp(const MouseEvent& e, int requiredTrigger);
         std::unique_ptr<BubbleMessageComponent> bubbleMessage;
@@ -147,6 +148,7 @@ class CtrlrComponent : public Component,
         friend class WeakReference<CtrlrComponent>;
         std::unique_ptr<GlowEffect> glowEffect;
         std::unique_ptr<DropShadowEffect> shadowEffect;
+        std::unique_ptr<LookAndFeel> ownLookAndFeel; // made by setOwnLookAndFeel(), used while it is the component's LookAndFeel
         WeakReference <CtrlrLuaMethod> mouseMoveCbk, mouseDownCbk, mouseUpCbk, mouseDragCbk, mouseDoubleClickCbk, mouseEnterCbk, mouseExitCbk;
     
 

@@ -33,19 +33,19 @@ CtrlrButton::CtrlrButton (CtrlrModulator &owner)
     
     if (LegacyMode || panelLnF == "V3") // Added v5.6.34. Not really good because it will create a new LnF but won't destroy it so it will lead to memory leaks
     {
-        setLookAndFeel(new LookAndFeel_V3());
+        setOwnLookAndFeel(new LookAndFeel_V3());
         setProperty(Ids::uiButtonLookAndFeel, "V3");
     }
     
     else if (panelLnF == "V2") // Added v5.6.34. Not really good because it will create a new LnF but won't destroy it so it will lead to memory leaks
     {
-        setLookAndFeel(new LookAndFeel_V2());
+        setOwnLookAndFeel(new LookAndFeel_V2());
         setProperty(Ids::uiButtonLookAndFeel, "V2");
     }
     
     else if (panelLnF == "V1") // Added v5.6.34. Not really good because it will create a new LnF but won't destroy it so it will lead to memory leaks
     {
-        setLookAndFeel(new LookAndFeel_V1());
+        setOwnLookAndFeel(new LookAndFeel_V1());
         setProperty(Ids::uiButtonLookAndFeel, "V1");
     }
     
@@ -224,7 +224,7 @@ void CtrlrButton::valueTreePropertyChanged (ValueTree &treeWhosePropertyHasChang
         updatingLookAndFeel = true; // Set guard flag
         
         String LookAndFeelType = getProperty(property);
-        setLookAndFeel(CtrlrButton::getLookAndFeelFromComponentProperty(LookAndFeelType)); // Updates the current component LookAndFeel
+        setOwnLookAndFeel(CtrlrButton::getLookAndFeelFromComponentProperty(LookAndFeelType)); // Updates the current component LookAndFeel
         
         CtrlrButton::resetLookAndFeelOverrides(); // Retrieves LookAndFeel colours from selected ColourScheme
         

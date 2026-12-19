@@ -165,7 +165,7 @@ void CtrlrFixedImageSlider::valueTreePropertyChanged (ValueTree &treeWhoseProper
         updatingLookAndFeel = true; // Set guard flag
         
         String LookAndFeelType = getProperty(property);
-        setLookAndFeel(getLookAndFeelFromComponentProperty(LookAndFeelType)); // Updates the current component LookAndFeel
+        setOwnLookAndFeel(getLookAndFeelFromComponentProperty(LookAndFeelType)); // Updates the current component LookAndFeel
         
         resetLookAndFeelOverrides(); // Retrieves LookAndFeel colours from selected ColourScheme
 		
