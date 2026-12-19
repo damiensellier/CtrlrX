@@ -729,3 +729,131 @@ TEST_F (ComponentLookFixture, combo_search_popup_opens_again_on_the_second_click
         EXPECT_EQ (openCallOutBox(), nullptr);
     }
 }
+
+//==============================================================================
+// uiCombo multi-column popups (uiComboMenuMaxColumns, uiComboMenuBoundToPanel,
+// uiComboMenuDirection, uiComboMenuMaxWidth), John Goodland and francoisuk
+
+class ComboColumns : public ComponentLookFixture
+{
+protected:
+    CtrlrComponent* cb = nullptr;
+    juce::ComboBox* box = nullptr;
+    juce::Label* label = nullptr;
+
+    void loadCombo()
+    {
+        load();
+        cb = comp ("cb");
+        ASSERT_NE (cb, nullptr);
+        juce::Array<juce::ComboBox*> boxes;
+        findAll (*cb, boxes);
+        ASSERT_FALSE (boxes.isEmpty());
+        box = boxes.getFirst();
+        juce::Array<juce::Label*> labels;
+        findAll (*box, labels);
+        ASSERT_FALSE (labels.isEmpty());
+        label = labels.getFirst();
+    }
+
+    juce::PopupMenu::Options options() { return box->getLookAndFeel().getOptionsForComboBoxPopupMenu (*box, *label); }
+
+    // Opens the search popup by a click and returns its result list.
+    juce::ListBox* openSearch()
+    {
+        cb->setProperty (Ids::uiComboSearch, true);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (400);
+        clickAtCentre (*cb);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+        auto* callOut = openCallOutBox();
+        if (callOut == nullptr)
+            return nullptr;
+        juce::Array<juce::ListBox*> lists;
+        findAll (*callOut, lists);
+        return lists.isEmpty() ? nullptr : lists.getFirst();
+    }
+
+    juce::Component* searchPanel (juce::ListBox& list) { return list.getParentComponent(); }
+};
+
+/** A combo writes the four properties, and their defaults give JUCE's own popup: old panels don't change. */
+TEST_F (ComboColumns, defaults_give_todays_popup)
+{
+    loadCombo();
+    for (const auto& id : { Ids::uiComboMenuMaxColumns, Ids::uiComboMenuBoundToPanel, Ids::uiComboMenuDirection, Ids::uiComboMenuMaxWidth })
+        EXPECT_TRUE (cb->getObjectTree().hasProperty (id)) << id.toString();
+
+    juce::LookAndFeel_V4 juce;
+    const auto expected = juce.getOptionsForComboBoxPopupMenu (*box, *label);
+    const auto actual = options();
+    EXPECT_EQ (actual.getMaximumNumColumns(), expected.getMaximumNumColumns());
+    EXPECT_EQ (actual.getMinimumNumColumns(), expected.getMinimumNumColumns());
+    EXPECT_EQ (actual.getParentComponent(), nullptr);
+    EXPECT_EQ (actual.getPreferredPopupDirection(), expected.getPreferredPopupDirection());
+    EXPECT_EQ (actual.getMinimumWidth(), expected.getMinimumWidth());
+    EXPECT_EQ (actual.getTargetComponent(), box);
+    EXPECT_EQ (actual.getStandardItemHeight(), expected.getStandardItemHeight());
+}
+
+/** Each property reaches the popup's options. */
+TEST_F (ComboColumns, properties_reach_the_popup)
+{
+    loadCombo();
+    cb->setProperty (Ids::uiComboMenuMaxColumns, 3);
+    EXPECT_EQ (options().getMaximumNumColumns(), 3);
+
+    cb->setProperty (Ids::uiComboMenuBoundToPanel, true);
+    EXPECT_EQ (options().getParentComponent(), panel->getEditor());
+
+    cb->setProperty (Ids::uiComboMenuDirection, "Upwards");
+    EXPECT_EQ (options().getPreferredPopupDirection(), juce::PopupMenu::Options::PopupDirection::upwards);
+    cb->setProperty (Ids::uiComboMenuDirection, "Downwards");
+    EXPECT_EQ (options().getPreferredPopupDirection(), juce::PopupMenu::Options::PopupDirection::downwards);
+
+    cb->setProperty (Ids::uiComboMenuMaxWidth, 80);
+    int width = 0, height = 0;
+    box->getLookAndFeel().getIdealPopupMenuItemSize (juce::String::repeatedString ("long item text ", 10), false, 20, width, height);
+    EXPECT_LE (width, 80);
+}
+
+/** The search popup shows its matches in the same number of columns, and keeps to the width cap. */
+TEST_F (ComboColumns, search_popup_has_the_columns_and_the_width_cap)
+{
+    loadCombo();
+    cb->setProperty (Ids::uiComboMenuMaxColumns, 3);
+    auto* list = openSearch();
+    ASSERT_NE (list, nullptr);
+    EXPECT_EQ (list->getModel()->getNumRows(), 3) << "8 items in 3 columns";
+    EXPECT_EQ (searchPanel (*list)->getWidth(), juce::jmax (220, box->getWidth()) * 3);
+    openCallOutBox()->dismiss();
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
+
+    cb->setProperty (Ids::uiComboMenuMaxWidth, 300);
+    list = openSearch();
+    ASSERT_NE (list, nullptr);
+    EXPECT_EQ (searchPanel (*list)->getWidth(), 300);
+    openCallOutBox()->dismiss();
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
+}
+
+/** The search lists the items that contain the text, and only on no such item the fuzzy matches. */
+TEST_F (ComboColumns, search_prefers_items_that_contain_the_text)
+{
+    loadCombo();
+    cb->setProperty (Ids::uiComboContent, "035: Bass\n35\n135\nBrass");
+    auto* list = openSearch();
+    ASSERT_NE (list, nullptr);
+    juce::Array<juce::TextEditor*> editors;
+    findAll (*searchPanel (*list), editors);
+    ASSERT_FALSE (editors.isEmpty());
+
+    editors.getFirst()->setText ("bass", juce::sendNotification);
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (50); // TextEditor tells its listeners asynchronously
+    EXPECT_EQ (list->getModel()->getNumRows(), 1) << "only \"035: Bass\" contains \"bass\"";
+
+    editors.getFirst()->setText ("brss", juce::sendNotification);
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (50); // TextEditor tells its listeners asynchronously
+    EXPECT_GE (list->getModel()->getNumRows(), 1) << "a typo still finds \"Brass\"";
+    openCallOutBox()->dismiss();
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
+}

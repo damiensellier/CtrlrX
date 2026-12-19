@@ -54,6 +54,11 @@ public:
 
 			void fillLabelTextEditorBackground (Graphics& g, TextEditor& editor);
 			Font getLabelFont (Label& label);
+			PopupMenu::Options getOptionsForComboBoxPopupMenu (ComboBox &box, Label &label) override;
+			void getIdealPopupMenuItemSize (const String &text, bool isSeparator, int standardMenuItemHeight,
+			                                int &idealWidth, int &idealHeight) override;
+			void getIdealPopupMenuItemSizeWithOptions (const String &text, bool isSeparator, int standardMenuItemHeight,
+			                                           int &idealWidth, int &idealHeight, const PopupMenu::Options &options) override;
 		
 		private:
 			CtrlrCombo &owner;
@@ -106,6 +111,7 @@ public:
 
 			void refreshMatches();
 			void commitRow(int row);
+			void commitMatch(int matchIndex);
 			void closePopup();
 
 			CtrlrCombo &owner;
@@ -118,6 +124,7 @@ public:
 				double score;
 			};
 			std::vector<Match> matches;
+			int columns = 1; // uiComboMenuMaxColumns: the matches fill each row from left to right
 
 			JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(FuzzySearchPanel)
 	};
