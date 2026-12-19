@@ -144,8 +144,10 @@ void CtrlrSlider::sliderValueChanged (Slider* sliderThatWasMoved)
 {
     if (sliderThatWasMoved == &ctrlrSlider)
     {
-        if ((bool)owner.getOwnerPanel().getEditor()->getProperty(Ids::uiPanelEditMode) == true)
-            return;
+        // Removed v8.0.100. A uiSlider in edit mode works as in run mode, like the other three sliders (#342):
+        // no path brings a value back here, and the check left the knob at a value the modulator didn't have
+        // if ((bool)owner.getOwnerPanel().getEditor()->getProperty(Ids::uiPanelEditMode) == true)
+        //     return;
 
         setComponentValue (ctrlrSlider.getValue(), true);
     }

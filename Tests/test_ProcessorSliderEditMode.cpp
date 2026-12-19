@@ -17,9 +17,10 @@
  * Sliders in edit mode: what a user's gesture does while the host and the device send values for
  * the same modulator.
  *
- * CtrlrSlider::sliderValueChanged() returns early in edit mode; the other three sliders don't. The
- * guard is meant to keep the sliders inert in edit mode, so that the property pane, the host values
- * and the device MIDI input can't run into loops. These tests drive each slider type the way a
+ * Until v8.0.100 CtrlrSlider::sliderValueChanged() returned early in edit mode (the other three
+ * sliders didn't), to keep uiSlider inert there, so that the property pane, the host values and the
+ * device MIDI input couldn't run into loops. These tests showed no such loop with the check, without
+ * it, or with it on all four sliders, and the check was removed (#342). They drive each slider type the way a
  * mouse drag does (Slider::setValue with sendNotificationSync), with host automation
  * (setParameter) and device input (the mock, also as a loopback device that sends every message
  * back), and count the method calls, the device sends and the host notifications.
@@ -195,10 +196,11 @@ TEST_P (SliderEditMode, run_mode_gesture_runs_method_and_sends_once)
 }
 
 /**
- * Edit mode, today: uiSlider ignores the gesture (no method, no MIDI, no host), but its knob has
- * moved, so it shows a value the modulator doesn't have. The other three behave as in run mode.
+ * Edit mode: a drag works as in run mode, on all four sliders: the method runs once, the value is
+ * sent once and the host is told once, and knob and modulator agree. (uiSlider ignored the drag
+ * until v8.0.100, while its knob moved.)
  */
-TEST_P (SliderEditMode, edit_mode_gesture_today)
+TEST_P (SliderEditMode, edit_mode_gesture_runs_method_and_sends_once)
 {
     loadFixture();
     ASSERT_NE (slider(), nullptr);
@@ -209,22 +211,11 @@ TEST_P (SliderEditMode, edit_mode_gesture_today)
     settle();
     report ("edit mode, one gesture");
 
-    if (juce::String (param().uiType) == "uiSlider")
-    {
-        EXPECT_EQ (calls(), 0);
-        EXPECT_EQ (sendsOfOwnCc(), 0);
-        EXPECT_EQ (host.count (param().vstIndex), 0);
-        EXPECT_EQ (mod()->getModulatorValue(), 0.0);
-        EXPECT_EQ (slider()->getValue(), 5.0) << "the knob moved although the modulator didn't";
-    }
-    else
-    {
-        EXPECT_EQ (calls(), 1);
-        EXPECT_EQ (sendsOfOwnCc(), 1);
-        EXPECT_EQ (host.count (param().vstIndex), 1);
-        EXPECT_EQ (mod()->getModulatorValue(), 5.0);
-        EXPECT_EQ (slider()->getValue(), 5.0);
-    }
+    EXPECT_EQ (calls(), 1);
+    EXPECT_EQ (sendsOfOwnCc(), 1);
+    EXPECT_EQ (host.count (param().vstIndex), 1);
+    EXPECT_EQ (mod()->getModulatorValue(), 5.0);
+    EXPECT_EQ (slider()->getValue(), 5.0);
 }
 
 /** Edit mode empties the MIDI input comparator: device input doesn't reach the modulator. */
