@@ -660,3 +660,72 @@ TEST_F (ComponentLookFixture, tabs_current_tab_property_selects_the_tab_and_runs
     EXPECT_EQ (luaInt ("_tabCalls"), callsAfterLoad + 1) << "the method did not run exactly once";
     EXPECT_EQ (luaInt ("_lastTab"), 1);
 }
+
+//==============================================================================
+// uiCombo fuzzy search (uiComboSearch): the search popup on each click
+
+namespace
+{
+// A left click at the centre of `target`, delivered to the component that gets it there.
+juce::Component* clickAtCentre (juce::Component& target)
+{
+    const auto centre = target.getLocalBounds().getCentre();
+    juce::Component* hit = target.getComponentAt (centre);
+    if (hit == nullptr)
+        return nullptr;
+
+    const auto local = hit->getLocalPoint (&target, centre).toFloat();
+    const auto now = juce::Time::getCurrentTime();
+    const juce::MouseEvent e (juce::Desktop::getInstance().getMainMouseSource(), local,
+                              juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier),
+                              juce::MouseInputSource::defaultPressure, juce::MouseInputSource::defaultOrientation,
+                              juce::MouseInputSource::defaultRotation, juce::MouseInputSource::defaultTiltX,
+                              juce::MouseInputSource::defaultTiltY, hit, hit, now, local, now, 1, false);
+    hit->mouseDown (e);
+    hit->mouseUp (e.withNewPosition (local));
+    return hit;
+}
+
+juce::CallOutBox* openCallOutBox()
+{
+    for (int i = 0; i < juce::Desktop::getInstance().getNumComponents(); ++i)
+        if (auto* box = dynamic_cast<juce::CallOutBox*> (juce::Desktop::getInstance().getComponent (i)))
+            return box;
+    return nullptr;
+}
+} // namespace
+
+/**
+ * A combo with fuzzy search opens the search popup on every click, not only the first: after the
+ * search popup was dismissed, the next click goes to the search again and not to the combo's own
+ * list. (John Goodland's line lost this and fixed it in 03edbd1f2.)
+ */
+TEST_F (ComponentLookFixture, combo_search_popup_opens_again_on_the_second_click)
+{
+    load();
+    auto* cb = comp ("cb");
+    ASSERT_NE (cb, nullptr);
+    juce::Array<juce::ComboBox*> boxes;
+    findAll (*cb, boxes);
+    ASSERT_FALSE (boxes.isEmpty());
+    auto* list = boxes.getFirst();
+
+    cb->setProperty (Ids::uiComboSearch, true);
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (400); // the combo's 250 ms timer
+
+    for (int click = 1; click <= 2; ++click)
+    {
+        SCOPED_TRACE ("click " + juce::String (click));
+        auto* hit = clickAtCentre (*cb);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+
+        EXPECT_EQ (hit, cb) << "the click went to the combo's own list";
+        EXPECT_FALSE (list->isPopupActive()) << "the combo's own list opened";
+        auto* box = openCallOutBox();
+        ASSERT_NE (box, nullptr) << "no search popup";
+
+        box->dismiss(); // a click elsewhere
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
+        EXPECT_EQ (openCallOutBox(), nullptr);
+    }
+}
