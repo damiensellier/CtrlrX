@@ -2,6 +2,9 @@
 #include "CtrlrInlineUtilitiesGUI.h"
 #include <chrono>
 #include <thread>
+#if JUCE_LINUX
+#include <elf.h>
+#endif
 
 TEST_F(ProcessorInstance, basic_processor_properties)
 {
@@ -198,3 +201,69 @@ TEST_F(ProcessorInstance, audio_processing_clears_audio_buffer)
         ASSERT_DOUBLE_EQ(buffer.getSample(1, i), 0.0f);
     }
 }
+
+#if JUCE_LINUX
+// CtrlrX builds with JUCE_WEB_BROWSER=0 (and JUCE itself loads browser deps via dlopen only when
+// enabled). Linking GTK3 / WebKit2GTK / JavaScriptCoreGTK into CtrlrX.so pulls in system GLib /
+// GObject symbols that clash with hosts bundling their own GLib (such as Ardour and Mixbus).
+TEST(LinuxBinaryLinkage, vst3_does_not_link_gtk_or_webkit)
+{
+#ifndef CTRLRX_VST3_BINARY
+    GTEST_SKIP() << "CtrlrX_VST3 target is not enabled";
+#else
+    const juce::File vst3So(CTRLRX_VST3_BINARY);
+    if (!vst3So.existsAsFile())
+    {
+#ifdef CI
+        FAIL() << "Built VST3 binary missing in CI: " << vst3So.getFullPathName().toStdString();
+#else
+        GTEST_SKIP() << "Build CtrlrX_VST3 to run this test (" << vst3So.getFullPathName().toStdString() << ")";
+#endif
+    }
+
+    juce::MemoryBlock elf;
+    ASSERT_TRUE(vst3So.loadFileAsData(elf));
+    ASSERT_GT(elf.getSize(), sizeof(Elf64_Ehdr));
+
+    const auto* base = static_cast<const uint8_t*>(elf.getData());
+    const auto* ehdr = reinterpret_cast<const Elf64_Ehdr*>(base);
+    ASSERT_EQ(std::memcmp(ehdr->e_ident, ELFMAG, SELFMAG), 0);
+    ASSERT_EQ(ehdr->e_ident[EI_CLASS], ELFCLASS64);
+
+    ASSERT_LE(ehdr->e_shoff + static_cast<size_t>(ehdr->e_shnum) * sizeof(Elf64_Shdr), elf.getSize());
+    const auto* shdrs = reinterpret_cast<const Elf64_Shdr*>(base + ehdr->e_shoff);
+
+    std::vector<std::string> needed;
+    for (uint16_t i = 0; i < ehdr->e_shnum; ++i)
+    {
+        if (shdrs[i].sh_type != SHT_DYNAMIC || shdrs[i].sh_link >= ehdr->e_shnum)
+            continue;
+        const auto& dynSec = shdrs[i];
+        const auto& strSec = shdrs[dynSec.sh_link];
+        ASSERT_LE(dynSec.sh_offset + dynSec.sh_size, elf.getSize());
+        ASSERT_LE(strSec.sh_offset + strSec.sh_size, elf.getSize());
+
+        const auto* dyns = reinterpret_cast<const Elf64_Dyn*>(base + dynSec.sh_offset);
+        const size_t count = dynSec.sh_size / sizeof(Elf64_Dyn);
+        const auto* strtab = reinterpret_cast<const char*>(base + strSec.sh_offset);
+
+        for (size_t d = 0; d < count; ++d)
+        {
+            if (dyns[d].d_tag == DT_NULL)
+                break;
+            if (dyns[d].d_tag == DT_NEEDED && dyns[d].d_un.d_val < strSec.sh_size)
+                needed.emplace_back(strtab + dyns[d].d_un.d_val);
+        }
+    }
+
+    ASSERT_FALSE(needed.empty()) << "No DT_NEEDED entries found in " << vst3So.getFullPathName().toStdString();
+    for (const auto& lib : needed)
+    {
+        EXPECT_EQ(lib.find("gtk"), std::string::npos) << "Unexpected GTK dependency: " << lib;
+        EXPECT_EQ(lib.find("webkit"), std::string::npos) << "Unexpected WebKit dependency: " << lib;
+        EXPECT_EQ(lib.find("javascriptcore"), std::string::npos) << "Unexpected JavaScriptCore dependency: " << lib;
+        EXPECT_EQ(lib.find("glib-2.0"), std::string::npos) << "Unexpected GLib dependency: " << lib;
+    }
+#endif
+}
+#endif
