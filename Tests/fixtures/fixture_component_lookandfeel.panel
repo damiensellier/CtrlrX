@@ -3,6 +3,7 @@
   <uiWindowManager />
   <luaManager>
     <luaManagerMethods>
+      <luaMethod luaMethodName="tabChanged" luaMethodCode="tabChanged = function(mod, tabIndex)&#10;&#09;_tabCalls = (_tabCalls or 0) + 1&#10;&#09;_lastTab = tabIndex&#10;end" luaMethodLinkedProperty="" luaMethodSource="0" uuid="00000000000000000000000000000041" luaMethodValid="1" />
     </luaManagerMethods>
   </luaManager>
   <panelResources />
@@ -64,5 +65,13 @@
           midiMessageSysExFormula="" midiMessageLatchAndStream="0" />
     <component componentLayerUid="2a4cf744000000008504000000000000" componentVisibleName="gr" componentVisibility="1"
                uiType="uiGroup" componentRectangle="346 126 100 90" />
+  </modulator>
+  <modulator modulatorVstExported="0" name="tb" modulatorMin="0.0" modulatorMax="1.0" modulatorValue="0.0">
+    <component componentLayerUid="2a4cf744000000008504000000000000" componentVisibleName="tb" componentVisibility="1"
+               uiType="uiTabs" componentRectangle="16 240 300 160" uiTabsCurrentTabChanged="tabChanged"
+               uiTabsDepth="24">
+      <uiTabsTab uiTabsTabIndex="0" uiTabsTabName="One" uiTabsTabBackgroundColour="ff808080" />
+      <uiTabsTab uiTabsTabIndex="1" uiTabsTabName="Two" uiTabsTabBackgroundColour="ff808080" />
+    </component>
   </modulator>
 </panel>

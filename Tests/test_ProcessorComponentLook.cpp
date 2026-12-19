@@ -1,4 +1,4 @@
-#include "test_ProcessorFixture.h"
+#include "test_ProcessorLuaFixture.h" // test_ProcessorFixture.h and the Lua headers
 
 #include "CtrlrComponents/CtrlrComponent.h"
 #include "CtrlrIDs.h"
@@ -567,4 +567,96 @@ TEST_F (ComponentLookFixture, radio_style_renames_the_colour_rows)
 
     panel = nullptr;
     appEditor.reset();
+}
+
+//==============================================================================
+// uiTabs: the tab text colours, and the current tab set through its property
+
+namespace
+{
+// Pixels of `area` whose colour is close to `hue` (one channel high, the other two low): the
+// tab text is drawn with alpha 0.8 over the tab's grey background.
+int countNear (const juce::Image& image, juce::Rectangle<int> area, juce::Colour hue)
+{
+    int n = 0;
+    for (int y = area.getY(); y < area.getBottom(); ++y)
+        for (int x = area.getX(); x < area.getRight(); ++x)
+        {
+            const auto c = image.getPixelAt (x, y);
+            const auto near = [] (int channel, int want) { return want > 128 ? channel > 140 : channel < 90; };
+            if (near (c.getRed(), hue.getRed()) && near (c.getGreen(), hue.getGreen()) && near (c.getBlue(), hue.getBlue()))
+                ++n;
+        }
+    return n;
+}
+} // namespace
+
+class TabsLook : public ComponentLookFixture, public ::testing::WithParamInterface<const char*>
+{
+protected:
+    juce::TabbedComponent* tabs()
+    {
+        juce::Array<juce::TabbedComponent*> found;
+        findAll (*comp ("tb"), found);
+        return found.isEmpty() ? nullptr : found.getFirst();
+    }
+};
+
+/** uiTabsFrontTabTextColour colours the front tab's text, uiTabsTextTabColour the others'. */
+TEST_P (TabsLook, text_colour_properties_colour_the_tab_text)
+{
+    load (GetParam());
+    ASSERT_NE (comp ("tb"), nullptr);
+    ASSERT_NE (tabs(), nullptr);
+    ASSERT_EQ (tabs()->getNumTabs(), 2);
+    tabs()->setCurrentTabIndex (0, false);
+
+    const juce::Colour front (0xffcc0000), other (0xff00cc00);
+    comp ("tb")->setProperty (Ids::uiTabsFrontTabTextColour, hex (front));
+    comp ("tb")->setProperty (Ids::uiTabsTextTabColour, hex (other));
+
+    auto& bar = tabs()->getTabbedButtonBar();
+    const auto shot = bar.createComponentSnapshot (bar.getLocalBounds(), true, 1.0f);
+    const auto frontArea = bar.getTabButton (0)->getBounds();
+    const auto otherArea = bar.getTabButton (1)->getBounds();
+
+    EXPECT_GT (countNear (shot, frontArea, front), 5) << "front tab text not in uiTabsFrontTabTextColour";
+    EXPECT_GT (countNear (shot, otherArea, other), 5) << "tab text not in uiTabsTextTabColour";
+    EXPECT_EQ (countNear (shot, frontArea, other), 0);
+}
+
+INSTANTIATE_TEST_SUITE_P (PanelLookAndFeels, TabsLook, ::testing::Values ("V4 Light", "V4 Midnight", "V2"),
+                          [] (const ::testing::TestParamInfo<const char*>& info) {
+                              return juce::String (info.param).replaceCharacter (' ', '_').toStdString();
+                          });
+
+/**
+ * Setting uiTabsCurrentTab (from Lua or the property pane) selects that tab and runs the
+ * "current tab changed" method once, with the tab's index.
+ */
+TEST_F (ComponentLookFixture, tabs_current_tab_property_selects_the_tab_and_runs_the_method)
+{
+    load();
+    auto* tb = comp ("tb");
+    ASSERT_NE (tb, nullptr);
+    juce::Array<juce::TabbedComponent*> found;
+    findAll (*tb, found);
+    ASSERT_FALSE (found.isEmpty());
+
+    lua_State* L = panel->getCtrlrLuaManager().getLuaState();
+    auto luaInt = [L] (const char* name) {
+        lua_getglobal (L, name);
+        const int v = lua_isnumber (L, -1) ? (int) lua_tonumber (L, -1) : -1;
+        lua_pop (L, 1);
+        return v;
+    };
+    // The load makes the first tab current, which runs the method once with 0 (as on 5.6.37).
+    const int callsAfterLoad = juce::jmax (0, luaInt ("_tabCalls"));
+
+    tb->setProperty (Ids::uiTabsCurrentTab, 1);
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+
+    EXPECT_EQ (found.getFirst()->getCurrentTabIndex(), 1);
+    EXPECT_EQ (luaInt ("_tabCalls"), callsAfterLoad + 1) << "the method did not run exactly once";
+    EXPECT_EQ (luaInt ("_lastTab"), 1);
 }

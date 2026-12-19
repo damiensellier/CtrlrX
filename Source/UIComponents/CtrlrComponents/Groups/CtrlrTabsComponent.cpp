@@ -340,10 +340,14 @@ void CtrlrTabsComponent::valueTreePropertyChanged (ValueTree &treeWhosePropertyH
 		ctrlrTabs->setColour ( TabbedComponent::backgroundColourId, VAR2COLOUR(getProperty(Ids::uiTabsOutlineGlobalColour)) );
 		ctrlrTabs->setColour ( TabbedComponent::outlineColourId, VAR2COLOUR(getProperty(Ids::uiTabsOutlineGlobalBackgroundColour)) );
 
-		ctrlrTabs->setColour ( TabbedButtonBar::tabOutlineColourId, VAR2COLOUR(getProperty(Ids::uiTabsOutlineTabColour)) );
-		ctrlrTabs->setColour ( TabbedButtonBar::tabTextColourId, VAR2COLOUR(getProperty(Ids::uiTabsTextTabColour)) );
-		ctrlrTabs->setColour ( TabbedButtonBar::frontOutlineColourId, VAR2COLOUR(getProperty(Ids::uiTabsFrontTabOutlineColour)) );
-		ctrlrTabs->setColour ( TabbedButtonBar::frontTextColourId, VAR2COLOUR(getProperty(Ids::uiTabsFrontTabTextColour)) );
+		// Updated v8.0.100. The tab colours go on the TabbedButtonBar (John Goodland, v8.45): set on the
+		// TabbedComponent they never reached the tab buttons, so the text had the fallback colour
+		auto &bar = ctrlrTabs->getTabbedButtonBar();
+		bar.setColour ( TabbedButtonBar::tabOutlineColourId, VAR2COLOUR(getProperty(Ids::uiTabsOutlineTabColour)) );
+		bar.setColour ( TabbedButtonBar::tabTextColourId, VAR2COLOUR(getProperty(Ids::uiTabsTextTabColour)) );
+		bar.setColour ( TabbedButtonBar::frontOutlineColourId, VAR2COLOUR(getProperty(Ids::uiTabsFrontTabOutlineColour)) );
+		bar.setColour ( TabbedButtonBar::frontTextColourId, VAR2COLOUR(getProperty(Ids::uiTabsFrontTabTextColour)) );
+		bar.sendLookAndFeelChange();
 
 		repaint();
 	}
