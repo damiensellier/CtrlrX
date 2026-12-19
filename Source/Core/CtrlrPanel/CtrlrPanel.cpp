@@ -13,6 +13,7 @@
 #include "JuceClasses/LMemoryBlock.h"
 #include "CtrlrMIDI/CtrlrMIDISettingsDialog.h"
 #include "CtrlrComponents/CtrlrComponent.h"
+#include "CtrlrComponents/Buttons/CtrlrToggleButton.h"
 #include "CtrlrInlineUtilitiesGUI.h"
 
 CtrlrPanel::CtrlrPanel(CtrlrManager &_owner)
@@ -1655,6 +1656,14 @@ void CtrlrPanel::modulatorValueChanged(CtrlrModulator *m)
 	}
 
 	listeners.call (&CtrlrPanel::Listener::modulatorChanged, m);
+}
+
+LookAndFeel &CtrlrPanel::getRadioButtonLookAndFeel()
+{
+	if (radioButtonLookAndFeel == nullptr)
+		radioButtonLookAndFeel = std::make_unique<CtrlrRadioButtonLookAndFeel>();
+
+	return (*radioButtonLookAndFeel);
 }
 
 /** Radio group stuff

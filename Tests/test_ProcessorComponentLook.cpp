@@ -6,7 +6,10 @@
 #include "CtrlrManager.h"
 #include "CtrlrModulator/CtrlrModulator.h"
 #include "CtrlrPanel.h"
+#include "CtrlrApplicationWindow/CtrlrEditor.h"
+#include "CtrlrPanel/CtrlrPanelComponentProperties.h"
 #include "CtrlrPanel/CtrlrPanelEditor.h"
+#include "CtrlrPropertyEditors/CtrlrPropertyComponent.h"
 
 #include <iostream>
 #include <vector>
@@ -394,3 +397,174 @@ INSTANTIATE_TEST_SUITE_P (PanelLookAndFeels, IncDecColours,
                                       + (juce::String (std::get<1> (info.param)) == "sl" ? "uiSlider" : "uiFixedSlider"))
                                   .toStdString();
                           });
+
+//==============================================================================
+// Radio style of uiToggleButton (uiButtonIsRadioButton), per panel LookAndFeel
+
+namespace
+{
+int countPixels (const juce::Image& image, juce::Colour colour)
+{
+    int n = 0;
+    for (int y = 0; y < image.getHeight(); ++y)
+        for (int x = 0; x < image.getWidth(); ++x)
+            if (image.getPixelAt (x, y).getARGB() == colour.getARGB())
+                ++n;
+    return n;
+}
+
+template <typename T> void findAll (juce::Component& parent, juce::Array<T*>& found)
+{
+    for (auto* child : parent.getChildren())
+    {
+        if (auto* t = dynamic_cast<T*> (child))
+            found.add (t);
+        findAll<T> (*child, found);
+    }
+}
+} // namespace
+
+class RadioStyle : public ComponentLookFixture, public ::testing::WithParamInterface<const char*>
+{
+protected:
+    CtrlrComponent* toggle() { return comp ("tg"); }
+
+    juce::ToggleButton* button()
+    {
+        juce::Array<juce::ToggleButton*> found;
+        findAll (*toggle(), found);
+        return found.isEmpty() ? nullptr : found.getFirst();
+    }
+
+    void loadRadio()
+    {
+        load (GetParam());
+        ASSERT_NE (toggle(), nullptr);
+        ASSERT_NE (button(), nullptr);
+        toggle()->setProperty (Ids::uiButtonIsRadioButton, true);
+    }
+
+    int greenPixelsWhenOn()
+    {
+        button()->setToggleState (true, juce::dontSendNotification);
+        return countPixels (button()->createComponentSnapshot (button()->getLocalBounds(), true, 1.0f), green);
+    }
+};
+
+/** Off by default: a toggle writes the property as false, and draws its check box. */
+TEST_P (RadioStyle, off_by_default)
+{
+    load (GetParam());
+    ASSERT_NE (toggle(), nullptr);
+    ASSERT_TRUE (toggle()->getObjectTree().hasProperty (Ids::uiButtonIsRadioButton));
+    EXPECT_FALSE ((bool) toggle()->getProperty (Ids::uiButtonIsRadioButton));
+    EXPECT_EQ (&button()->getLookAndFeel(), &toggle()->getLookAndFeel());
+}
+
+/** The radio circle and dot are drawn in the toggle's tick colour property. */
+TEST_P (RadioStyle, draws_with_the_toggle_colour_properties)
+{
+    loadRadio();
+    toggle()->setProperty (Ids::uiToggleButtontickColour, hex (green));
+
+    EXPECT_EQ (button()->findColour (juce::ToggleButton::tickColourId), green);
+    EXPECT_NE (&button()->getLookAndFeel(), &toggle()->getLookAndFeel()) << "no radio LookAndFeel";
+    EXPECT_GT (greenPixelsWhenOn(), 10) << "the radio dot is not drawn in the tick colour";
+}
+
+/** Choosing the toggle's LookAndFeel keeps the radio style and takes that theme's colours. */
+TEST_P (RadioStyle, choosing_the_toggle_lookandfeel_keeps_the_style_and_takes_its_colours)
+{
+    loadRadio();
+    toggle()->setProperty (Ids::uiToggleButtontickColour, hex (green));
+    auto* radio = &button()->getLookAndFeel();
+    const auto theme = otherTheme (GetParam());
+
+    toggle()->setProperty (Ids::uiButtonLookAndFeel, theme);
+
+    EXPECT_EQ (&button()->getLookAndFeel(), radio) << "the radio style was lost";
+    const auto expected = themeColour (theme, juce::ToggleButton::tickColourId);
+    EXPECT_EQ (juce::Colour::fromString (toggle()->getProperty (Ids::uiToggleButtontickColour).toString()), expected);
+    EXPECT_EQ (button()->findColour (juce::ToggleButton::tickColourId), expected);
+}
+
+/** Save and reload keep the radio style and its colours. */
+TEST_P (RadioStyle, save_and_reload_keep_the_style_and_colours)
+{
+    loadRadio();
+    toggle()->setProperty (Ids::uiToggleButtontickColour, hex (green));
+
+    const auto saved = juce::File::createTempFile (".panel");
+    ASSERT_TRUE (saved.replaceWithText (panel->getPanelTree().toXmlString()));
+    processor->openFileFromCli (saved);
+    panel = processor->getManager().getPanel (processor->getManager().getNumPanels() - 1);
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+    saved.deleteFile();
+
+    ASSERT_NE (toggle(), nullptr);
+    EXPECT_TRUE ((bool) toggle()->getProperty (Ids::uiButtonIsRadioButton));
+    EXPECT_NE (&button()->getLookAndFeel(), &toggle()->getLookAndFeel()) << "no radio LookAndFeel";
+    EXPECT_GT (greenPixelsWhenOn(), 10);
+}
+
+/** Switching the style off draws the check box again, with the toggle's LookAndFeel. */
+TEST_P (RadioStyle, switching_off_draws_the_check_box_again)
+{
+    loadRadio();
+    toggle()->setProperty (Ids::uiButtonLookAndFeel, "V2");
+    toggle()->setProperty (Ids::uiButtonIsRadioButton, false);
+
+    EXPECT_EQ (&button()->getLookAndFeel(), &toggle()->getLookAndFeel());
+}
+
+INSTANTIATE_TEST_SUITE_P (PanelLookAndFeels, RadioStyle, ::testing::Values ("V4 Light", "V4 Midnight", "V3", "V2"),
+                          [] (const ::testing::TestParamInfo<const char*>& info) {
+                              return juce::String (info.param).replaceCharacter (' ', '_').toStdString();
+                          });
+
+/**
+ * In the radio style the property pane names the four colour rows after what they colour, and
+ * names them as before when the style is switched off.
+ */
+TEST_F (ComponentLookFixture, radio_style_renames_the_colour_rows)
+{
+    std::unique_ptr<CtrlrEditor> appEditor (dynamic_cast<CtrlrEditor*> (processor->createEditor()));
+    ASSERT_NE (appEditor, nullptr);
+    load();
+    auto* toggle = comp ("tg");
+    ASSERT_NE (toggle, nullptr);
+
+    auto labels = [&] {
+        panel->getEditor()->getSelection()->deselectAll();
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+        panel->getEditor()->getSelection()->selectOnly (toggle);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+        juce::StringPairArray result;
+        juce::Array<CtrlrPanelComponentProperties*> panes;
+        findAll (*panel->getEditor(), panes);
+        juce::Array<CtrlrPropertyComponent*> rows;
+        for (auto* pane : panes)
+            findAll (*pane, rows);
+        for (auto* r : rows)
+            result.set (r->getPropertyName(), r->getVisibleText());
+        return result;
+    };
+
+    const auto before = labels();
+    ASSERT_TRUE (before.containsKey ("uiToggleButtontickColour"));
+
+    toggle->setProperty (Ids::uiButtonIsRadioButton, true);
+    const auto radio = labels();
+    EXPECT_EQ (radio["uiToggleButtontickColour"], "Radio button colour");
+    EXPECT_EQ (radio["uiButtonTextColourOn"], "Radio button text colour");
+    EXPECT_EQ (radio["uiButtonColourOff"], "Radio background colour");
+    EXPECT_EQ (radio["uiToggleButtonFocusOutline"], "Unused in radio style");
+
+    toggle->setProperty (Ids::uiButtonIsRadioButton, false);
+    const auto after = labels();
+    for (const char* id : { "uiToggleButtontickColour", "uiButtonTextColourOn", "uiButtonColourOff", "uiToggleButtonFocusOutline" })
+        EXPECT_EQ (after[id], before[id]) << id;
+
+    panel = nullptr;
+    appEditor.reset();
+}

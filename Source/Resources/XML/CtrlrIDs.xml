@@ -925,6 +925,7 @@
 
   <!-- Add new IDs here, at the end: panels save the columns of the modulator list as positions in this list -->
   <id name="ctrlrPropertyLineHighlight"   text="Highlight key property rows" type="Bool"/>
+  <id name="uiButtonIsRadioButton"        text="Radio button style" type="Bool"/>
 
   <!-- Constants used in properties -->
   <constants>

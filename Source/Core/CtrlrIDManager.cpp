@@ -150,6 +150,21 @@ PropertyComponent *CtrlrIDManager::createComponentForProperty (const Identifier 
 		values = toValueList(getValuesArray(identifierDefinition));
     }
 
+    // Added v8.0.100. In the radio style of a uiToggleButton the colour rows are named after what
+    // they colour (John Goodland, v8.41)
+    static const std::map<String, String> radioLabelOverrides = {
+        { "uiToggleButtontickColour", "Radio button colour" },
+        { "uiButtonTextColourOn", "Radio button text colour" },
+        { "uiButtonColourOff", "Radio background colour" },
+        { "uiToggleButtonFocusOutline", "Unused in radio style" } };
+
+    const auto radioLabel = radioLabelOverrides.find (propertyName.toString());
+    if (radioLabel != radioLabelOverrides.end() && (bool) propertyElement.getProperty (Ids::uiButtonIsRadioButton))
+    {
+        identifierDefinition = identifierDefinition.createCopy();
+        identifierDefinition.setProperty ("text", radioLabel->second, nullptr);
+    }
+
 	return (new CtrlrPropertyComponent (propertyName, propertyElement, identifierDefinition, panel, &choices, &values));
 }
 

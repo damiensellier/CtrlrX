@@ -486,6 +486,7 @@ namespace Ids
     
     DECLARE_ID (uiButtonLookAndFeel);
     DECLARE_ID (uiButtonLookAndFeelIsCustom);
+    DECLARE_ID (uiButtonIsRadioButton);
     DECLARE_ID (uiButtonTextColourOff);
     DECLARE_ID (uiButtonTextColourOn);
     DECLARE_ID (uiButtonTextFont);
