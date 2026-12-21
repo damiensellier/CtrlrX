@@ -394,15 +394,11 @@ protected:
         return panels;
     }
 
-    // Clicks the "x" on the tab that shows this panel. No panel has changes, so nothing is asked (a
-    // closed panel renumbers the others, which counts as a change).
+    // Clicks the "x" on the tab that shows this panel. "Save panel?" may be asked (a closed panel
+    // renumbers the others, which counts as a change): the answer is Discard. It is not the subject here.
     bool clickClose (CtrlrPanel *panel)
     {
-        for (auto *p : openPanels())
-        {
-            p->setPanelDirty (false);
-            p->setSavePoint();
-        }
+        buttonsToPress = juce::StringArray { "Discard" };
         for (int i = 0; tabs() != nullptr && i < tabs()->getNumTabs(); ++i)
         {
             if (tabs()->getTabContentComponent (i) != panel->getEditor (false))
@@ -432,11 +428,10 @@ TEST_P(PanelTabCloseButton, closes_its_own_panel_down_to_none)
 
     ASSERT_TRUE(clickClose (panels[0]));
     panels.erase (panels.begin());
-    ASSERT_EQ(openPanels(), panels) << "another panel was closed, or none";
+    ASSERT_EQ(openPanels(), panels) << "another panel was closed, or none; asked: " << askedTitles.joinIntoString (", ");
 
     ASSERT_TRUE(clickClose (panels[0]));
-    EXPECT_EQ(processor->getManager().getNumPanels(), 0) << "the last panel can't be closed";
-    EXPECT_TRUE(askedTitles.isEmpty());
+    EXPECT_EQ(processor->getManager().getNumPanels(), 0) << "the last panel can't be closed; asked: " << askedTitles.joinIntoString (", ");
 }
 
 INSTANTIATE_TEST_SUITE_P(FirstClosed, PanelTabCloseButton, ::testing::Values (0, 1, 2));
