@@ -377,6 +377,70 @@ TEST_F(CloseQuestions, an_unchanged_panel_closes_without_a_question)
     EXPECT_TRUE(askedTitles.isEmpty());
 }
 
+// The close buttons on the panel tabs. JUCE 8 tells the document panel about a new active document
+// before it removes the closed one's tab (JUCE 6: after), and not at all if another one was active.
+class PanelTabCloseButton : public CloseQuestions, public ::testing::WithParamInterface<int>
+{
+protected:
+    juce::TabbedComponent *tabs() { return processor->getManager().getCtrlrDocumentPanel().getCurrentTabbedComponent(); }
+
+    // The open panels, in the order of their tabs.
+    std::vector<CtrlrPanel*> openPanels()
+    {
+        std::vector<CtrlrPanel*> panels;
+        for (int i = 0; tabs() != nullptr && i < tabs()->getNumTabs(); ++i)
+            if (auto *editor = dynamic_cast<CtrlrPanelEditor*> (tabs()->getTabContentComponent (i)))
+                panels.push_back (&editor->getOwner());
+        return panels;
+    }
+
+    // Clicks the "x" on the tab that shows this panel. No panel has changes, so nothing is asked (a
+    // closed panel renumbers the others, which counts as a change).
+    bool clickClose (CtrlrPanel *panel)
+    {
+        for (auto *p : openPanels())
+        {
+            p->setPanelDirty (false);
+            p->setSavePoint();
+        }
+        for (int i = 0; tabs() != nullptr && i < tabs()->getNumTabs(); ++i)
+        {
+            if (tabs()->getTabContentComponent (i) != panel->getEditor (false))
+                continue;
+            auto *close = dynamic_cast<juce::Button*> (tabs()->getTabbedButtonBar().getTabButton (i)->getExtraComponent());
+            if (close == nullptr)
+                return false;
+            close->triggerClick();
+            pump();
+            return true;
+        }
+        return false;
+    }
+};
+
+// Closes one of three panels, then the other two: each click closes its own panel, down to none.
+TEST_P(PanelTabCloseButton, closes_its_own_panel_down_to_none)
+{
+    for (int i = 0; i < 3; ++i)
+        ASSERT_NE(loadPanel ("fixture_lua_values.panel"), nullptr);
+    auto panels = openPanels();
+    ASSERT_EQ(panels.size(), 3u);
+
+    ASSERT_TRUE(clickClose (panels[(size_t) GetParam()]));
+    panels.erase (panels.begin() + GetParam());
+    EXPECT_EQ(openPanels(), panels);
+
+    ASSERT_TRUE(clickClose (panels[0]));
+    panels.erase (panels.begin());
+    ASSERT_EQ(openPanels(), panels) << "another panel was closed, or none";
+
+    ASSERT_TRUE(clickClose (panels[0]));
+    EXPECT_EQ(processor->getManager().getNumPanels(), 0) << "the last panel can't be closed";
+    EXPECT_TRUE(askedTitles.isEmpty());
+}
+
+INSTANTIATE_TEST_SUITE_P(FirstClosed, PanelTabCloseButton, ::testing::Values (0, 1, 2));
+
 // The panel is deleted (by Lua, or the host) while "Save panel?" is open: no chooser, no close.
 TEST_F(CloseQuestions, panel_deleted_before_the_answer_is_left_alone)
 {
