@@ -13,6 +13,17 @@ CtrlrTabsLF::CtrlrTabsLF(CtrlrTabsComponent &_owner) : owner(_owner)
 {
 }
 
+// Sets a tab colour, or leaves it to the automatic one when the panel never chose it: the value CtrlrX
+// used to save for every uiTabs, or a transparent colour. These colours were never drawn before v8.0.100,
+// and most panels have the old values saved (grey and black text can't be read on a dark tab).
+static void setTabColourIfChosen (TabbedButtonBar &bar, const int colourId, const Colour colour, const Colour oldDefault)
+{
+    if (colour == oldDefault || colour.isTransparent())
+        bar.removeColour (colourId);
+    else
+        bar.setColour (colourId, colour);
+}
+
 int CtrlrTabsLF::getTabButtonBestWidth (int tabIndex,
                                         const String& text,
                                         int tabDepth,
@@ -343,10 +354,10 @@ void CtrlrTabsComponent::valueTreePropertyChanged (ValueTree &treeWhosePropertyH
 		// Updated v8.0.100. The tab colours go on the TabbedButtonBar (John Goodland, v8.45): set on the
 		// TabbedComponent they never reached the tab buttons, so the text had the fallback colour
 		auto &bar = ctrlrTabs->getTabbedButtonBar();
-		bar.setColour ( TabbedButtonBar::tabOutlineColourId, VAR2COLOUR(getProperty(Ids::uiTabsOutlineTabColour)) );
-		bar.setColour ( TabbedButtonBar::tabTextColourId, VAR2COLOUR(getProperty(Ids::uiTabsTextTabColour)) );
-		bar.setColour ( TabbedButtonBar::frontOutlineColourId, VAR2COLOUR(getProperty(Ids::uiTabsFrontTabOutlineColour)) );
-		bar.setColour ( TabbedButtonBar::frontTextColourId, VAR2COLOUR(getProperty(Ids::uiTabsFrontTabTextColour)) );
+		setTabColourIfChosen (bar, TabbedButtonBar::tabOutlineColourId, VAR2COLOUR(getProperty(Ids::uiTabsOutlineTabColour)), Colour (0xff303030));
+		setTabColourIfChosen (bar, TabbedButtonBar::tabTextColourId, VAR2COLOUR(getProperty(Ids::uiTabsTextTabColour)), Colour (0xff909090));
+		setTabColourIfChosen (bar, TabbedButtonBar::frontOutlineColourId, VAR2COLOUR(getProperty(Ids::uiTabsFrontTabOutlineColour)), Colours::black);
+		setTabColourIfChosen (bar, TabbedButtonBar::frontTextColourId, VAR2COLOUR(getProperty(Ids::uiTabsFrontTabTextColour)), Colours::black);
 		bar.sendLookAndFeelChange();
 
 		repaint();

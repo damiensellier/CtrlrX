@@ -625,6 +625,59 @@ TEST_P (TabsLook, text_colour_properties_colour_the_tab_text)
     EXPECT_EQ (countNear (shot, frontArea, other), 0);
 }
 
+/**
+ * The colours CtrlrX used to save for every uiTabs (grey text, black text on the front tab), and a
+ * transparent one, count as "not set": the text keeps the automatic colour that contrasts with the
+ * tab. Panels have them saved without anybody choosing them, and on a dark tab they can't be read.
+ */
+TEST_P (TabsLook, old_default_text_colours_keep_the_automatic_text_colour)
+{
+    load (GetParam());
+    ASSERT_NE (comp ("tb"), nullptr);
+    ASSERT_NE (tabs(), nullptr);
+    ASSERT_EQ (tabs()->getNumTabs(), 2);
+    tabs()->setCurrentTabIndex (0, false);
+    for (int i = 0; i < 2; ++i)
+        tabs()->setTabBackgroundColour (i, juce::Colour (0xff202020));
+
+    auto& bar = tabs()->getTabbedButtonBar();
+    const juce::Colour white (0xffffffff), red (0xffcc0000);
+    auto textPixels = [&] (int tab, juce::Colour colour) {
+        return countNear (bar.createComponentSnapshot (bar.getLocalBounds(), true, 1.0f), bar.getTabButton (tab)->getBounds(), colour);
+    };
+
+    const std::pair<const char*, const char*> notSet[] = { { "0xff000000", "0xff909090" }, { "ff000000", "ff909090" }, { "0", "0" } };
+    for (const auto& [front, other] : notSet)
+    {
+        SCOPED_TRACE (other);
+        comp ("tb")->setProperty (Ids::uiTabsFrontTabTextColour, front);
+        comp ("tb")->setProperty (Ids::uiTabsTextTabColour, other);
+        EXPECT_GT (textPixels (0, white), 5) << "front tab text can't be read";
+        EXPECT_GT (textPixels (1, white), 5) << "tab text can't be read";
+    }
+
+    // One chosen colour is drawn, the other text stays automatic
+    comp ("tb")->setProperty (Ids::uiTabsTextTabColour, hex (red));
+    EXPECT_GT (textPixels (1, red), 5);
+    EXPECT_GT (textPixels (0, white), 5);
+}
+
+/** The old default outline colours don't change the tabs either; a chosen one does. */
+TEST_P (TabsLook, old_default_outline_colours_are_not_set)
+{
+    load (GetParam());
+    ASSERT_NE (tabs(), nullptr);
+    auto& bar = tabs()->getTabbedButtonBar();
+
+    comp ("tb")->setProperty (Ids::uiTabsOutlineTabColour, "0xff303030");
+    comp ("tb")->setProperty (Ids::uiTabsFrontTabOutlineColour, "0xff000000");
+    EXPECT_FALSE (bar.isColourSpecified (juce::TabbedButtonBar::tabOutlineColourId));
+    EXPECT_FALSE (bar.isColourSpecified (juce::TabbedButtonBar::frontOutlineColourId));
+
+    comp ("tb")->setProperty (Ids::uiTabsOutlineTabColour, "ff00cc00");
+    EXPECT_EQ (bar.findColour (juce::TabbedButtonBar::tabOutlineColourId), juce::Colour (0xff00cc00));
+}
+
 INSTANTIATE_TEST_SUITE_P (PanelLookAndFeels, TabsLook, ::testing::Values ("V4 Light", "V4 Midnight", "V2"),
                           [] (const ::testing::TestParamInfo<const char*>& info) {
                               return juce::String (info.param).replaceCharacter (' ', '_').toStdString();
