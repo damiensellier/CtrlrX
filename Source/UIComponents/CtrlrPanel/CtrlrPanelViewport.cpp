@@ -2,6 +2,7 @@
 #include "CtrlrPanelViewport.h"
 #include "CtrlrPanel/CtrlrPanel.h"
 #include "CtrlrPanelEditor.h"
+#include "CtrlrViewPortOptions.h"
 #include "CtrlrManager/CtrlrManager.h"
 #include "CtrlrUtilitiesGUI.h"
 
@@ -20,7 +21,7 @@ CtrlrPanelViewport::CtrlrPanelViewport (CtrlrPanelEditor &_owner)
 	viewport->setViewedComponent (magnifier);
     
     ValueTree ed = owner.getOwner().getOwner().getInstanceTree().getChildWithName(Ids::uiPanelEditor);
-    vpScrollBarsShown = ed.getProperty(Ids::uiViewPortShowScrollBars, true);
+    vpScrollBarsShown = CtrlrViewPortOptions::fromEditorTree(ed).scrollBars;
     viewport->setScrollBarsShown(vpScrollBarsShown, vpScrollBarsShown);
     
     setSize (512, 512);

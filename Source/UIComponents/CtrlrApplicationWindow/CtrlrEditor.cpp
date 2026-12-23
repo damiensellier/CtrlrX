@@ -7,6 +7,7 @@
 #include "CtrlrPanel/CtrlrPanelEditor.h"
 #include "CtrlrPanel/CtrlrViewport.h"
 #include "CtrlrPanel/CtrlrPanelViewport.h"
+#include "CtrlrPanel/CtrlrViewPortOptions.h"
 #include "CtrlrInlineUtilitiesGUI.h"
 #include "CtrlrHelpWindow.h"
 
@@ -67,17 +68,7 @@ CtrlrEditor::CtrlrEditor (CtrlrProcessor *_ownerFilter, CtrlrManager &_owner)
         {
             ValueTree editorTree = owner.getActivePanel()->getEditor()->getPanelEditorTree();  // owner is CtrlrManager for the current class
             editorRect = VAR2RECT(owner.getProperty(Ids::ctrlrEditorBounds));
-            vpMenuBarVisible = editorTree.getProperty(Ids::uiPanelMenuBarVisible);
-            vpResizable = editorTree.getProperty(Ids::uiViewPortResizable);
-            vpEnableFixedAspectRatio = editorTree.getProperty(Ids::uiViewPortEnableFixedAspectRatio);
-            vpFixedAspectRatio = editorTree.getProperty(Ids::uiViewPortFixedAspectRatio);
-            
-            vpEnableResizableLimits = editorTree.getProperty(Ids::uiViewPortEnableResizeLimits);
-            vpMinWidth = editorTree.getProperty(Ids::uiViewPortMinWidth);
-            vpMinHeight = editorTree.getProperty(Ids::uiViewPortMinHeight);
-            vpMaxWidth = editorTree.getProperty(Ids::uiViewPortMaxWidth);
-            vpMaxHeight = editorTree.getProperty(Ids::uiViewPortMaxHeight);
-            
+
             if ((bool)owner.getActivePanel()->getEditor()->getProperty(Ids::uiPanelMenuBarVisible)) // Exp. instances get an override from uiPanelMenuBarHideOnExport
             {
                 setMenuBarVisible(true); // Enable visibility
@@ -91,36 +82,9 @@ CtrlrEditor::CtrlrEditor (CtrlrProcessor *_ownerFilter, CtrlrManager &_owner)
             
             if (!JUCEApplication::isStandaloneApp() && owner.getInstanceMode() == InstanceSingleRestricted)
             {
-                setResizable(vpResizable, true);
-                
-                //if (auto* constrainer = getConstrainer()) // According to GoodWeather, auto* returns type warning in VS.
-                if (auto constrainer = getConstrainer()) // Updated v.5.6.31. Though auto* stresses better the intent that var is a pointer.
-                {
-                    if (vpEnableFixedAspectRatio == true)
-                    {
-                        constrainer->setFixedAspectRatio(vpFixedAspectRatio);
-                        
-                        if (vpEnableResizableLimits == true)
-                        {
-                            if (vpMinWidth != 0 && vpMaxWidth != 0)
-                            {
-                                setResizeLimits(vpMinWidth, round(vpMinWidth/vpFixedAspectRatio), vpMaxWidth, round(vpMaxWidth/vpFixedAspectRatio));
-                            }
-                            else if (vpMinWidth != 0 && vpMinHeight != 0 && vpMaxWidth != 0 && vpMaxHeight != 0)
-                            {
-                                setResizeLimits(vpMinWidth, vpMinHeight, vpMaxWidth, vpMaxHeight);
-                            }
-                        }
-                        else
-                        {
-                            constrainer->setMinimumSize(editorRect.getWidth(), editorRect.getHeight());
-                        }
-                    }
-                    else if (vpEnableResizableLimits == true && vpMinWidth != 0 && vpMinHeight != 0 && vpMaxWidth != 0 && vpMaxHeight != 0)
-                    {
-                        setResizeLimits(vpMinWidth, vpMinHeight, vpMaxWidth, vpMaxHeight);
-                    }
-                }
+                // Updated v8.0.100. The rules are in CtrlrViewPortOptions, shared with the standalone window.
+                const auto options = CtrlrViewPortOptions::fromEditorTree(editorTree);
+                CtrlrViewPortOptions::apply(options.windowRules(editorRect.getWidth(), editorRect.getHeight()), *this);
             }
         }
         setBounds (editorRect);
