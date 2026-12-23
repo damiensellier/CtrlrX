@@ -20,6 +20,7 @@ CtrlrStandaloneWindow::CtrlrStandaloneWindow (const String& title, const Colour&
 	setUsingNativeTitleBar (true);
     setResizable(true, true);  // default. Set to false, false to lock, hide the corner resizer
     centreWithSize(800, 600); //set Size of the whole app with title bar included H22px and borders 2x1px
+    bool windowStateRestored = false;
     
     if (filter != 0)
 	{
@@ -63,6 +64,7 @@ CtrlrStandaloneWindow::CtrlrStandaloneWindow (const String& title, const Colour&
             {
                 _DBG("CTRLR_PROPERTIES_WINDOW_STATE != null");
                 restoreWindowStateFromString (appProperties->getUserSettings()->getValue(CTRLR_PROPERTIES_WINDOW_STATE));
+                windowStateRestored = true;
             }
             else
             {
@@ -85,16 +87,33 @@ CtrlrStandaloneWindow::CtrlrStandaloneWindow (const String& title, const Colour&
         }
     }
 
+    // The live panel's tree: restoreState() gives a panel saved without
+    // uiViewPortMode its mode, the embedded tree is the file as it was exported.
     ValueTree ed = ctrlrProcessor->getManager().getInstanceTree().getChildWithName(Ids::uiPanelEditor);
+    if (auto *panel = ctrlrProcessor->getManager().getActivePanel())
+        ed = panel->getEditor()->getPanelEditorTree();
 
     if (ctrlrProcessor->getManager().getInstanceMode() == InstanceSingleRestricted) // restricted instances check flag to be resizable
     {
         _DBG("Restricted Instance Mode");
-        // Updated v8.0.100. The plugin editor's rules (CtrlrViewPortOptions). The window's own copy
-        // added the native frame to the ratio and the limits, but the constrainer of a window with
-        // a native title bar works on the area inside the frame.
-        const auto options = CtrlrViewPortOptions::fromEditorTree(ed);
-        CtrlrViewPortOptions::apply(options.windowRules(getWidth(), getHeight()), *this);
+        // Updated v8.0.100. The start size and the rules of uiViewPortMode (CtrlrViewPortOptions), as
+        // in the plugin editor. The window's own copy added the native frame to the ratio and the
+        // limits, but the constrainer of a window with a native title bar works inside the frame.
+        const bool menuBarShown = ed.getProperty(Ids::uiPanelMenuBarVisible);
+        CtrlrManager &manager = ctrlrProcessor->getManager();
+        const int menuBarHeight = menuBarShown ? (int)manager.getProperty(Ids::ctrlrMenuBarHeight, 24) : 0;
+        const auto options = CtrlrViewPortOptions::fromEditorTree(ed, menuBarHeight);
+        std::optional<Point<int>> remembered;
+        if (windowStateRestored)
+            remembered = Point<int>(getWidth(), getHeight());
+        const auto size = options.startSize(remembered);
+
+        if (windowStateRestored)
+            setSize(size.x, size.y);
+        else
+            centreWithSize(size.x, size.y);
+
+        CtrlrViewPortOptions::apply(options.windowRules(), *this);
     }
     else
     {

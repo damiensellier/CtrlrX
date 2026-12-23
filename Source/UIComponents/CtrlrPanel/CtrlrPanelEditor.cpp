@@ -14,6 +14,7 @@
 #include "CtrlrPanel/CtrlrPanelResource.h"
 #include "CtrlrPanel/CtrlrPanelCanvas.h"
 #include "CtrlrPanel/CtrlrPanelViewport.h"
+#include "CtrlrPanel/CtrlrViewPortOptions.h"
 #include "JuceClasses/LMemoryBlock.h"
 #include "CtrlrMIDI/CtrlrMIDISettingsDialog.h"
 #include "CtrlrComponents/CtrlrComponent.h"
@@ -148,17 +149,16 @@ CtrlrPanelEditor::CtrlrPanelEditor(CtrlrPanel &_owner, CtrlrManager &_ctrlrManag
     setProperty(Ids::uiPanelViewPortSize, 800);
     setProperty(Ids::uiPanelPropertiesSize, 300);
     
-    setProperty(Ids::uiViewPortResizable, true);
-    setProperty(Ids::uiViewPortShowScrollBars, true);
-    setProperty(Ids::uiViewPortWidth, 400);
-    setProperty(Ids::uiViewPortHeight, 400);
+    // Updated v8.0.100. uiViewPortMode replaces uiViewPortResizable, uiViewPortShowScrollBars,
+    // uiViewPortEnableFixedAspectRatio and uiViewPortFixedAspectRatio (see restoreState()).
+    setProperty(Ids::uiViewPortMode, CtrlrViewPortOptions::modeToString(CtrlrViewPortOptions::Mode::Scrollable));
+    setProperty(Ids::uiViewPortWidth, 0);
+    setProperty(Ids::uiViewPortHeight, 0);
     setProperty(Ids::uiViewPortEnableResizeLimits, false);
     setProperty(Ids::uiViewPortMinWidth, 0);
     setProperty(Ids::uiViewPortMinHeight, 0);
     setProperty(Ids::uiViewPortMaxWidth, 0);
     setProperty(Ids::uiViewPortMaxHeight, 0);
-    setProperty(Ids::uiViewPortEnableFixedAspectRatio, false);
-    setProperty(Ids::uiViewPortFixedAspectRatio, 1.5);
     setProperty(Ids::uiPanelZoom, 1.0);
     
     setProperty(Ids::uiPanelViewPortBackgroundColour, (String) Component::findColour (ResizableWindow::backgroundColourId).withAlpha(0.7f).toString());  // ViewPort background color. was "transparentblack"
@@ -307,8 +307,13 @@ void CtrlrPanelEditor::resized()
     ctrlrPanelProperties->setBounds(getWidth() - 600, 32, 600, getHeight() - 32);
     spacerComponent->setBounds(getWidth(), 32, 8, getHeight() - 32);
 
-    setProperty(Ids::uiViewPortWidth, getWidth());
-    setProperty(Ids::uiViewPortHeight, getHeight());
+    // In Scrollable these are the author's start size, which CtrlrX doesn't change.
+    const auto viewPortMode = CtrlrViewPortOptions::modeFromString(getProperty(Ids::uiViewPortMode));
+    if (viewPortMode != CtrlrViewPortOptions::Mode::Scrollable)
+    {
+        setProperty(Ids::uiViewPortWidth, getWidth());
+        setProperty(Ids::uiViewPortHeight, getHeight());
+    }
 
     if (ctrlrPanelNotifier) // Added back v5.6.31
     {
@@ -316,6 +321,7 @@ void CtrlrPanelEditor::resized()
     }
      
     layoutItems();
+    applyViewPortMode();
 
     if (!getRestoreState())
     {
@@ -444,6 +450,18 @@ void CtrlrPanelEditor::restoreState(const ValueTree &savedState)
         setProperty(Ids::uiPanelLookAndFeel, "V3");
     }
 
+    // Added v8.0.100. A panel saved without uiViewPortMode gets the mode of the four properties it
+    // replaces; they stay in the file, unread, for older versions. Its uiViewPortWidth/Height were
+    // the last window size, not a start size that the author chose.
+    const ValueTree savedEditor = savedState.getChildWithName(Ids::uiPanelEditor);
+    if (!savedEditor.hasProperty(Ids::uiViewPortMode))
+    {
+        const auto mode = CtrlrViewPortOptions::migratedMode(savedEditor);
+        setProperty(Ids::uiViewPortMode, CtrlrViewPortOptions::modeToString(mode));
+        setProperty(Ids::uiViewPortWidth, 0);
+        setProperty(Ids::uiViewPortHeight, 0);
+    }
+
     getCanvas()->restoreState(savedState);
 
     if (getSelection())
@@ -518,29 +536,26 @@ void CtrlrPanelEditor::valueTreePropertyChanged(ValueTree &treeWhosePropertyHasC
             canvasHeight = getCanvas()->getHeight(); // Updated v5.6.31 by GoodWeather. Removed type double(canvasHeight)
             canvasWidth = getCanvas()->getWidth(); // Updated v5.6.31 by GoodWeather. Removed type double(canvasWidth)
             canvasAspectRatio = canvasWidth / canvasHeight; // Updated v5.6.31 by GoodWeather. Removed type double(canvasAspectRatio) = double(canvasWidth) / double(canvasHeight)
-            setProperty(Ids::uiViewPortFixedAspectRatio, canvasAspectRatio); // update canvas aspect ratio if canvas is resized
             resized();
         }
-        else if (property == Ids::uiViewPortResizable
-                 || property == Ids::uiViewPortShowScrollBars
-                 || property == Ids::uiViewPortEnableFixedAspectRatio
-                 || property == Ids::uiViewPortFixedAspectRatio
+        else if (property == Ids::uiViewPortMode
                  || property == Ids::uiViewPortEnableResizeLimits
                  || property == Ids::uiViewPortMinWidth
                  || property == Ids::uiViewPortMinHeight
                  || property == Ids::uiViewPortMaxWidth
                  || property == Ids::uiViewPortMaxHeight
-                 || property == Ids::uiViewPortShowScrollBars
                  )
         {
             resized();
         }
-        else if (property == Ids::uiViewPortWidth
-                 || property == Ids::uiViewPortHeight
-                 )
-        {
-            resized();
-        }
+        // resized() doesn't read them, and resized() writes them in Scaled and Fixed:
+        // each resize ran three times, and luaViewPortResized with it.
+        // else if (property == Ids::uiViewPortWidth
+        //          || property == Ids::uiViewPortHeight
+        //          )
+        // {
+        //     resized();
+        // }
         else if (property == Ids::uiPanelDisableCombosOnEdit)
         {
             if ((bool) getProperty(property) && getMode())
@@ -800,6 +815,21 @@ AffineTransform CtrlrPanelEditor::moveSelectionToPosition(const int newX, const 
 void CtrlrPanelEditor::initSingleInstance()
 {
     owner.setProperty(Ids::uiPanelEditMode, false);
+}
+
+// Scroll bars and, in Scaled, the zoom that fits the canvas to the panel's area.
+// Only in an exported (restricted) instance and outside edit mode: the editor of CtrlrX shows the
+// panel at its saved zoom.
+void CtrlrPanelEditor::applyViewPortMode()
+{
+    if (getMode() || owner.getCtrlrManagerOwner().getInstanceMode() != InstanceSingleRestricted)
+        return;
+
+    const auto options = CtrlrViewPortOptions::fromEditorTree(getPanelEditorTree(), 0);
+    getPanelViewport()->setScrollBarsShown(options.scrollBars());
+
+    if (options.scaled())
+        setProperty(Ids::uiPanelZoom, options.zoomFor(getWidth(), getHeight()));
 }
 
 

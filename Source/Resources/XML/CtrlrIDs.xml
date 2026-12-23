@@ -40,17 +40,17 @@
   
   <id name="uiPanelViewPortSize" 			text="Editor ViewPort width" type="Text"/>
   <id name="uiPanelPropertiesSize" 			text="Editor property pane width" type="Text"/>
-  <id name="uiViewPortWidth" 				text="ViewPort current width" type="Text"/>
-  <id name="uiViewPortHeight" 				text="ViewPort current height" type="Text"/>
-  <id name="uiViewPortResizable"            text="ViewPort is resizable on a restricted instance" type="Bool" defaults="Resizable/Locked" />
-  <id name="uiViewPortShowScrollBars"       text="ViewPort Scrollbars visibility on an exported instance" type="Bool" defaults="Visible/Hidden" />
+  <id name="uiViewPortWidth" 				text="ViewPort start width (Scrollable, 0 = panel size); current width in the other modes" type="Text"/>
+  <id name="uiViewPortHeight" 				text="ViewPort start height (Scrollable, 0 = panel size); current height in the other modes" type="Text"/>
+  <id name="uiViewPortResizable"            text="ViewPort is resizable (not used since 8.0.100, see ViewPort mode)" type="Bool" defaults="Resizable/Locked" />
+  <id name="uiViewPortShowScrollBars"       text="ViewPort scrollbars (not used since 8.0.100, see ViewPort mode)" type="Bool" defaults="Visible/Hidden" />
   <id name="uiViewPortEnableResizeLimits"   text="ViewPort resize limits enabled on an exported instance" type="Bool" defaults="Enabled/Disabled" />
   <id name="uiViewPortMinWidth"             text="ViewPort minimum width" type="Text"/>
   <id name="uiViewPortMinHeight"            text="ViewPort minimum height" type="Text"/>
   <id name="uiViewPortMaxWidth"             text="ViewPort maximum width" type="Text"/>
   <id name="uiViewPortMaxHeight"            text="ViewPort maximum height" type="Text"/>
-  <id name="uiViewPortEnableFixedAspectRatio"   text="ViewPort enable aspect ratio" type="Bool" defaults="Enabled/Disabled" />
-  <id name="uiViewPortFixedAspectRatio"     text="ViewPort fixed aspect ratio" type="Numeric" min="0" max="10" int="0.0001"/>
+  <id name="uiViewPortEnableFixedAspectRatio"   text="ViewPort enable aspect ratio (not used since 8.0.100, see ViewPort mode)" type="Bool" defaults="Enabled/Disabled" />
+  <id name="uiViewPortFixedAspectRatio"     text="ViewPort fixed aspect ratio (not used since 8.0.100, see ViewPort mode)" type="Numeric" min="0" max="10" int="0.0001"/>
   <id name="uiPanelZoom" text="Canvas zoom ratio" type="Numeric" min="0.001" max="10.00" int="0.001"/>
   
   <id name="uiPanelViewPortBackgroundColour"    text="Panel ViewPort background colour" type="Colour"/>
@@ -930,6 +930,7 @@
   <id name="uiComboMenuBoundToPanel"      text="Bind combo menu to panel bounds" type="Bool"/>
   <id name="uiComboMenuDirection"         text="Combo menu popup direction" type="VarText" defaults="Automatic,Upwards,Downwards"/>
   <id name="uiComboMenuMaxWidth"          text="Combo menu maximum width (0 = unlimited)" type="VarNumeric" defaults="0" />
+  <id name="uiViewPortMode"               text="ViewPort mode on an exported instance" type="VarText" defaults="Scrollable,Fixed,Scaled" />
 
   <!-- Constants used in properties -->
   <constants>

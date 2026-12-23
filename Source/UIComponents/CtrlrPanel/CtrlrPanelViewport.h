@@ -119,6 +119,7 @@ public:
 		CtrlrMagnifierComponent *getMagnifier()						{ return (magnifier); }
 		void setZoom (const double zoom, int anchorX, int anchorY);
 		const double getZoom ();
+		void setScrollBarsShown (const bool shown);
 		void dragKeyHeldDown (const bool isKeyDown);
 		void setCurrentEditedCanvas(const int canvasIndex);
 		void addCanvas(const String &canvasName="New Layer");

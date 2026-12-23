@@ -61,6 +61,8 @@ CtrlrEditor::CtrlrEditor (CtrlrProcessor *_ownerFilter, CtrlrManager &_owner)
         }
     }
     
+    std::optional<CtrlrViewPortOptions::WindowRules> viewPortRules; // an exported (restricted) plugin
+
     if (owner.getProperty (Ids::ctrlrEditorBounds).toString() != "") // ctrlrEditorBounds is Editor size. AAX Plugin crashes here, passes without it
     {
         if (owner.getInstanceMode() != InstanceSingle && owner.getInstanceMode() != InstanceSingleRestricted)
@@ -86,12 +88,22 @@ CtrlrEditor::CtrlrEditor (CtrlrProcessor *_ownerFilter, CtrlrManager &_owner)
             
             if (!JUCEApplication::isStandaloneApp() && owner.getInstanceMode() == InstanceSingleRestricted)
             {
-                // Updated v8.0.100. The rules are in CtrlrViewPortOptions, shared with the standalone window.
-                const auto options = CtrlrViewPortOptions::fromEditorTree(editorTree);
-                CtrlrViewPortOptions::apply(options.windowRules(editorRect.getWidth(), editorRect.getHeight()), *this);
+                // The start size and the rules of uiViewPortMode, as in the standalone window.
+                const bool menuBarShown = owner.getActivePanel()->getEditor()->getProperty(Ids::uiPanelMenuBarVisible);
+                const int menuBarHeight = menuBarShown ? (int)owner.getProperty(Ids::ctrlrMenuBarHeight, 24) : 0;
+                const auto options = CtrlrViewPortOptions::fromEditorTree(editorTree, menuBarHeight);
+                std::optional<Point<int>> remembered;
+                if (editorBoundsSaved)
+                    remembered = Point<int>(editorRect.getWidth(), editorRect.getHeight());
+                const auto size = options.startSize(remembered);
+                editorRect.setSize(size.x, size.y);
+                viewPortRules = options.windowRules();
             }
         }
         setBounds (editorRect);
+
+        if (viewPortRules)
+            CtrlrViewPortOptions::apply(*viewPortRules, *this);
     }
     else
     {

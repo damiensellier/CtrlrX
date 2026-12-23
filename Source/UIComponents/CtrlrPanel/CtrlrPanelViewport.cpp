@@ -2,7 +2,6 @@
 #include "CtrlrPanelViewport.h"
 #include "CtrlrPanel/CtrlrPanel.h"
 #include "CtrlrPanelEditor.h"
-#include "CtrlrViewPortOptions.h"
 #include "CtrlrManager/CtrlrManager.h"
 #include "CtrlrUtilitiesGUI.h"
 
@@ -20,9 +19,7 @@ CtrlrPanelViewport::CtrlrPanelViewport (CtrlrPanelEditor &_owner)
 	addAndMakeVisible (viewport = new CtrlrViewportImpl(this));
 	viewport->setViewedComponent (magnifier);
     
-    ValueTree ed = owner.getOwner().getOwner().getInstanceTree().getChildWithName(Ids::uiPanelEditor);
-    vpScrollBarsShown = CtrlrViewPortOptions::fromEditorTree(ed).scrollBars;
-    viewport->setScrollBarsShown(vpScrollBarsShown, vpScrollBarsShown);
+    setScrollBarsShown (true); // an exported instance: CtrlrPanelEditor::applyViewPortMode()
     
     setSize (512, 512);
 }
@@ -74,6 +71,12 @@ void CtrlrPanelViewport::setZoom (const double zoom, int anchorX, int anchorY)
                                jlimit (0, jmax (0, viewport->getViewedComponent()->getHeight() - viewport->getViewHeight()),
                                        viewport->getViewPositionY() + anchor.getY() - anchorY));
 	magnifier->setScaleFactor (currentZoom);
+}
+
+void CtrlrPanelViewport::setScrollBarsShown (const bool shown)
+{
+    vpScrollBarsShown = shown;
+    viewport->setScrollBarsShown (shown, shown);
 }
 
 const double CtrlrPanelViewport::getZoom ()
@@ -180,10 +183,6 @@ void CtrlrPanelViewport::lookAndFeelChanged()
 void CtrlrPanelViewport::valueTreePropertyChanged (ValueTree &treeWhosePropertyHasChanged, const Identifier &property)
 {
     if (property == Ids::uiPanelViewPortBackgroundColour)
-    {
-        repaint();
-    }
-    if (property == Ids::uiViewPortShowScrollBars)
     {
         repaint();
     }
