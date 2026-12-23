@@ -226,9 +226,12 @@ TEST(ViewPortOptions, standalone_scaled_fits_the_display)
 {
     auto o = options(Mode::Scaled, 2000, 1000);
     EXPECT_EQ(o.standaloneStartSize(std::nullopt, juce::Point<int>(1000, 1000)), juce::Point<int>(1000, 524));
-    EXPECT_EQ(o.standaloneStartSize(std::nullopt, juce::Point<int>(4000, 524)), juce::Point<int>(1000, 524)) << "height";
-    EXPECT_EQ(o.standaloneStartSize(std::nullopt, juce::Point<int>(2000, 1024)), juce::Point<int>(2000, 1024)) << "equal";
-    EXPECT_EQ(o.standaloneStartSize(std::nullopt, juce::Point<int>(5000, 5000)), juce::Point<int>(2000, 1024)) << "larger";
+    EXPECT_EQ(o.standaloneStartSize(std::nullopt, juce::Point<int>(4000, 524)), juce::Point<int>(1000, 524))
+        << "height";
+    EXPECT_EQ(o.standaloneStartSize(std::nullopt, juce::Point<int>(2000, 1024)), juce::Point<int>(2000, 1024))
+        << "equal";
+    EXPECT_EQ(o.standaloneStartSize(std::nullopt, juce::Point<int>(5000, 5000)), juce::Point<int>(2000, 1024))
+        << "larger";
     EXPECT_EQ(o.standaloneStartSize(std::nullopt, juce::Point<int>()), juce::Point<int>(2000, 1024)) << "no display";
     o.autoFitToDisplay = false;
     EXPECT_EQ(o.standaloneStartSize(std::nullopt, juce::Point<int>(1000, 1000)), juce::Point<int>(2000, 1024));
@@ -304,12 +307,17 @@ class ViewPortPanel : public LuaPanel
             pumpInputThreads(50);
         }
 
-        juce::var editorProperty(const juce::Identifier &id) { return panel->getEditor()->getProperty(id); }
-        Mode mode() { return CtrlrViewPortOptions::modeFromString(editorProperty(Ids::uiViewPortMode)); }
+        juce::var editorProperty(const juce::Identifier &id)
+        {
+            return panel->getEditor()->getProperty(id);
+        }
+        Mode mode()
+        {
+            return CtrlrViewPortOptions::modeFromString(editorProperty(Ids::uiViewPortMode));
+        }
 };
 
-class ViewPortMigration : public ViewPortPanel,
-                          public testing::WithParamInterface<std::tuple<bool, bool, bool>>
+class ViewPortMigration : public ViewPortPanel, public testing::WithParamInterface<std::tuple<bool, bool, bool>>
 {
 };
 
@@ -402,12 +410,19 @@ TEST_F(ViewPortPanel, a_new_panel_gets_the_mode_and_not_the_old_properties)
 TEST_F(ViewPortPanel, corpus_AJED)
 {
     allowAndRecordDeviceSends();
-    openXml(*fixture({{"uiPanelCanvasRectangle", "0 0 860 721"}, {"uiPanelZoom", 2.23},
-                      {"uiViewPortWidth", 1918}, {"uiViewPortHeight", 960},
-                      {"uiViewPortResizable", 1}, {"uiViewPortShowScrollBars", 0},
-                      {"uiViewPortEnableFixedAspectRatio", 1}, {"uiViewPortFixedAspectRatio", 1.1928},
-                      {"uiViewPortEnableResizeLimits", 1}, {"uiViewPortMinWidth", 860},
-                      {"uiViewPortMinHeight", 721}, {"uiViewPortMaxWidth", 1720}, {"uiViewPortMaxHeight", 1442}}));
+    openXml(*fixture({{"uiPanelCanvasRectangle", "0 0 860 721"},
+                      {"uiPanelZoom", 2.23},
+                      {"uiViewPortWidth", 1918},
+                      {"uiViewPortHeight", 960},
+                      {"uiViewPortResizable", 1},
+                      {"uiViewPortShowScrollBars", 0},
+                      {"uiViewPortEnableFixedAspectRatio", 1},
+                      {"uiViewPortFixedAspectRatio", 1.1928},
+                      {"uiViewPortEnableResizeLimits", 1},
+                      {"uiViewPortMinWidth", 860},
+                      {"uiViewPortMinHeight", 721},
+                      {"uiViewPortMaxWidth", 1720},
+                      {"uiViewPortMaxHeight", 1442}}));
     EXPECT_EQ(mode(), Mode::Scaled);
     const auto o = CtrlrViewPortOptions::fromEditorTree(panel->getEditor()->getPanelEditorTree(), menuBar);
     const auto r = o.windowRules();
@@ -418,8 +433,11 @@ TEST_F(ViewPortPanel, corpus_AJED)
 TEST_F(ViewPortPanel, corpus_C_PLG150_AN)
 {
     allowAndRecordDeviceSends();
-    openXml(*fixture({{"uiPanelCanvasRectangle", "0 0 754 495"}, {"uiViewPortWidth", 1918},
-                      {"uiViewPortHeight", 960}, {"uiViewPortResizable", 0}, {"uiViewPortShowScrollBars", 0},
+    openXml(*fixture({{"uiPanelCanvasRectangle", "0 0 754 495"},
+                      {"uiViewPortWidth", 1918},
+                      {"uiViewPortHeight", 960},
+                      {"uiViewPortResizable", 0},
+                      {"uiViewPortShowScrollBars", 0},
                       {"uiViewPortFixedAspectRatio", 1.5232}}));
     EXPECT_EQ(mode(), Mode::Fixed);
 }
@@ -427,9 +445,12 @@ TEST_F(ViewPortPanel, corpus_C_PLG150_AN)
 TEST_F(ViewPortPanel, corpus_MU_R201)
 {
     allowAndRecordDeviceSends();
-    openXml(*fixture({{"uiPanelCanvasRectangle", "0 0 600 262"}, {"uiViewPortWidth", 798},
-                      {"uiViewPortHeight", 551}, {"uiViewPortShowScrollBars", 0},
-                      {"uiViewPortEnableFixedAspectRatio", 1}, {"uiViewPortFixedAspectRatio", 2.2901}}));
+    openXml(*fixture({{"uiPanelCanvasRectangle", "0 0 600 262"},
+                      {"uiViewPortWidth", 798},
+                      {"uiViewPortHeight", 551},
+                      {"uiViewPortShowScrollBars", 0},
+                      {"uiViewPortEnableFixedAspectRatio", 1},
+                      {"uiViewPortFixedAspectRatio", 2.2901}}));
     EXPECT_EQ(mode(), Mode::Scaled);
 }
 
@@ -479,7 +500,10 @@ class ViewPortEditor : public ViewPortPanel
             return c != nullptr ? *c : fallback;
         }
 
-        double zoom() { return editorProperty(Ids::uiPanelZoom); }
+        double zoom()
+        {
+            return editorProperty(Ids::uiPanelZoom);
+        }
 
     private:
         juce::ComponentBoundsConstrainer fallback;
@@ -516,8 +540,12 @@ TEST_F(ViewPortEditor, scrollable_opens_at_the_chosen_size)
 
 TEST_F(ViewPortEditor, scrollable_limits)
 {
-    open({{"uiViewPortMode", "Scrollable"}, {"uiViewPortEnableResizeLimits", true}, {"uiViewPortMinWidth", 300},
-          {"uiViewPortMinHeight", 200}, {"uiViewPortMaxWidth", 1200}, {"uiViewPortMaxHeight", 900}});
+    open({{"uiViewPortMode", "Scrollable"},
+          {"uiViewPortEnableResizeLimits", true},
+          {"uiViewPortMinWidth", 300},
+          {"uiViewPortMinHeight", 200},
+          {"uiViewPortMaxWidth", 1200},
+          {"uiViewPortMaxHeight", 900}});
     EXPECT_EQ(constrainer().getMinimumWidth(), 300);
     EXPECT_EQ(constrainer().getMaximumHeight(), 900);
 }
@@ -638,4 +666,3 @@ TEST_F(ViewPortEditor, reopen_keeps_the_users_size)
     EXPECT_EQ(appEditor->getWidth(), 900);
     EXPECT_EQ(appEditor->getHeight(), 636);
 }
-

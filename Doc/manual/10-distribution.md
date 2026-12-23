@@ -16,6 +16,7 @@
 - [Snapshots, programs, and a librarian](#snapshots-programs-and-a-librarian)
 - [Running as a plugin & host automation](#running-as-a-plugin--host-automation)
 - [Global variables & persistent state](#global-variables--persistent-state)
+- [The window of an exported panel](#the-window-of-an-exported-panel)
 - [Troubleshooting & platform notes](#troubleshooting--platform-notes)
 - [Where to go from here](#where-to-go-from-here)
 
@@ -93,6 +94,71 @@ Two mechanisms let a panel keep data:
   at the Ctrlr level).
 
 > 🔗 Deeper: all of these are in the [Lua reference](lua/02-lua-reference.md#callback-hooks).
+
+## The window of an exported panel
+
+The panel property **ViewPort mode** (`uiViewPortMode`) sets how the window of an **exported,
+restricted** instance behaves when it opens and when the user resizes it, in the plugin and in the
+standalone. In CtrlrX itself, and while you edit, the panel is shown at its saved zoom whatever the
+mode. New panels are **Scrollable**.
+
+| | Scrollable | Fixed | Scaled |
+|---|---|---|---|
+| Resizable | yes | no | yes, the panel's aspect ratio is kept |
+| Scroll bars | when the panel is larger than the window | no | no |
+| Opens at | your start size, else the size the user left it at, else the panel size | the panel size | the canvas size |
+| Zoom | the saved `uiPanelZoom` | the saved `uiPanelZoom` | set from the window: the whole canvas fits |
+| Size limits | the four `uiViewPortMin/Max…` values, when *resize limits* is on and all four are set | — | the minimum and maximum **width**, when *resize limits* is on; else down to half the canvas |
+
+*Panel size* is the canvas at the saved zoom, plus the menu bar when it is shown.
+
+**Start size (Scrollable).** `uiViewPortWidth` and `uiViewPortHeight` are the size the window opens
+at, every time, without the menu bar. `0` means "none chosen": the window opens at the panel size the
+first time and then at the size the user left it at. A value larger than the panel is the panel's
+size. Example: a 2000 × 1600 panel with a start size of 600 × 400 opens as a 600 × 400 window that the
+user can scroll. In **Fixed** and **Scaled** these two properties hold the current size, as they
+always did, and CtrlrX writes them.
+
+**Scaled in the standalone.** Two more panel properties, both on by default:
+
+- *Scaled: open the standalone window at the canvas size* (`uiViewPortFitWindowToCanvasOnOpen`). Off:
+  the window opens at the size the user left it at.
+- *Scaled: shrink the standalone window to the display* (`uiViewPortAutoFitToDisplay`): a panel
+  larger than the screen opens smaller, so all of it shows.
+
+The menu bar doesn't scale, so at sizes other than 100 % a few pixels beside the panel show the
+viewport's background colour (`uiPanelViewPortBackgroundColour`).
+
+### From Lua
+
+```lua
+local mode = panel:getPanelEditor():getProperty("uiViewPortMode") -- "Scrollable", "Fixed" or "Scaled"
+local w = panel:getPanelEditor():getWidth()                        -- the panel's current width
+```
+
+In a Scrollable panel `uiViewPortWidth` is the start size, not the current width: use
+`getWidth()` / `getHeight()` for that. `luaViewPortResized` is still called after every resize.
+
+### Panels made with older versions
+
+Before 8.0.100 four properties did this work: `uiViewPortResizable`, `uiViewPortShowScrollBars`,
+`uiViewPortEnableFixedAspectRatio` and `uiViewPortFixedAspectRatio`. They have no effect any more.
+When a panel without a ViewPort mode opens, CtrlrX chooses one from them:
+
+| The panel had | It becomes |
+|---|---|
+| *resizable* off | **Fixed** |
+| *fixed aspect ratio* on | **Scaled** |
+| anything else | **Scrollable** |
+
+Its `uiViewPortWidth` and `uiViewPortHeight` are set to `0`: they held the size of the window when
+the panel was last saved, not a size somebody chose. The four old values stay in the file, so the
+panel still opens the same way in an older CtrlrX. An exported panel keeps the CtrlrX it was exported
+with, so nothing changes for it until you export it again.
+
+**Moving from a `luaViewPortResized` script.** If your panel scales itself from Lua (it sets
+`uiPanelZoom` from the window size), choose **Scaled** and remove every line that sets `uiPanelZoom`,
+also the ones in `luaPanelLoaded` or an *init* method: they undo the scaling until the next resize.
 
 ## Troubleshooting & platform notes
 

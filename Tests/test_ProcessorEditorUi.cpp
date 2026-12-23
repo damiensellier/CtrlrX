@@ -252,6 +252,28 @@ TEST_F(PropertyRows, the_panels_name_is_not_a_key_row)
     EXPECT_TRUE(row(Ids::name)->getRowTint().isTransparent());
 }
 
+/** The panel's viewport rows (uiViewPortMode and the size, limits, zoom) are tinted too. */
+TEST_F(PropertyRows, viewport_rows_are_tinted_and_their_text_has_contrast_in_every_theme)
+{
+    for (const char *theme : themes) {
+        SCOPED_TRACE(theme);
+        showProperties(theme);
+        panel->getEditor()->getSelection()->deselectAll();
+        pumpInputThreads(50);
+        properties->refreshAll();
+        for (const auto &id : {Ids::uiViewPortMode, Ids::uiViewPortWidth, Ids::uiViewPortMinWidth, Ids::uiPanelZoom,
+                               Ids::uiViewPortAutoFitToDisplay}) {
+            SCOPED_TRACE(id.toString());
+            auto *r = row(id);
+            ASSERT_NE(r, nullptr);
+            EXPECT_FALSE(r->getRowTint().isTransparent());
+            const auto drawn = drawnRowColour(*r);
+            EXPECT_GE(contrast(r->getLabelColour(), drawn), 4.0)
+                << r->getLabelColour().toString() << " on " << drawn.toString();
+        }
+    }
+}
+
 //==============================================================================
 // Tools > Remove property...
 

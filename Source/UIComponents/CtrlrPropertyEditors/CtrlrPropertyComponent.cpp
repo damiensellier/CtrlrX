@@ -77,6 +77,7 @@ Colour CtrlrPropertyComponent::getRowTint() const
         return {};
 
     static const Colour nameTint (0x33ffaa00), midiTint (0x44ff69b4), settingTint (Colours::lightsteelblue);
+    static const Colour viewportTint (Colours::lightgoldenrodyellow), viewportKeyTint (viewportTint.darker());
     static const std::pair<Identifier, Colour> tints[] = {
         { Ids::name, nameTint },
         { Ids::componentVisibleName, nameTint },
@@ -87,7 +88,19 @@ Colour CtrlrPropertyComponent::getRowTint() const
         { Ids::modulatorExcludeFromSnapshot, settingTint },
         { Ids::modulatorMute, settingTint },
         { Ids::modulatorMuteOnStart, settingTint },
-        { Ids::uiPanelImageResource, Colours::aqua }
+        { Ids::uiPanelImageResource, Colours::aqua },
+        { Ids::uiViewPortMode, viewportKeyTint },
+        { Ids::uiViewPortWidth, viewportKeyTint },
+        { Ids::uiViewPortHeight, viewportKeyTint },
+        { Ids::uiViewPortEnableResizeLimits, viewportTint },
+        { Ids::uiViewPortMinWidth, viewportTint },
+        { Ids::uiViewPortMinHeight, viewportTint },
+        { Ids::uiViewPortMaxWidth, viewportTint },
+        { Ids::uiViewPortMaxHeight, viewportTint },
+        { Ids::uiViewPortFitWindowToCanvasOnOpen, viewportTint },
+        { Ids::uiViewPortAutoFitToDisplay, viewportTint },
+        { Ids::uiPanelZoom, viewportTint },
+        { Ids::uiPanelViewPortBackgroundColour, viewportTint }
     };
 
     for (const auto &row : tints)
