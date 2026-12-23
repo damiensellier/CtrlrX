@@ -931,6 +931,8 @@
   <id name="uiComboMenuDirection"         text="Combo menu popup direction" type="VarText" defaults="Automatic,Upwards,Downwards"/>
   <id name="uiComboMenuMaxWidth"          text="Combo menu maximum width (0 = unlimited)" type="VarNumeric" defaults="0" />
   <id name="uiViewPortMode"               text="ViewPort mode on an exported instance" type="VarText" defaults="Scrollable,Fixed,Scaled" />
+  <id name="uiViewPortFitWindowToCanvasOnOpen" text="Scaled: open the standalone window at the canvas size" type="Bool"/>
+  <id name="uiViewPortAutoFitToDisplay"   text="Scaled: shrink the standalone window to the display" type="Bool"/>
 
   <!-- Constants used in properties -->
   <constants>

@@ -106,14 +106,21 @@ CtrlrStandaloneWindow::CtrlrStandaloneWindow (const String& title, const Colour&
         std::optional<Point<int>> remembered;
         if (windowStateRestored)
             remembered = Point<int>(getWidth(), getHeight());
-        const auto size = options.startSize(remembered);
+        Point<int> display;
+        if (auto *d = Desktop::getInstance().getDisplays().getDisplayForRect(getScreenBounds()))
+        {
+            const auto frame = getPeer() != nullptr ? getPeer()->getFrameSize() : BorderSize<int>();
+            display = Point<int>(d->userArea.getWidth() - frame.getLeftAndRight(),
+                                 d->userArea.getHeight() - frame.getTopAndBottom());
+        }
+        const auto size = options.standaloneStartSize(remembered, display);
 
         if (windowStateRestored)
             setSize(size.x, size.y);
         else
             centreWithSize(size.x, size.y);
 
-        CtrlrViewPortOptions::apply(options.windowRules(), *this);
+        CtrlrViewPortOptions::apply(options.windowRules(size), *this);
 
         if (options.resizable())
         {

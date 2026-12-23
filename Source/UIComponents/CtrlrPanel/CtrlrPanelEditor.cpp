@@ -152,6 +152,8 @@ CtrlrPanelEditor::CtrlrPanelEditor(CtrlrPanel &_owner, CtrlrManager &_ctrlrManag
     // Updated v8.0.100. uiViewPortMode replaces uiViewPortResizable, uiViewPortShowScrollBars,
     // uiViewPortEnableFixedAspectRatio and uiViewPortFixedAspectRatio (see restoreState()).
     setProperty(Ids::uiViewPortMode, CtrlrViewPortOptions::modeToString(CtrlrViewPortOptions::Mode::Scrollable));
+    setProperty(Ids::uiViewPortFitWindowToCanvasOnOpen, true);
+    setProperty(Ids::uiViewPortAutoFitToDisplay, true);
     setProperty(Ids::uiViewPortWidth, 0);
     setProperty(Ids::uiViewPortHeight, 0);
     setProperty(Ids::uiViewPortEnableResizeLimits, false);

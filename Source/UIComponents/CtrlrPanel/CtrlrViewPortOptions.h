@@ -39,6 +39,8 @@ struct CtrlrViewPortOptions
     int canvasHeight = 600;
     double zoom = 1.0;     // the saved uiPanelZoom
     int menuBarHeight = 0; // 0: no menu bar
+    bool fitWindowToCanvasOnOpen = true; // Scaled standalone: open at the canvas size, not the remembered one
+    bool autoFitToDisplay = true;        // Scaled standalone: shrink the window to the display
 
     // menuBarHeight: the height of the menu bar when the panel shows it.
     static CtrlrViewPortOptions fromEditorTree(const juce::ValueTree &uiPanelEditor, int menuBarHeight);
@@ -53,6 +55,10 @@ struct CtrlrViewPortOptions
     // The size of the window's content (panel and menu bar) when it opens. remembered: the size the
     // user left it at, if the window has one.
     juce::Point<int> startSize(std::optional<juce::Point<int>> remembered) const;
+
+    // The same for the standalone window, with the two Scaled options. display: the size its content
+    // can have on the display (the work area without the window's frame).
+    juce::Point<int> standaloneStartSize(std::optional<juce::Point<int>> remembered, juce::Point<int> display) const;
 
     // Scaled: the zoom at which the canvas fits a panel area of this size (the menu bar not
     // included).
@@ -69,7 +75,8 @@ struct CtrlrViewPortOptions
         int maxHeight = -1;
     };
 
-    WindowRules windowRules() const;
+    // start: the start size; a Scaled window's minimum is never larger.
+    WindowRules windowRules(std::optional<juce::Point<int>> start = std::nullopt) const;
 
     // Window: a juce::AudioProcessorEditor or a juce::ResizableWindow. Call it after the window has
     // its start size: the limits are applied to it.

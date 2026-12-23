@@ -54,6 +54,8 @@ CtrlrViewPortOptions CtrlrViewPortOptions::fromEditorTree(const juce::ValueTree 
     const double savedZoom = ed.getProperty(Ids::uiPanelZoom, 1.0);
     o.zoom = savedZoom >= MINZOOM && savedZoom <= MAXZOOM ? savedZoom : 1.0;
     o.menuBarHeight = juce::jmax(0, menuBarHeight);
+    o.fitWindowToCanvasOnOpen = ed.getProperty(Ids::uiViewPortFitWindowToCanvasOnOpen, true);
+    o.autoFitToDisplay = ed.getProperty(Ids::uiViewPortAutoFitToDisplay, true);
     return o;
 }
 
@@ -86,6 +88,26 @@ juce::Point<int> CtrlrViewPortOptions::startSize(std::optional<juce::Point<int>>
     return remembered ? *remembered : panel;
 }
 
+juce::Point<int> CtrlrViewPortOptions::standaloneStartSize(std::optional<juce::Point<int>> remembered,
+                                                           juce::Point<int> display) const
+{
+    if (mode != Mode::Scaled)
+        return startSize(remembered);
+
+    // The remembered size can be older than the panel (francoisuk).
+    auto size = startSize(fitWindowToCanvasOnOpen ? std::nullopt : remembered);
+
+    if (autoFitToDisplay && display.x > 0 && display.y > menuBarHeight)
+    {
+        const double panelHeight = juce::jmax(1, size.y - menuBarHeight);
+        const double scale = juce::jmin(1.0, (double)display.x / size.x, (display.y - menuBarHeight) / panelHeight);
+        if (scale < 1.0)
+            size = {juce::roundToInt(size.x * scale), juce::roundToInt(panelHeight * scale) + menuBarHeight};
+    }
+
+    return size;
+}
+
 double CtrlrViewPortOptions::zoomFor(int panelWidth, int panelHeight) const
 {
     if (panelWidth <= 0 || panelHeight <= 0)
@@ -95,7 +117,7 @@ double CtrlrViewPortOptions::zoomFor(int panelWidth, int panelHeight) const
     return juce::jlimit(MINZOOM, MAXZOOM, fit);
 }
 
-CtrlrViewPortOptions::WindowRules CtrlrViewPortOptions::windowRules() const
+CtrlrViewPortOptions::WindowRules CtrlrViewPortOptions::windowRules(std::optional<juce::Point<int>> start) const
 {
     WindowRules r;
     r.resizable = resizable();
@@ -126,6 +148,8 @@ CtrlrViewPortOptions::WindowRules CtrlrViewPortOptions::windowRules() const
         else
         {
             r.minWidth = juce::roundToInt(canvasWidth * 0.5); // down to half the canvas
+            if (start)
+                r.minWidth = juce::jmin(r.minWidth, start->x);
             r.minHeight = juce::roundToInt(r.minWidth / r.aspectRatio);
         }
     }

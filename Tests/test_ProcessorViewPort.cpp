@@ -207,6 +207,41 @@ TEST(ViewPortOptions, zoom_fits_the_canvas)
     EXPECT_DOUBLE_EQ(o.zoomFor(0, 400), o.zoom) << "no area yet: the saved zoom";
 }
 
+// A Scaled standalone opens at the canvas size, not the size it was left at: that can be older
+// than the panel (francoisuk). The option off: the remembered size. Other modes ignore both options.
+TEST(ViewPortOptions, standalone_scaled_fits_the_window_to_the_canvas)
+{
+    auto o = options(Mode::Scaled, 600, 400);
+    const juce::Point<int> display(1920, 1080), remembered(900, 624);
+    EXPECT_EQ(o.standaloneStartSize(remembered, display), juce::Point<int>(600, 424));
+    o.fitWindowToCanvasOnOpen = false;
+    EXPECT_EQ(o.standaloneStartSize(remembered, display), remembered);
+    o.mode = Mode::Scrollable;
+    o.fitWindowToCanvasOnOpen = true;
+    EXPECT_EQ(o.standaloneStartSize(remembered, display), remembered);
+}
+
+// A Scaled standalone larger than the display shrinks to it, keeping the ratio; never above 100 %.
+TEST(ViewPortOptions, standalone_scaled_fits_the_display)
+{
+    auto o = options(Mode::Scaled, 2000, 1000);
+    EXPECT_EQ(o.standaloneStartSize(std::nullopt, juce::Point<int>(1000, 1000)), juce::Point<int>(1000, 524));
+    EXPECT_EQ(o.standaloneStartSize(std::nullopt, juce::Point<int>(4000, 524)), juce::Point<int>(1000, 524)) << "height";
+    EXPECT_EQ(o.standaloneStartSize(std::nullopt, juce::Point<int>(2000, 1024)), juce::Point<int>(2000, 1024)) << "equal";
+    EXPECT_EQ(o.standaloneStartSize(std::nullopt, juce::Point<int>(5000, 5000)), juce::Point<int>(2000, 1024)) << "larger";
+    EXPECT_EQ(o.standaloneStartSize(std::nullopt, juce::Point<int>()), juce::Point<int>(2000, 1024)) << "no display";
+    o.autoFitToDisplay = false;
+    EXPECT_EQ(o.standaloneStartSize(std::nullopt, juce::Point<int>(1000, 1000)), juce::Point<int>(2000, 1024));
+}
+
+// A window fitted to a small display stays there: the minimum is never above the start size.
+TEST(ViewPortOptions, scaled_minimum_not_above_the_start_size)
+{
+    const auto o = options(Mode::Scaled, 2000, 1000);
+    EXPECT_EQ(o.windowRules().minWidth, 1000);
+    EXPECT_EQ(o.windowRules(juce::Point<int>(800, 424)).minWidth, 800);
+}
+
 // --- the migration ------------------------------------------------------------------------------
 
 class ViewPortPanel : public LuaPanel
