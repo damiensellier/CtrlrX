@@ -225,3 +225,15 @@ TEST_F(ViewPortEditor, not_restricted_ignores_the_viewport_properties)
     if (auto *c = appEditor->getConstrainer())
         EXPECT_EQ(c->getFixedAspectRatio(), 0.0);
 }
+
+// Closing and opening the editor again (a host does it all the time) keeps its size: the saved
+// bounds include the menu bar.
+TEST_F(ViewPortEditor, reopen_keeps_the_size)
+{
+    open({});
+    const auto first = appEditor->getBounds();
+    appEditor.reset();
+    appEditor.reset(dynamic_cast<CtrlrEditor *>(processor->createEditor()));
+    ASSERT_NE(appEditor, nullptr);
+    EXPECT_EQ(appEditor->getBounds(), first);
+}

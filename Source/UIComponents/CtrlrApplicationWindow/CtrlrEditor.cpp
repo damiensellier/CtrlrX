@@ -43,6 +43,9 @@ CtrlrEditor::CtrlrEditor (CtrlrProcessor *_ownerFilter, CtrlrManager &_owner)
         owner.getCommandManager().getKeyMappings()->restoreFromXml (*xml);
     }
     
+    // Updated v8.0.100. Saved bounds are the whole editor, menu bar included. Without them,
+    // setEditor() sizes the editor to the panel's canvas, and the menu bar is added below.
+    const bool editorBoundsSaved = owner.getProperty (Ids::ctrlrEditorBounds).toString().isNotEmpty();
     owner.setEditor (this);
     
     addAndMakeVisible (&owner.getCtrlrDocumentPanel());
@@ -72,7 +75,8 @@ CtrlrEditor::CtrlrEditor (CtrlrProcessor *_ownerFilter, CtrlrManager &_owner)
             if ((bool)owner.getActivePanel()->getEditor()->getProperty(Ids::uiPanelMenuBarVisible)) // Exp. instances get an override from uiPanelMenuBarHideOnExport
             {
                 setMenuBarVisible(true); // Enable visibility
-                editorRect.setHeight (editorRect.getHeight() + (int)owner.getProperty(Ids::ctrlrMenuBarHeight, 24));
+                if (!editorBoundsSaved)
+                    editorRect.setHeight (editorRect.getHeight() + (int)owner.getProperty(Ids::ctrlrMenuBarHeight, 24));
             }
             else
             {
