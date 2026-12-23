@@ -114,6 +114,14 @@ CtrlrStandaloneWindow::CtrlrStandaloneWindow (const String& title, const Colour&
             centreWithSize(size.x, size.y);
 
         CtrlrViewPortOptions::apply(options.windowRules(), *this);
+
+        if (options.resizable())
+        {
+            resizeGrip = std::make_unique<ResizableCornerComponent>(this, getConstrainer());
+            Component::addAndMakeVisible(resizeGrip.get());
+            resizeGrip->setAlwaysOnTop(true);
+            resized();
+        }
     }
     else
     {
@@ -208,6 +216,12 @@ void CtrlrStandaloneWindow::closeButtonPressed()
 void CtrlrStandaloneWindow::resized()
 {
 	DocumentWindow::resized();
+
+	if (resizeGrip != nullptr)
+	{
+		const int size = 18; // as JUCE's own grip
+		resizeGrip->setBounds(getWidth() - size, getHeight() - size, size, size);
+	}
 
 	if (appProperties != nullptr && !restoreState)
 	{

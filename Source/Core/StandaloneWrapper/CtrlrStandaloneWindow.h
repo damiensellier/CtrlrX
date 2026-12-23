@@ -21,6 +21,9 @@ class CtrlrStandaloneWindow	: public DocumentWindow, public ActionListener, publ
 		JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(CtrlrStandaloneWindow);
 
 	private:
+		// Added v8.0.100. The corner grip of an exported panel that can be resized: JUCE hides its own
+		// when the window has a native title bar.
+		std::unique_ptr<ResizableCornerComponent> resizeGrip;
 		bool restoreState;
 		AudioProcessor *filter;
 		CtrlrProcessor *ctrlrProcessor;
