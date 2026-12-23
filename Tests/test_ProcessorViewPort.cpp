@@ -237,3 +237,13 @@ TEST_F(ViewPortEditor, reopen_keeps_the_size)
     ASSERT_NE(appEditor, nullptr);
     EXPECT_EQ(appEditor->getBounds(), first);
 }
+
+// The panel fills the window below the menu bar: the panel tabs are hidden in an exported instance,
+// and so is their 1 px border, or a panel at its own size would need scroll bars.
+TEST_F(ViewPortEditor, the_panel_fills_the_window)
+{
+    open({});
+    auto *pe = panel->getEditor();
+    EXPECT_EQ(appEditor->getLocalArea(pe, pe->getLocalBounds()),
+              juce::Rectangle<int>(0, menuBarHeight, appEditor->getWidth(), appEditor->getHeight() - menuBarHeight));
+}
