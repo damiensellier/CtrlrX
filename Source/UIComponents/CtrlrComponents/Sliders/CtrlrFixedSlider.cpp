@@ -59,19 +59,19 @@ CtrlrFixedSlider::CtrlrFixedSlider (CtrlrModulator &owner)
 	
 	if (LegacyMode || panelLnF == "V3") // Added v5.6.34. Not really good because it will create a new LnF but won't destroy it so it will lead to memory leaks
 	{
-		setLookAndFeel(new LookAndFeel_V3());
+		setOwnLookAndFeel(new LookAndFeel_V3());
 		setProperty(Ids::uiSliderLookAndFeel, "V3");
 	}
 	
 	else if (panelLnF == "V2") // Added v5.6.34. Not really good because it will create a new LnF but won't destroy it so it will lead to memory leaks
 	{
-		setLookAndFeel(new LookAndFeel_V2());
+		setOwnLookAndFeel(new LookAndFeel_V2());
 		setProperty(Ids::uiSliderLookAndFeel, "V2");
 	}
 	
 	else if (panelLnF == "V1") // Added v5.6.34. Not really good because it will create a new LnF but won't destroy it so it will lead to memory leaks
 	{
-		setLookAndFeel(new LookAndFeel_V1());
+		setOwnLookAndFeel(new LookAndFeel_V1());
 		setProperty(Ids::uiSliderLookAndFeel, "V1");
 	}
 	
@@ -215,7 +215,7 @@ void CtrlrFixedSlider::valueTreePropertyChanged (ValueTree &treeWhosePropertyHas
         updatingLookAndFeel = true; // Set guard flag
         
         String LookAndFeelType = getProperty(property);
-        setLookAndFeel(getLookAndFeelFromComponentProperty(LookAndFeelType)); // Updates the current component LookAndFeel
+        setOwnLookAndFeel(getLookAndFeelFromComponentProperty(LookAndFeelType)); // Updates the current component LookAndFeel
         
         resetLookAndFeelOverrides(); // Retrieves LookAndFeel colours from selected ColourScheme
 		
@@ -293,9 +293,10 @@ void CtrlrFixedSlider::valueTreePropertyChanged (ValueTree &treeWhosePropertyHas
         }
         else
         {
-            //ctrlrSlider->setLookAndFeel (nullptr); // Warning, it resets the LnF on loading
-            //ctrlrSlider->setLookAndFeel (&lfV4); // V5.6.28+
+            ctrlrSlider->setLookAndFeel (nullptr); // Warning, it resets the LnF on loading. Uncommented v8.0.100, as in CtrlrSlider (v5.6.32): the inc/dec colours did nothing under V4
+            ctrlrSlider->setLookAndFeel (&lfV4); // V5.6.28+
         }
+        ctrlrSlider->lookAndFeelChanged();
     }
     else if (property == Ids::uiSliderVelocityMode
         || property == Ids::uiSliderVelocityModeKeyTrigger

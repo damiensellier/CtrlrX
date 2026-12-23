@@ -1,5 +1,7 @@
 #include "test_ProcessorLuaFixture.h" // test_ProcessorFixture.h and the Lua headers
 
+#include "CtrlrComponents/CtrlrComponent.h"
+#include "CtrlrModulator/CtrlrModulator.h"
 #include "CtrlrPanel/CtrlrPanel.h"
 #include "CtrlrPanel/CtrlrPanelEditor.h"
 #include "CtrlrPanel/CtrlrPanelResource.h"
@@ -277,6 +279,91 @@ TEST_F(PanelResources, svg_background_stays_sharp_when_the_canvas_grows)
     EXPECT_EQ(shot.getPixelAt (403, 200), juce::Colours::blue);
     EXPECT_EQ(shot.getPixelAt (5, 5), juce::Colours::red);
     EXPECT_EQ(shot.getPixelAt (795, 395), juce::Colours::blue);
+}
+
+/**
+ * A uiGroup of a saved panel: its label settings and its background image show right after the
+ * load, without a resize or a property change. The label settings must get through while the
+ * component restores its state, and the image resource must be found then (resources are loaded
+ * lazily since #341). John Goodland's line lost both and fixed them in v8.31 and v8.32.
+ */
+class GroupRestore : public PanelResources
+{
+protected:
+    CtrlrPanel *loadGroup()
+    {
+        juce::ValueTree tree = CtrlrPanel::openXmlPanel (juce::File::getCurrentWorkingDirectory().getChildFile ("fixtures/fixture_lua_values.panel"));
+        if (! tree.isValid())
+            return nullptr;
+        tree.setProperty (Ids::panelUID, uid, nullptr);
+
+        juce::ValueTree list (Ids::resourceExportList);
+        list.addChild (embedded ("background", "background.png", png (juce::Colours::red)), -1, nullptr);
+        tree.addChild (list, -1, nullptr);
+
+        juce::ValueTree component (Ids::component);
+        for (const auto &[id, value] : std::initializer_list<std::pair<juce::Identifier, juce::var>> {
+                 { Ids::uiType, "uiGroup" },
+                 { Ids::componentLayerUid, "2a4cf744000000008504000000000000" },
+                 { Ids::componentRectangle, "10 10 200 120" },
+                 { Ids::uiGroupText, "Old label" },
+                 { Ids::uiGroupTextColour, "ffaa0000" },
+                 { Ids::uiGroupTextPlacement, "right" },
+                 { Ids::uiGroupTextFont, "<Sans-Serif>;22;0;0;0;0;1;3" },
+                 { Ids::uiGroupTextMargin, 9 },
+                 { Ids::componentLabelVisible, true },
+                 { Ids::uiGroupBackgroundGradientType, 0 },
+                 { Ids::uiGroupBackgroundColour1, "ff00aa00" },
+                 { Ids::uiGroupBackgroundColour2, "ff00aa00" },
+                 { Ids::uiGroupBackgroundImage, "background" },
+                 { Ids::uiGroupBackgroundImageLayout, 8192 },
+                 { Ids::uiGroupBackgroundImageAlpha, 255 } })
+            component.setProperty (id, value, nullptr);
+
+        juce::ValueTree modulator (Ids::modulator);
+        modulator.setProperty (Ids::name, "group", nullptr);
+        modulator.addChild (component, -1, nullptr);
+        tree.addChild (modulator, -1, nullptr);
+
+        return processor->getManager().addPanel (tree, true);
+    }
+
+    juce::Label *groupLabel (juce::Component &group, const juce::String &text)
+    {
+        for (auto *child : group.getChildren())
+            if (auto *label = dynamic_cast<juce::Label *> (child))
+                if (label->getText() == text)
+                    return label;
+        return nullptr;
+    }
+};
+
+TEST_F(GroupRestore, saved_label_settings_show_after_load)
+{
+    CtrlrPanel *panel = loadGroup();
+    ASSERT_NE(panel, nullptr);
+    CtrlrComponent *group = panel->getModulator ("group")->getComponent();
+    ASSERT_NE(group, nullptr);
+
+    juce::Label *label = groupLabel (*group, "Old label");
+    ASSERT_NE(label, nullptr) << "the group's label doesn't show the saved text";
+    EXPECT_EQ(label->findColour (juce::Label::textColourId), juce::Colour (0xffaa0000));
+    EXPECT_EQ(label->getJustificationType(), juce::Justification (juce::Justification::right));
+    EXPECT_NEAR(label->getFont().getHeight(), 22.0f, 0.5f);
+    EXPECT_EQ(label->getX(), 9);
+    EXPECT_TRUE(label->isVisible());
+}
+
+TEST_F(GroupRestore, background_image_shows_after_load)
+{
+    CtrlrPanel *panel = loadGroup();
+    ASSERT_NE(panel, nullptr);
+    CtrlrComponent *group = panel->getModulator ("group")->getComponent();
+    ASSERT_NE(group, nullptr);
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+
+    const juce::Image shot = group->createComponentSnapshot (group->getLocalBounds(), false, 1.0f);
+    EXPECT_EQ(shot.getPixelAt (100, 90), juce::Colours::red) << "the background image is not drawn (green: only the fill)";
 }
 
 /**

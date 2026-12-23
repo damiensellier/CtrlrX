@@ -1,0 +1,53 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<panel name="Slider Edit Mode" panelShowDialogs="1" panelMessageTime="2000.0" panelAuthorName="Sgorpi" panelAuthorEmail="" panelAuthorDonateUrl="" panelAuthorUrl="" panelAuthorDesc="" panelVersionMajor="1" panelVersionMinor="0" panelVersionName="1" panelVendor="test" panelDevice="test" panelCertificateWinSelectPath="" panelCertificateWinPassCode="" panelPlugType="Instrument|Synth" panelExportPublicKey="" panelExportServerAuthURL="https://localhost:8000/auth/authenticate" panelMidiSnapshotAfterLoad="0" panelMidiSnapshotAfterProgramChange="0" panelMidiSnapshotDelay="10.0" panelMidiSnapshotShowProgress="0" panelMidiInputDevice="Device 00, port 00" panelMidiInputChannelDevice="1" panelMidiControllerDevice="-- None" panelMidiControllerChannelDevice="3" panelMidiOutputDevice="Device 00, port 01" panelMidiOutputChannelDevice="1" panelMidiInputFromHost="1" panelMidiInputChannelHost="1" panelMidiInputFromHostCompare="1" panelMidiOutputToHost="1" panelMidiOutputChannelHost="1" panelMidiThruH2H="0" panelMidiThruH2HChannelize="0" panelMidiThruH2D="0" panelMidiThruH2DChannelize="0" panelMidiThruD2H="0" panelMidiThruD2HChannelize="0" panelMidiThruD2D="0" panelMidiThruD2DChannelize="0" panelMidiRealtimeIgnore="0" panelMidiInputThreadPriority="7.0" panelMidiProgram="0" panelMidiBankLsb="0" panelMidiBankMsb="0" panelMidiSendProgramChangeOnLoad="0" panelMidiProgramCalloutOnprogramChange="0" panelMidiMatchCacheSize="32.0" panelMidiGlobalDelay="0" panelMidiPauseOut="0" panelMidiPauseIn="0" panelOSCEnabled="0" panelOSCPort="-1" panelOSCProtocol="0" luaPanelMidiChannelChanged="-- None" luaPanelMidiReceived="-- None" luaPanelMidiMultiReceived="-- None" luaPanelLoaded="-- None" luaPanelBeforeLoad="-- None" luaPanelSaved="-- None" luaPanelResourcesLoaded="-- None" luaPanelProgramChanged="-- None" luaPanelGlobalChanged="-- None" luaPanelMessageHandler="-- None" luaPanelModulatorValueChanged="-- None" luaPanelSaveState="-- None" luaPanelRestoreState="-- None" luaPanelMidiSnapshotPost="-- None" luaPanelMidiSnapshotPre="-- None" luaAudioProcessBlock="-- None" luaPanelOSCReceived="-- None" panelFilePath="./test.panel" panelLastSaveDir="/CtrlrX/Tests" panelUID="8.SliderEdit1" panelInstanceUID="fa37" panelInstanceManufacturerID="JncC" panelModulatorListColumns="-- None" panelModulatorListCsvDelimiter="," panelModulatorListXmlRoot="ctrlrModulatorList" panelModulatorListXmlModulator="ctrlrModulator" panelModulatorListSortOption="1.0" panelGlobalVariables="-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1" panelResources="-- None" panelPropertyDisplayIDs="0" panelIndex="0" panelIsDirty="0">
+  <uiWindowManager />
+  <luaManager>
+    <luaManagerMethods>
+      <luaMethod luaMethodName="countChange" luaMethodCode="countChange = function(mod, value, source)&#10;&#09;local key = &quot;cnt&quot; .. mod:getVstIndex()&#10;&#09;_G[key] = (_G[key] or 0) + 1&#10;end" luaMethodLinkedProperty="" luaMethodSource="0" uuid="00000000000000000000000000000031" luaMethodValid="1" />
+    </luaManagerMethods>
+  </luaManager>
+  <panelResources />
+  <uiPanelEditor uiPanelCanvasRectangle="0 0 600 400" name="Test Panel" uiPanelEditMode="0" uiViewPortWidth="1048" uiViewPortHeight="512" uiPanelLock="0" uiPanelDisabledOnEdit="0" uiPanelMenuBarVisible="1" uiPanelMenuBarHideOnExport="0" uiPanelProgramsMenuHideOnExport="0" uiPanelMidiControllerMenuHideOnExport="0" uiPanelMidiThruMenuHideOnExport="0" uiPanelMidiChannelMenuHideOnExport="0" uiPanelViewPortSize="756" uiPanelPropertiesSize="284" uiViewPortResizable="1" uiViewPortShowScrollBars="1" uiViewPortEnableResizeLimits="0" uiViewPortMinWidth="0" uiViewPortMinHeight="0" uiViewPortMaxWidth="0" uiViewPortMaxHeight="0" uiViewPortEnableFixedAspectRatio="0" uiViewPortFixedAspectRatio="1.5" uiPanelZoom="1.0" uiPanelViewPortBackgroundColour="b2efefef" uiPanelBackgroundColour="ffefefef" uiPanelBackgroundColour1="ffefefef" uiPanelBackgroundColour2="ffc7c7c7" uiPanelBackgroundGradientType="0" uiPanelImageResource="-- None" uiPanelImageAlpha="255.0" uiPanelImageLayout="64" uiPanelSnapActive="1" uiPanelSnapSize="8" uiPanelPropertiesOnRight="0" luaPanelPaintBackground="-- None" luaViewPortResized="-- None" luaPanelResized="-- None" luaPanelFileDragDropHandler="-- None" luaPanelFileDragEnterHandler="-- None" luaPanelFileDragExitHandler="-- None" uiPanelInvisibleComponentAlpha="0.5" uiPanelTooltipPlacement="2" uiPanelTooltipFont="&lt;Sans-Serif&gt;;12;0;0;0;0;1;3" uiPanelTooltipColour="ff000000" uiPanelTooltipBackgroundColour="ffffffff" uiPanelTooltipOutlineColour="ffdddddd" uiPanelTooltipCornerRound="1.0" uiPanelLegacyMode="0" uiPanelLookAndFeel="V4 Light">
+    <uiPanelCanvasLayer uiPanelCanvasLayerName="New layer" uiPanelCanvasLayerUid="2a4cf744000000008504000000000000" uiPanelCanvasLayerColour="0x000000" uiPanelCanvasLayerVisibility="1" uiPanelCanvasLayerIndex="0" />
+  </uiPanelEditor>
+  <modulator modulatorVstExported="1" vstIndex="0" modulatorIsStatic="0" modulatorMute="0"
+             modulatorValueExpression="modulatorValue" modulatorValueExpressionReverse="midiValue"
+             luaModulatorValueChange="countChange" name="sl" modulatorMin="0.0" modulatorMax="7.0"
+             modulatorValue="0.0">
+    <midi midiMessageType="0" midiMessageChannelOverride="0" midiMessageChannel="1"
+          midiMessageCtrlrNumber="20" midiMessageCtrlrValue="0" midiMessageMultiList=""
+          midiMessageSysExFormula="" midiMessageLatchAndStream="0" />
+    <component componentLayerUid="2a4cf744000000008504000000000000" componentVisibleName="sl" componentVisibility="1"
+               uiType="uiSlider" componentRectangle="16 16 100 60" uiSliderStyle="LinearHorizontal" uiSliderMin="0" uiSliderMax="7" uiSliderInterval="1" />
+  </modulator>
+  <modulator modulatorVstExported="1" vstIndex="1" modulatorIsStatic="0" modulatorMute="0"
+             modulatorValueExpression="modulatorValue" modulatorValueExpressionReverse="midiValue"
+             luaModulatorValueChange="countChange" name="fs" modulatorMin="0.0" modulatorMax="7.0"
+             modulatorValue="0.0">
+    <midi midiMessageType="0" midiMessageChannelOverride="0" midiMessageChannel="1"
+          midiMessageCtrlrNumber="21" midiMessageCtrlrValue="0" midiMessageMultiList=""
+          midiMessageSysExFormula="" midiMessageLatchAndStream="0" />
+    <component componentLayerUid="2a4cf744000000008504000000000000" componentVisibleName="fs" componentVisibility="1"
+               uiType="uiFixedSlider" componentRectangle="130 16 100 60" uiSliderStyle="LinearHorizontal" uiFixedSliderContent="v0&#10;v1&#10;v2&#10;v3&#10;v4&#10;v5&#10;v6&#10;v7" />
+  </modulator>
+  <modulator modulatorVstExported="1" vstIndex="2" modulatorIsStatic="0" modulatorMute="0"
+             modulatorValueExpression="modulatorValue" modulatorValueExpressionReverse="midiValue"
+             luaModulatorValueChange="countChange" name="is" modulatorMin="0.0" modulatorMax="7.0"
+             modulatorValue="0.0">
+    <midi midiMessageType="0" midiMessageChannelOverride="0" midiMessageChannel="1"
+          midiMessageCtrlrNumber="22" midiMessageCtrlrValue="0" midiMessageMultiList=""
+          midiMessageSysExFormula="" midiMessageLatchAndStream="0" />
+    <component componentLayerUid="2a4cf744000000008504000000000000" componentVisibleName="is" componentVisibility="1"
+               uiType="uiImageSlider" componentRectangle="244 16 100 60" uiSliderStyle="LinearHorizontal" uiSliderMin="0" uiSliderMax="7" uiSliderInterval="1" />
+  </modulator>
+  <modulator modulatorVstExported="1" vstIndex="3" modulatorIsStatic="0" modulatorMute="0"
+             modulatorValueExpression="modulatorValue" modulatorValueExpressionReverse="midiValue"
+             luaModulatorValueChange="countChange" name="fis" modulatorMin="0.0" modulatorMax="7.0"
+             modulatorValue="0.0">
+    <midi midiMessageType="0" midiMessageChannelOverride="0" midiMessageChannel="1"
+          midiMessageCtrlrNumber="23" midiMessageCtrlrValue="0" midiMessageMultiList=""
+          midiMessageSysExFormula="" midiMessageLatchAndStream="0" />
+    <component componentLayerUid="2a4cf744000000008504000000000000" componentVisibleName="fis" componentVisibility="1"
+               uiType="uiFixedImageSlider" componentRectangle="358 16 100 60" uiSliderStyle="LinearHorizontal" uiFixedSliderContent="v0&#10;v1&#10;v2&#10;v3&#10;v4&#10;v5&#10;v6&#10;v7" />
+  </modulator>
+</panel>

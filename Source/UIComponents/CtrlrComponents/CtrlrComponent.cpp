@@ -141,6 +141,12 @@ CtrlrComponent::~CtrlrComponent()
         delete selectionBorder.release();
     componentTree.removeListener (this);
     masterReference.clear();
+
+    if (ownLookAndFeel != nullptr)
+    {
+        setLookAndFeel (nullptr); // A LookAndFeel must not be deleted while a component uses it
+        ownLookAndFeel.reset();
+    }
 }
 
 void CtrlrComponent::resized()
@@ -818,6 +824,16 @@ double CtrlrComponent::getMaximum()
 double CtrlrComponent::getMinimum()
 {
     return (owner.getMinModulatorValue());
+}
+
+// Added v8.0.100. Sets a LookAndFeel that the component made for itself (its ui*LookAndFeel
+// property, the V1-V3 panels), or nullptr for the parent's, and deletes the one it made before.
+// Before, each of them stayed in memory until CtrlrX quit.
+void CtrlrComponent::setOwnLookAndFeel (LookAndFeel *newLookAndFeel)
+{
+    std::unique_ptr<LookAndFeel> previous = std::move (ownLookAndFeel);
+    ownLookAndFeel.reset (newLookAndFeel);
+    setLookAndFeel (newLookAndFeel); // after this nothing uses the previous one
 }
 
 void CtrlrComponent::setCustomLookAndFeel (LookAndFeelBase *customLookAndFeel)

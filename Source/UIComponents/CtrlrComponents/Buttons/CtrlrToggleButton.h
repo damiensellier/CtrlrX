@@ -4,6 +4,16 @@
 #include "CtrlrComponents/CtrlrComponent.h"
 class CtrlrValueMap;
 
+// Added v8.0.100. The radio style of uiToggleButton (uiButtonIsRadioButton), after John Goodland's
+// CustomRadioButtonLNF (v8.41): a circle with a dot. It draws with the button's own colours, so the
+// toggle's colour properties drive it: tick = circle and dot, text, TextButton::buttonColourId
+// (uiButtonColourOff) = the circle's fill. One per panel (CtrlrPanel::getRadioButtonLookAndFeel()).
+class CtrlrRadioButtonLookAndFeel : public LookAndFeel_V4
+{
+public:
+    void drawToggleButton (Graphics &g, ToggleButton &button, bool shouldDrawButtonAsHighlighted, bool shouldDrawButtonAsDown) override;
+};
+
 class CtrlrToggleButton  : public CtrlrComponent,
                            public Button::Listener,
                            public LookAndFeel_V4
@@ -33,6 +43,7 @@ public:
     static LookAndFeel* getLookAndFeelFromComponentProperty(const String &lookAndFeelComponentProperty);
     void resetLookAndFeelOverrides();
     void updatePropertiesPanel();
+    void applyRadioStyle();
 	CtrlrValueMap &getValueMap() { return (*valueMap); }
 	void customLookAndFeelChanged(LookAndFeelBase *customLookAndFeel = nullptr) {}
 

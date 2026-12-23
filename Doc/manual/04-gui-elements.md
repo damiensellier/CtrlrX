@@ -45,6 +45,20 @@ Continuous (or stepped) value controls — knobs and faders.
 `RotaryHorizontalVerticalDrag`, `TwoValueHorizontal/Vertical`, `ThreeValueHorizontal/Vertical`,
 `IncDecButtons`.
 
+### Inc/dec button colours
+
+In the `IncDecButtons` style a **uiSlider** or **uiFixedSlider** shows a value with a **+** and a
+**−** button. Two properties colour the buttons:
+
+| Property | Colours |
+|---|---|
+| *Inc/Dec buttons background colour* | the button face |
+| *Inc/Dec buttons text colour* | the + and − |
+
+Choosing the slider's own *LookAndFeel type* sets both back to that theme's colours. Under a V4
+LookAndFeel a uiFixedSlider also shows its value in its *value font* and *value justification*, as a
+uiSlider does.
+
 > 🔗 Deeper: **Filmstrip images** — a tall (or wide) PNG that stacks one frame per value. A 0–127
 > knob needs 128 frames. Set **Frame width/height** and **Image frame orientation** (vertical/
 > horizontal) to match your artwork. Upload the image via the **Resources** tab first
@@ -54,14 +68,47 @@ Continuous (or stepped) value controls — knobs and faders.
 
 | Type | What it is | Reach for it when… |
 |---|---|---|
-| **uiToggleButton** | A two-state on/off button drawn by CtrlrX. | A simple on/off parameter. |
+| **uiToggleButton** | A two-state on/off button drawn by CtrlrX: a check box, or a [radio button](#radio-button-style). | A simple on/off parameter. |
 | **uiButton** | A text button; can be momentary or toggle. | A trigger (e.g. "Send patch") or a labelled toggle. |
 | **uiImageButton** | A button whose states are frames of a filmstrip image. | Custom-looking switches/LEDs. |
-| **uiCombo** | A dropdown list of named choices (with fuzzy search). | Choosing from a named list (e.g. LFO shape). |
+| **uiCombo** | A dropdown list of named choices (with fuzzy search and [multi-column popups](#multi-column-popups)). | Choosing from a named list (e.g. LFO shape). |
 | **uiHyperlink** | A clickable link that opens a URL. | Linking to a manual, your site, etc. |
 
 > 💡 Tip: **uiCombo** is the friendliest way to expose an enumerated parameter, because each MIDI
 > value gets a human label. Its choices come from a value map — see [Chapter 5](05-value-mapping.md).
+
+### Radio button style
+
+Turn on *Radio button style* and a **uiToggleButton** draws a circle with a dot instead of a check
+box. It is off by default. The toggle's colour rows then have names for what they colour:
+
+| Row in the radio style | Usual name | Colours |
+|---|---|---|
+| *Radio button colour* | *Button tick mark colour* | the circle and the dot |
+| *Radio button text colour* | *Button text colour [on]* | the text |
+| *Radio background colour* | *Button background colour [off]* | the inside of the circle |
+| *Unused in radio style* | *Button outline when focused* | — |
+
+Choosing a *Button LookAndFeel type* sets the colours to that theme's and keeps the radio style.
+
+> 💡 Tip: the radio style is only a look. To let one button of a set be on at a time, give the
+> buttons the same *Radio group* number.
+
+### Multi-column popups
+
+A **uiCombo** with a long list can show its popup in columns. Four properties set the popup; their
+defaults give the usual one-column list.
+
+| Property | Default | Effect |
+|---|---|---|
+| *Combo menu maximum columns* | 1 column | Up to 4 columns in the list (used when the list is taller than the panel), up to 7 in the search popup. |
+| *Bind combo menu to panel bounds* | off | The popup stays inside the panel. |
+| *Combo menu popup direction* | Automatic | Opens the popup upwards or downwards. |
+| *Combo menu maximum width (0 = unlimited)* | 0 | Caps the width of the popup's items, and of the search popup. |
+
+With *Combo search item* on, the search popup shows its matches in the same number of columns, row by
+row. It lists the items that contain the typed text first; only when none does, it lists items that
+are close to it (a typo such as "bsas" for "bass").
 
 ## Statics
 

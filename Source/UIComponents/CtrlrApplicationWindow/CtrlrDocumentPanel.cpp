@@ -82,7 +82,6 @@ void CtrlrDocumentPanel::activeDocumentChanged()
                 CtrlrDocumentPanelCloseButton *closeTabButton = new CtrlrDocumentPanelCloseButton("x"); // Added v5.6.30. Brings back the close button for panel tabs
                 closeTabButton->addListener (this);
                 closeTabButton->setSize(20, 20);
-                closeTabButton->getProperties().set ("index", bar.indexOfTabButton(button));
                 closeTabButton->setMouseCursor (MouseCursor::PointingHandCursor);
                 button->setExtraComponent (closeTabButton, TabBarButton::afterText);
             }
@@ -94,7 +93,10 @@ void CtrlrDocumentPanel::activeDocumentChanged()
 
 void CtrlrDocumentPanel::buttonClicked (Button *button) // Updated v5.6.34. Get the appropriate index panel from the close tab index.
 {
-    int index = (int)button->getProperties().getWithDefault("index", -1);
+    // Updated v8.0.100. The tab the button is on now, not an index stored when the button was made: JUCE 8
+    // calls activeDocumentChanged() before it removes a closed panel's tab (JUCE 6: after), so stored ones got old
+    TabBarButton *tabButton = button->findParentComponentOfClass<TabBarButton>();
+    const int index = tabButton != nullptr ? tabButton->getIndex() : -1;
     TabbedComponent *tc = getCurrentTabbedComponent();
 
     if (tc != nullptr)

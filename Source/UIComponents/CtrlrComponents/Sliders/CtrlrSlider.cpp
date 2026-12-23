@@ -66,19 +66,19 @@ CtrlrSlider::CtrlrSlider (CtrlrModulator &owner)
 	
 	if (LegacyMode || panelLnF == "V3") // Added v5.6.34. Not really good because it will create a new LnF but won't destroy it so it will lead to memory leaks
 	{
-		setLookAndFeel(new LookAndFeel_V3());
+		setOwnLookAndFeel(new LookAndFeel_V3());
 		setProperty(Ids::uiSliderLookAndFeel, "V3");
 	}
 	
 	else if (panelLnF == "V2") // Added v5.6.34. Not really good because it will create a new LnF but won't destroy it so it will lead to memory leaks
 	{
-		setLookAndFeel(new LookAndFeel_V2());
+		setOwnLookAndFeel(new LookAndFeel_V2());
 		setProperty(Ids::uiSliderLookAndFeel, "V2");
 	}
 	
 	else if (panelLnF == "V1") // Added v5.6.34. Not really good because it will create a new LnF but won't destroy it so it will lead to memory leaks
 	{
-		setLookAndFeel(new LookAndFeel_V1());
+		setOwnLookAndFeel(new LookAndFeel_V1());
 		setProperty(Ids::uiSliderLookAndFeel, "V1");
 	}
 	
@@ -144,8 +144,10 @@ void CtrlrSlider::sliderValueChanged (Slider* sliderThatWasMoved)
 {
     if (sliderThatWasMoved == &ctrlrSlider)
     {
-        if ((bool)owner.getOwnerPanel().getEditor()->getProperty(Ids::uiPanelEditMode) == true)
-            return;
+        // Removed v8.0.100. A uiSlider in edit mode works as in run mode, like the other three sliders (#342):
+        // no path brings a value back here, and the check left the knob at a value the modulator didn't have
+        // if ((bool)owner.getOwnerPanel().getEditor()->getProperty(Ids::uiPanelEditMode) == true)
+        //     return;
 
         setComponentValue (ctrlrSlider.getValue(), true);
     }
@@ -215,7 +217,7 @@ void CtrlrSlider::valueTreePropertyChanged (ValueTree &treeWhosePropertyHasChang
         updatingLookAndFeel = true; // Set guard flag
         
         String LookAndFeelType = getProperty(property);
-        setLookAndFeel(getLookAndFeelFromComponentProperty(LookAndFeelType)); // Updates the current component LookAndFeel
+        setOwnLookAndFeel(getLookAndFeelFromComponentProperty(LookAndFeelType)); // Updates the current component LookAndFeel
         
         resetLookAndFeelOverrides(); // Retrieves LookAndFeel colours from selected ColourScheme. Safe to call because it has a condition for restore state.
 		

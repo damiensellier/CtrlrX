@@ -6,6 +6,40 @@
 #include "CtrlrIDs.h"
 #include "CtrlrPanel/CtrlrPanel.h"
 
+void CtrlrRadioButtonLookAndFeel::drawToggleButton (Graphics &g, ToggleButton &button, bool shouldDrawButtonAsHighlighted, bool)
+{
+    auto bounds = button.getLocalBounds().toFloat();
+    bounds.removeFromLeft (5.0f); // so that the outer stroke is not clipped
+
+    const auto fontSize = jmin (15.0f, bounds.getHeight() * 0.75f);
+    const auto radioBounds = bounds.removeFromLeft (fontSize).withSizeKeepingCentre (fontSize, fontSize);
+
+    Colour rimAndDot = button.findColour (ToggleButton::tickColourId);
+    const Colour text = button.findColour (ToggleButton::textColourId);
+    const Colour fill = button.findColour (TextButton::buttonColourId);
+
+    if (shouldDrawButtonAsHighlighted)
+        rimAndDot = rimAndDot.brighter (0.2f);
+    if (! button.isEnabled())
+        rimAndDot = rimAndDot.withAlpha (0.3f);
+
+    g.setColour (fill);
+    g.fillEllipse (radioBounds);
+    g.setColour (rimAndDot);
+    g.drawEllipse (radioBounds, 1.5f);
+
+    if (button.getToggleState())
+        g.fillEllipse (radioBounds.reduced (3.5f));
+
+    if (button.getButtonText().isNotEmpty())
+    {
+        g.setColour (text.withMultipliedAlpha (button.isEnabled() ? 1.0f : 0.5f));
+        g.setFont (FontOptions (fontSize));
+        bounds.removeFromLeft (6.0f); // gap between the circle and the text
+        g.drawFittedText (button.getButtonText(), bounds.toNearestInt(), Justification::centredLeft, 1);
+    }
+}
+
 CtrlrToggleButton::CtrlrToggleButton (CtrlrModulator &owner)
     : CtrlrComponent(owner),
       ctrlrButton (0)
@@ -23,6 +57,7 @@ CtrlrToggleButton::CtrlrToggleButton (CtrlrModulator &owner)
 	owner.setProperty (Ids::modulatorMin, 0);
     
     setProperty (Ids::uiButtonLookAndFeel, "Default");
+    setProperty (Ids::uiButtonIsRadioButton, false);
 
     if ( owner.getOwnerPanel().getEditor()->getProperty(Ids::uiPanelLookAndFeel) == "V3"
         || owner.getOwnerPanel().getEditor()->getProperty(Ids::uiPanelLookAndFeel) == "V2"
@@ -42,10 +77,13 @@ CtrlrToggleButton::CtrlrToggleButton (CtrlrModulator &owner)
     }
     else
     {
-        setProperty (Ids::uiButtonTextColourOn, (String)LookAndFeel::findColour(ToggleButton::textColourId).toString()); // Text colour
-        setProperty (Ids::uiButtonColourOff, (String)LookAndFeel::findColour(ToggleButton::textColourId).withAlpha(0.7f).toString()); // V2 specific Colour
-        setProperty (Ids::uiToggleButtonFocusOutline, (String)LookAndFeel::findColour(ToggleButton::tickDisabledColourId).withAlpha(0.5f).toString()); // Tick colour
-        setProperty (Ids::uiToggleButtontickColour, (String)LookAndFeel::findColour(ToggleButton::tickColourId).toString()); // Tick colour
+        // Updated v8.0.100. The panel's colours. LookAndFeel::findColour() read the toggle's own
+        // LookAndFeel_V4 base, which has JUCE's Dark scheme whatever the panel uses.
+        const LookAndFeel &panelLookAndFeel = owner.getOwnerPanel().getEditor()->getLookAndFeel();
+        setProperty (Ids::uiButtonTextColourOn, (String)panelLookAndFeel.findColour(ToggleButton::textColourId).toString()); // Text colour
+        setProperty (Ids::uiButtonColourOff, (String)panelLookAndFeel.findColour(ToggleButton::textColourId).withAlpha(0.7f).toString()); // V2 specific Colour
+        setProperty (Ids::uiToggleButtonFocusOutline, (String)panelLookAndFeel.findColour(ToggleButton::tickDisabledColourId).withAlpha(0.5f).toString()); // Tick colour
+        setProperty (Ids::uiToggleButtontickColour, (String)panelLookAndFeel.findColour(ToggleButton::tickColourId).toString()); // Tick colour
     }
     setSize (88, 48);
 }
@@ -153,10 +191,25 @@ void CtrlrToggleButton::valueTreePropertyChanged (ValueTree &treeWhosePropertyHa
 	{
 		ctrlrButton->setToggleState (false, dontSendNotification);
 	}
+    else if (property == Ids::uiButtonIsRadioButton)
+    {
+        applyRadioStyle();
+
+        if (restoreStateInProgress == false)
+        {
+            // The property pane renames the colour rows in the radio style. Rebuild it after this
+            // change, which may come from one of its own rows.
+            Component::SafePointer<CtrlrToggleButton> safeThis (this);
+            MessageManager::callAsync ([safeThis]() {
+                if (safeThis != nullptr)
+                    safeThis->updatePropertiesPanel();
+            });
+        }
+    }
     else if (property == Ids::uiButtonLookAndFeel)
     {
         String LookAndFeelType = getProperty(property);
-        setLookAndFeel(CtrlrToggleButton::getLookAndFeelFromComponentProperty(LookAndFeelType)); // Updates the current component LookAndFeel
+        setOwnLookAndFeel(CtrlrToggleButton::getLookAndFeelFromComponentProperty(LookAndFeelType)); // Updates the current component LookAndFeel
         
         updatingLookAndFeel = true; // Set guard flag
 
@@ -238,7 +291,10 @@ void CtrlrToggleButton::resetLookAndFeelOverrides()
 {
     if (restoreStateInProgress == false) // To prevent the props lines position stacking up to top and keep their original position
     {
-        setProperty (Ids::componentLabelColour, (String)LookAndFeel::findColour(Label::textColourId).toString());
+        // The colours of the LookAndFeel the toggle uses (its own, or the panel's
+        // for Default), not of its LookAndFeel_V4 base (JUCE's Dark scheme)
+        const LookAndFeel &lookAndFeel = getLookAndFeel();
+        setProperty (Ids::componentLabelColour, (String)lookAndFeel.findColour(Label::textColourId).toString());
 
         if (getProperty(Ids::uiButtonLookAndFeel) == "V4 Light") // Because V4 Light scheme returns white on white colours
         {
@@ -249,14 +305,24 @@ void CtrlrToggleButton::resetLookAndFeelOverrides()
         }
         else
         {
-            setProperty (Ids::uiButtonTextColourOn, (String)LookAndFeel::findColour(ToggleButton::textColourId).toString()); // Text colour
-            setProperty (Ids::uiButtonColourOff, (String)LookAndFeel::findColour(ToggleButton::textColourId).withAlpha(0.7f).toString()); // V2 specific Colour
-            setProperty (Ids::uiToggleButtonFocusOutline, (String)LookAndFeel::findColour(ToggleButton::tickDisabledColourId).withAlpha(0.5f).toString()); // Tick colour
-            setProperty (Ids::uiToggleButtontickColour, (String)LookAndFeel::findColour(ToggleButton::tickColourId).toString()); // Tick colour
+            setProperty (Ids::uiButtonTextColourOn, (String)lookAndFeel.findColour(ToggleButton::textColourId).toString()); // Text colour
+            setProperty (Ids::uiButtonColourOff, (String)lookAndFeel.findColour(ToggleButton::textColourId).withAlpha(0.7f).toString()); // V2 specific Colour
+            setProperty (Ids::uiToggleButtonFocusOutline, (String)lookAndFeel.findColour(ToggleButton::tickDisabledColourId).withAlpha(0.5f).toString()); // Tick colour
+            setProperty (Ids::uiToggleButtontickColour, (String)lookAndFeel.findColour(ToggleButton::tickColourId).toString()); // Tick colour
         }
 		
         updatePropertiesPanel(); // Refreshes property pane
     }
+}
+
+// The radio LookAndFeel is set on the inner ToggleButton, so a LookAndFeel chosen for the toggle
+// (uiButtonLookAndFeel) still gives the colours, and the radio drawing stays.
+void CtrlrToggleButton::applyRadioStyle()
+{
+    if ((bool) getProperty (Ids::uiButtonIsRadioButton))
+        ctrlrButton->setLookAndFeel (&owner.getOwnerPanel().getRadioButtonLookAndFeel());
+    else
+        ctrlrButton->setLookAndFeel (nullptr);
 }
 
 void CtrlrToggleButton::updatePropertiesPanel()

@@ -318,6 +318,7 @@ class CtrlrPanel:	public ValueTree::Listener,
 		void addPanelListener (CtrlrPanel::Listener *l)													{ listeners.add(l); }
 		void removePanelListener (CtrlrPanel::Listener *l)												{ listeners.remove(l); }
 		CtrlrSysexProcessor &getSysExProcessor()														{ return (ctrlrSysexProcessor); }
+		LookAndFeel &getRadioButtonLookAndFeel();
 		ValueTree &getObjectTree()																		{ return (panelTree); }
 		CtrlrPanelProcessor &getProcessor()																{ return (processor); }
 		CtrlrPanelMIDISnapshot &getSnapshot()															{ return (snapshot); }
@@ -385,6 +386,7 @@ class CtrlrPanel:	public ValueTree::Listener,
 		WeakReference<CtrlrPanelEditor> ctrlrPanelEditor;
 		CtrlrManager &owner;
 		OwnedArray <CtrlrModulator,CriticalSection> ctrlrModulators;
+		std::unique_ptr<LookAndFeel> radioButtonLookAndFeel; // shared by the toggles in the radio style; outlives them (the destructor clears ctrlrModulators)
 		Array <ComponentReference> radioGrouppedComponent;
 		Array <int,CriticalSection> globalVariables;
 		Array<MidiMessage> oversizedReceived; // too big for MidiMessageCollector's MidiBuffer

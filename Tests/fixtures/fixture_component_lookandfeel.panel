@@ -1,0 +1,77 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<panel name="Component LookAndFeel" panelShowDialogs="1" panelMessageTime="2000.0" panelAuthorName="Sgorpi" panelAuthorEmail="" panelAuthorDonateUrl="" panelAuthorUrl="" panelAuthorDesc="" panelVersionMajor="1" panelVersionMinor="0" panelVersionName="1" panelVendor="test" panelDevice="test" panelCertificateWinSelectPath="" panelCertificateWinPassCode="" panelPlugType="Instrument|Synth" panelExportPublicKey="" panelExportServerAuthURL="https://localhost:8000/auth/authenticate" panelMidiSnapshotAfterLoad="0" panelMidiSnapshotAfterProgramChange="0" panelMidiSnapshotDelay="10.0" panelMidiSnapshotShowProgress="0" panelMidiInputDevice="-- None" panelMidiInputChannelDevice="1" panelMidiControllerDevice="-- None" panelMidiControllerChannelDevice="3" panelMidiOutputDevice="-- None" panelMidiOutputChannelDevice="1" panelMidiInputFromHost="1" panelMidiInputChannelHost="1" panelMidiInputFromHostCompare="1" panelMidiOutputToHost="1" panelMidiOutputChannelHost="1" panelMidiThruH2H="0" panelMidiThruH2HChannelize="0" panelMidiThruH2D="0" panelMidiThruH2DChannelize="0" panelMidiThruD2H="0" panelMidiThruD2HChannelize="0" panelMidiThruD2D="0" panelMidiThruD2DChannelize="0" panelMidiRealtimeIgnore="0" panelMidiInputThreadPriority="7.0" panelMidiProgram="0" panelMidiBankLsb="0" panelMidiBankMsb="0" panelMidiSendProgramChangeOnLoad="0" panelMidiProgramCalloutOnprogramChange="0" panelMidiMatchCacheSize="32.0" panelMidiGlobalDelay="0" panelMidiPauseOut="0" panelMidiPauseIn="0" panelOSCEnabled="0" panelOSCPort="-1" panelOSCProtocol="0" luaPanelMidiChannelChanged="-- None" luaPanelMidiReceived="-- None" luaPanelMidiMultiReceived="-- None" luaPanelLoaded="-- None" luaPanelBeforeLoad="-- None" luaPanelSaved="-- None" luaPanelResourcesLoaded="-- None" luaPanelProgramChanged="-- None" luaPanelGlobalChanged="-- None" luaPanelMessageHandler="-- None" luaPanelModulatorValueChanged="-- None" luaPanelSaveState="-- None" luaPanelRestoreState="-- None" luaPanelMidiSnapshotPost="-- None" luaPanelMidiSnapshotPre="-- None" luaAudioProcessBlock="-- None" luaPanelOSCReceived="-- None" panelFilePath="./test.panel" panelLastSaveDir="/CtrlrX/Tests" panelUID="8.CompLnF0001" panelInstanceUID="fa37" panelInstanceManufacturerID="JncC" panelModulatorListColumns="-- None" panelModulatorListCsvDelimiter="," panelModulatorListXmlRoot="ctrlrModulatorList" panelModulatorListXmlModulator="ctrlrModulator" panelModulatorListSortOption="1.0" panelGlobalVariables="-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1" panelResources="-- None" panelPropertyDisplayIDs="0" panelIndex="0" panelIsDirty="0">
+  <uiWindowManager />
+  <luaManager>
+    <luaManagerMethods>
+      <luaMethod luaMethodName="tabChanged" luaMethodCode="tabChanged = function(mod, tabIndex)&#10;&#09;_tabCalls = (_tabCalls or 0) + 1&#10;&#09;_lastTab = tabIndex&#10;end" luaMethodLinkedProperty="" luaMethodSource="0" uuid="00000000000000000000000000000041" luaMethodValid="1" />
+    </luaManagerMethods>
+  </luaManager>
+  <panelResources />
+  <uiPanelEditor uiPanelCanvasRectangle="0 0 600 400" name="Test Panel" uiPanelEditMode="0" uiViewPortWidth="1048" uiViewPortHeight="512" uiPanelLock="0" uiPanelDisabledOnEdit="0" uiPanelMenuBarVisible="1" uiPanelMenuBarHideOnExport="0" uiPanelProgramsMenuHideOnExport="0" uiPanelMidiControllerMenuHideOnExport="0" uiPanelMidiThruMenuHideOnExport="0" uiPanelMidiChannelMenuHideOnExport="0" uiPanelViewPortSize="756" uiPanelPropertiesSize="284" uiViewPortResizable="1" uiViewPortShowScrollBars="1" uiViewPortEnableResizeLimits="0" uiViewPortMinWidth="0" uiViewPortMinHeight="0" uiViewPortMaxWidth="0" uiViewPortMaxHeight="0" uiViewPortEnableFixedAspectRatio="0" uiViewPortFixedAspectRatio="1.5" uiPanelZoom="1.0" uiPanelViewPortBackgroundColour="b2efefef" uiPanelBackgroundColour="ffefefef" uiPanelBackgroundColour1="ffefefef" uiPanelBackgroundColour2="ffc7c7c7" uiPanelBackgroundGradientType="0" uiPanelImageResource="-- None" uiPanelImageAlpha="255.0" uiPanelImageLayout="64" uiPanelSnapActive="1" uiPanelSnapSize="8" uiPanelPropertiesOnRight="0" luaPanelPaintBackground="-- None" luaViewPortResized="-- None" luaPanelResized="-- None" luaPanelFileDragDropHandler="-- None" luaPanelFileDragEnterHandler="-- None" luaPanelFileDragExitHandler="-- None" uiPanelInvisibleComponentAlpha="0.5" uiPanelTooltipPlacement="2" uiPanelTooltipFont="&lt;Sans-Serif&gt;;12;0;0;0;0;1;3" uiPanelTooltipColour="ff000000" uiPanelTooltipBackgroundColour="ffffffff" uiPanelTooltipOutlineColour="ffdddddd" uiPanelTooltipCornerRound="1.0" uiPanelLegacyMode="0" uiPanelLookAndFeel="V4 Light">
+    <uiPanelCanvasLayer uiPanelCanvasLayerName="New layer" uiPanelCanvasLayerUid="2a4cf744000000008504000000000000" uiPanelCanvasLayerColour="0x000000" uiPanelCanvasLayerVisibility="1" uiPanelCanvasLayerIndex="0" />
+  </uiPanelEditor>
+  <modulator modulatorVstExported="1" vstIndex="0" name="sl" modulatorMin="0.0" modulatorMax="7.0" modulatorValue="0.0">
+    <midi midiMessageType="0" midiMessageChannelOverride="0" midiMessageChannel="1"
+          midiMessageCtrlrNumber="30" midiMessageCtrlrValue="0" midiMessageMultiList=""
+          midiMessageSysExFormula="" midiMessageLatchAndStream="0" />
+    <component componentLayerUid="2a4cf744000000008504000000000000" componentVisibleName="sl" componentVisibility="1"
+               uiType="uiSlider" componentRectangle="16 16 100 90" />
+  </modulator>
+  <modulator modulatorVstExported="1" vstIndex="1" name="fs" modulatorMin="0.0" modulatorMax="7.0" modulatorValue="0.0">
+    <midi midiMessageType="0" midiMessageChannelOverride="0" midiMessageChannel="1"
+          midiMessageCtrlrNumber="31" midiMessageCtrlrValue="0" midiMessageMultiList=""
+          midiMessageSysExFormula="" midiMessageLatchAndStream="0" />
+    <component componentLayerUid="2a4cf744000000008504000000000000" componentVisibleName="fs" componentVisibility="1"
+               uiType="uiFixedSlider" componentRectangle="126 16 100 90" uiFixedSliderContent="v0&#10;v1&#10;v2&#10;v3&#10;v4&#10;v5&#10;v6&#10;v7" />
+  </modulator>
+  <modulator modulatorVstExported="1" vstIndex="2" name="is" modulatorMin="0.0" modulatorMax="7.0" modulatorValue="0.0">
+    <midi midiMessageType="0" midiMessageChannelOverride="0" midiMessageChannel="1"
+          midiMessageCtrlrNumber="32" midiMessageCtrlrValue="0" midiMessageMultiList=""
+          midiMessageSysExFormula="" midiMessageLatchAndStream="0" />
+    <component componentLayerUid="2a4cf744000000008504000000000000" componentVisibleName="is" componentVisibility="1"
+               uiType="uiImageSlider" componentRectangle="236 16 100 90" />
+  </modulator>
+  <modulator modulatorVstExported="1" vstIndex="3" name="fis" modulatorMin="0.0" modulatorMax="7.0" modulatorValue="0.0">
+    <midi midiMessageType="0" midiMessageChannelOverride="0" midiMessageChannel="1"
+          midiMessageCtrlrNumber="33" midiMessageCtrlrValue="0" midiMessageMultiList=""
+          midiMessageSysExFormula="" midiMessageLatchAndStream="0" />
+    <component componentLayerUid="2a4cf744000000008504000000000000" componentVisibleName="fis" componentVisibility="1"
+               uiType="uiFixedImageSlider" componentRectangle="346 16 100 90" uiFixedSliderContent="v0&#10;v1&#10;v2&#10;v3&#10;v4&#10;v5&#10;v6&#10;v7" />
+  </modulator>
+  <modulator modulatorVstExported="1" vstIndex="4" name="bt" modulatorMin="0.0" modulatorMax="7.0" modulatorValue="0.0">
+    <midi midiMessageType="0" midiMessageChannelOverride="0" midiMessageChannel="1"
+          midiMessageCtrlrNumber="34" midiMessageCtrlrValue="0" midiMessageMultiList=""
+          midiMessageSysExFormula="" midiMessageLatchAndStream="0" />
+    <component componentLayerUid="2a4cf744000000008504000000000000" componentVisibleName="bt" componentVisibility="1"
+               uiType="uiButton" componentRectangle="16 126 100 90" />
+  </modulator>
+  <modulator modulatorVstExported="1" vstIndex="5" name="tg" modulatorMin="0.0" modulatorMax="7.0" modulatorValue="0.0">
+    <midi midiMessageType="0" midiMessageChannelOverride="0" midiMessageChannel="1"
+          midiMessageCtrlrNumber="35" midiMessageCtrlrValue="0" midiMessageMultiList=""
+          midiMessageSysExFormula="" midiMessageLatchAndStream="0" />
+    <component componentLayerUid="2a4cf744000000008504000000000000" componentVisibleName="tg" componentVisibility="1"
+               uiType="uiToggleButton" componentRectangle="126 126 100 90" />
+  </modulator>
+  <modulator modulatorVstExported="1" vstIndex="6" name="cb" modulatorMin="0.0" modulatorMax="7.0" modulatorValue="0.0">
+    <midi midiMessageType="0" midiMessageChannelOverride="0" midiMessageChannel="1"
+          midiMessageCtrlrNumber="36" midiMessageCtrlrValue="0" midiMessageMultiList=""
+          midiMessageSysExFormula="" midiMessageLatchAndStream="0" />
+    <component componentLayerUid="2a4cf744000000008504000000000000" componentVisibleName="cb" componentVisibility="1"
+               uiType="uiCombo" componentRectangle="236 126 100 90" uiComboContent="v0&#10;v1&#10;v2&#10;v3&#10;v4&#10;v5&#10;v6&#10;v7" />
+  </modulator>
+  <modulator modulatorVstExported="1" vstIndex="7" name="gr" modulatorMin="0.0" modulatorMax="7.0" modulatorValue="0.0">
+    <midi midiMessageType="0" midiMessageChannelOverride="0" midiMessageChannel="1"
+          midiMessageCtrlrNumber="37" midiMessageCtrlrValue="0" midiMessageMultiList=""
+          midiMessageSysExFormula="" midiMessageLatchAndStream="0" />
+    <component componentLayerUid="2a4cf744000000008504000000000000" componentVisibleName="gr" componentVisibility="1"
+               uiType="uiGroup" componentRectangle="346 126 100 90" />
+  </modulator>
+  <modulator modulatorVstExported="0" name="tb" modulatorMin="0.0" modulatorMax="1.0" modulatorValue="0.0">
+    <component componentLayerUid="2a4cf744000000008504000000000000" componentVisibleName="tb" componentVisibility="1"
+               uiType="uiTabs" componentRectangle="16 240 300 160" uiTabsCurrentTabChanged="tabChanged"
+               uiTabsDepth="24">
+      <uiTabsTab uiTabsTabIndex="0" uiTabsTabName="One" uiTabsTabBackgroundColour="ff808080" />
+      <uiTabsTab uiTabsTabIndex="1" uiTabsTabName="Two" uiTabsTabBackgroundColour="ff808080" />
+    </component>
+  </modulator>
+</panel>

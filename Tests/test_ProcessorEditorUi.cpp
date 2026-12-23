@@ -296,7 +296,14 @@ TEST(KnownIds, new_ids_dont_move_the_saved_columns)
     const auto position = [&](const char *name) {
         return ids.getObjectTree().indexOf(ids.getObjectTree().getChildWithProperty(Ids::name, name));
     };
-    EXPECT_EQ(position("transReqNameOffset") + 1, position("ctrlrPropertyLineHighlight"));
+    // The IDs added after the last one of 5.6.37, in their order. A new ID goes at the end of this list.
+    const char *appended[] = {"transReqNameOffset", "ctrlrPropertyLineHighlight", "uiButtonIsRadioButton",
+                              "uiComboMenuMaxColumns", "uiComboMenuBoundToPanel", "uiComboMenuDirection",
+                              "uiComboMenuMaxWidth"};
+    for (size_t i = 1; i < std::size(appended); ++i)
+        EXPECT_EQ(position(appended[i - 1]) + 1, position(appended[i])) << appended[i];
+    EXPECT_EQ(position(appended[std::size(appended) - 1]) + 1, ids.getObjectTree().getNumChildren() - 1)
+        << "a new ID is not at the end (the constants come last)";
 }
 
 class RemoveProperty : public PropertyRows

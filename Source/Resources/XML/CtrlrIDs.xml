@@ -925,6 +925,11 @@
 
   <!-- Add new IDs here, at the end: panels save the columns of the modulator list as positions in this list -->
   <id name="ctrlrPropertyLineHighlight"   text="Highlight key property rows" type="Bool"/>
+  <id name="uiButtonIsRadioButton"        text="Radio button style" type="Bool"/>
+  <id name="uiComboMenuMaxColumns"        text="Combo menu maximum columns" type="VarNumeric" defaults="@columns" />
+  <id name="uiComboMenuBoundToPanel"      text="Bind combo menu to panel bounds" type="Bool"/>
+  <id name="uiComboMenuDirection"         text="Combo menu popup direction" type="VarText" defaults="Automatic,Upwards,Downwards"/>
+  <id name="uiComboMenuMaxWidth"          text="Combo menu maximum width (0 = unlimited)" type="VarNumeric" defaults="0" />
 
   <!-- Constants used in properties -->
   <constants>
@@ -942,6 +947,7 @@
     <const name="componentlookandfeel" value="Default,V4 Light,V4 Grey,V4 Dark,V4 Midnight,V4 JetBlack,V4 YamDX,V4 AkAPC,V4 AkMPC,V4 LexiBlue,V4 KurzGreen,V4 KorGrey,V4 KorGold,V4 ArturOrange,V4 AiraGreen,V3,V2,V1" />
     <const name="lookandfeelschemes"   value="V4 Light,V4 Grey,V4 Dark,V4 Midnight,V4 JetBlack,V4 YamDX,V4 AkAPC,V4 AkMPC,V4 LexiBlue,V4 KurzGreen,V4 KorGrey,V4 KorGold,V4 ArturOrange,V4 AiraGreen,V3,V2,V1" />
     <const name="lookandfeel"          value="V4,V3,V2,V1" />
+    <const name="columns"              value="1 column=1,2 columns=2,3 columns=3,4 columns=4,5 columns=5,6 columns=6,7 columns=7" />
     <const name="colourSchemes"        value="Default,Light,Grey,Dark,Midnight" />
     <const name="ctrlrColourSchemes"   value="Light,Grey,Dark,Midnight,JetBlack,YamDX,AkAPC,AkMPC,LexiBlue,KurzGreen,KorGrey,KorGold,ArturOrange,AiraGreen" />
     <const name="plugType"        value="Instrument|Drum,Instrument|Piano,Instrument|Synth,Instrument|Tools,Fx|Delay,Fx|Distortion,Fx|Dynamics,Fx|EQ,Fx|Filter,Fx|Instrument,Fx|Mastering,Fx|Modulation,Fx|Pitch Shift,Fx|Restoration,Fx|Reverb,Fx|Spatial,Fx|Synth,Fx|Tools" />
