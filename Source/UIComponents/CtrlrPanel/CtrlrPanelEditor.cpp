@@ -149,11 +149,13 @@ CtrlrPanelEditor::CtrlrPanelEditor(CtrlrPanel &_owner, CtrlrManager &_ctrlrManag
     setProperty(Ids::uiPanelViewPortSize, 800);
     setProperty(Ids::uiPanelPropertiesSize, 300);
     
-    // Updated v8.0.100. uiViewPortMode replaces uiViewPortResizable, uiViewPortShowScrollBars,
-    // uiViewPortEnableFixedAspectRatio and uiViewPortFixedAspectRatio (see restoreState()).
+    // Updated v8.0.100. uiViewPortMode; the four properties below are read in its Legacy mode only
+    // (see restoreState()).
     setProperty(Ids::uiViewPortMode, CtrlrViewPortOptions::modeToString(CtrlrViewPortOptions::Mode::Scrollable));
     setProperty(Ids::uiViewPortFitWindowToCanvasOnOpen, true);
     setProperty(Ids::uiViewPortAutoFitToDisplay, true);
+    setProperty(Ids::uiViewPortResizable, true);
+    setProperty(Ids::uiViewPortShowScrollBars, true);
     setProperty(Ids::uiViewPortWidth, 0);
     setProperty(Ids::uiViewPortHeight, 0);
     setProperty(Ids::uiViewPortEnableResizeLimits, false);
@@ -161,6 +163,8 @@ CtrlrPanelEditor::CtrlrPanelEditor(CtrlrPanel &_owner, CtrlrManager &_ctrlrManag
     setProperty(Ids::uiViewPortMinHeight, 0);
     setProperty(Ids::uiViewPortMaxWidth, 0);
     setProperty(Ids::uiViewPortMaxHeight, 0);
+    setProperty(Ids::uiViewPortEnableFixedAspectRatio, false);
+    setProperty(Ids::uiViewPortFixedAspectRatio, 1.5);
     setProperty(Ids::uiPanelZoom, 1.0);
     
     setProperty(Ids::uiPanelViewPortBackgroundColour, (String) Component::findColour (ResizableWindow::backgroundColourId).withAlpha(0.7f).toString());  // ViewPort background color. was "transparentblack"
@@ -452,16 +456,19 @@ void CtrlrPanelEditor::restoreState(const ValueTree &savedState)
         setProperty(Ids::uiPanelLookAndFeel, "V3");
     }
 
-    // Added v8.0.100. A panel saved without uiViewPortMode gets the mode of the four properties it
-    // replaces; they stay in the file, unread, for older versions. Its uiViewPortWidth/Height were
-    // the last window size, not a start size that the author chose.
+    // Added v8.0.100. A panel saved without uiViewPortMode: Legacy, which keeps the four properties
+    // of 5.6.28, if it has them and was saved by 5.6.29 or later; else the closest new mode. Then its
+    // uiViewPortWidth/Height were the last window size, not a start size that the author chose.
     const ValueTree savedEditor = savedState.getChildWithName(Ids::uiPanelEditor);
     if (!savedEditor.hasProperty(Ids::uiViewPortMode))
     {
-        const auto mode = CtrlrViewPortOptions::migratedMode(savedEditor);
+        const auto mode = CtrlrViewPortOptions::modeAtLoad(savedEditor, getProperty(Ids::uiPanelLegacyMode));
         setProperty(Ids::uiViewPortMode, CtrlrViewPortOptions::modeToString(mode));
-        setProperty(Ids::uiViewPortWidth, 0);
-        setProperty(Ids::uiViewPortHeight, 0);
+        if (mode != CtrlrViewPortOptions::Mode::Legacy)
+        {
+            setProperty(Ids::uiViewPortWidth, 0);
+            setProperty(Ids::uiViewPortHeight, 0);
+        }
     }
 
     getCanvas()->restoreState(savedState);
@@ -538,9 +545,14 @@ void CtrlrPanelEditor::valueTreePropertyChanged(ValueTree &treeWhosePropertyHasC
             canvasHeight = getCanvas()->getHeight(); // Updated v5.6.31 by GoodWeather. Removed type double(canvasHeight)
             canvasWidth = getCanvas()->getWidth(); // Updated v5.6.31 by GoodWeather. Removed type double(canvasWidth)
             canvasAspectRatio = canvasWidth / canvasHeight; // Updated v5.6.31 by GoodWeather. Removed type double(canvasAspectRatio) = double(canvasWidth) / double(canvasHeight)
+            setProperty(Ids::uiViewPortFixedAspectRatio, canvasAspectRatio); // update canvas aspect ratio if canvas is resized
             resized();
         }
         else if (property == Ids::uiViewPortMode
+                 || property == Ids::uiViewPortResizable
+                 || property == Ids::uiViewPortShowScrollBars
+                 || property == Ids::uiViewPortEnableFixedAspectRatio
+                 || property == Ids::uiViewPortFixedAspectRatio
                  || property == Ids::uiViewPortEnableResizeLimits
                  || property == Ids::uiViewPortMinWidth
                  || property == Ids::uiViewPortMinHeight

@@ -99,6 +99,10 @@ Colour CtrlrPropertyComponent::getRowTint() const
         { Ids::uiViewPortMaxHeight, viewportTint },
         { Ids::uiViewPortFitWindowToCanvasOnOpen, viewportTint },
         { Ids::uiViewPortAutoFitToDisplay, viewportTint },
+        { Ids::uiViewPortResizable, viewportTint },
+        { Ids::uiViewPortShowScrollBars, viewportTint },
+        { Ids::uiViewPortEnableFixedAspectRatio, viewportTint },
+        { Ids::uiViewPortFixedAspectRatio, viewportTint },
         { Ids::uiPanelZoom, viewportTint },
         { Ids::uiPanelViewPortBackgroundColour, viewportTint }
     };

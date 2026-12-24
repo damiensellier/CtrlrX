@@ -100,7 +100,9 @@ Two mechanisms let a panel keep data:
 The panel property **ViewPort mode** (`uiViewPortMode`) sets how the window of an **exported,
 restricted** instance behaves when it opens and when the user resizes it, in the plugin and in the
 standalone. In CtrlrX itself, and while you edit, the panel is shown at its saved zoom whatever the
-mode. New panels are **Scrollable**.
+mode. New panels are **Scrollable**. A fourth mode, **Legacy**, keeps the window settings of
+CtrlrX 5.6.28 to 5.6.37 for panels made with those versions (see
+[Panels made with older versions](#panels-made-with-older-versions)).
 
 | | Scrollable | Fixed | Scaled |
 |---|---|---|---|
@@ -132,7 +134,7 @@ viewport's background colour (`uiPanelViewPortBackgroundColour`).
 ### From Lua
 
 ```lua
-local mode = panel:getPanelEditor():getProperty("uiViewPortMode") -- "Scrollable", "Fixed" or "Scaled"
+local mode = panel:getPanelEditor():getProperty("uiViewPortMode") -- "Scrollable", "Fixed", "Scaled" or "Legacy"
 local w = panel:getPanelEditor():getWidth()                        -- the panel's current width
 ```
 
@@ -142,22 +144,37 @@ In a Scrollable panel `uiViewPortWidth` is the start size, not the current width
 ### Panels made with older versions
 
 Before 8.0.100 four properties did this work: `uiViewPortResizable`, `uiViewPortShowScrollBars`,
-`uiViewPortEnableFixedAspectRatio` and `uiViewPortFixedAspectRatio`. They have no effect any more.
-When a panel without a ViewPort mode opens, CtrlrX chooses one from them:
+`uiViewPortEnableFixedAspectRatio` and `uiViewPortFixedAspectRatio`. The mode **Legacy** uses them
+as before; the other three modes ignore them. When a panel without a ViewPort mode opens, CtrlrX
+chooses one:
 
-| The panel had | It becomes |
+| The panel | It becomes |
 |---|---|
-| *resizable* off | **Fixed** |
-| *fixed aspect ratio* on | **Scaled** |
+| has the four properties and was saved by CtrlrX 5.6.29 or later (`uiPanelLegacyMode` off) | **Legacy** |
+| else: *resizable* off | **Fixed** |
+| else: *fixed aspect ratio* on | **Scaled** |
 | anything else | **Scrollable** |
 
-Its `uiViewPortWidth` and `uiViewPortHeight` are set to `0`: they held the size of the window when
-the panel was last saved, not a size somebody chose. The four old values stay in the file, so the
-panel still opens the same way in an older CtrlrX. An exported panel keeps the CtrlrX it was exported
-with, so nothing changes for it until you export it again.
+**Legacy** works as before 8.0.100:
+
+| | Legacy |
+|---|---|
+| Resizable | *ViewPort is resizable* |
+| Scroll bars | *ViewPort scrollbars* |
+| Aspect ratio | *ViewPort fixed aspect ratio*, when *enable aspect ratio* is on |
+| Opens at | the size the user left it at, else the canvas size plus the menu bar |
+| Zoom | the saved `uiPanelZoom`; a `luaViewPortResized` method can set it from the window size |
+| Size limits | with the aspect ratio: the minimum and maximum **width** when *resize limits* is on, else the size of the first opening; without: the four `uiViewPortMin/Max…` values, when *resize limits* is on and all four are set |
+
+In Legacy `uiViewPortWidth` and `uiViewPortHeight` hold the current size, and CtrlrX writes them.
+A panel that gets one of the three new modes has them set to `0`: they held the size of the window
+when the panel was last saved, not a size somebody chose. The four old values stay in the file in
+every mode, so the panel still opens the same way in an older CtrlrX. An exported panel keeps the
+CtrlrX it was exported with, so nothing changes for it until you export it again.
 
 **Moving from a `luaViewPortResized` script.** If your panel scales itself from Lua (it sets
-`uiPanelZoom` from the window size), choose **Scaled** and remove every line that sets `uiPanelZoom`,
+`uiPanelZoom` from the window size), it opens as **Legacy** and works as before. To let CtrlrX do the
+scaling, choose **Scaled** and remove every line that sets `uiPanelZoom`,
 also the ones in `luaPanelLoaded` or an *init* method: they undo the scaling until the next resize.
 
 ## Troubleshooting & platform notes

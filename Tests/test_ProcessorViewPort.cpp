@@ -16,11 +16,12 @@
 /**
  * The window of an exported (restricted) instance, set by uiViewPortMode: Scrollable (resizable,
  * scroll bars), Fixed (the panel's size, not resizable), Scaled (the panel zoomed to the window,
- * which keeps the panel's aspect ratio).
+ * which keeps the panel's aspect ratio), Legacy (the four properties of 5.6.28).
  *
  * ViewPortOptions: the rules themselves (CtrlrViewPortOptions), for both the plugin editor and the
- * standalone window. ViewPortMigration, ViewPortPanel: panels saved before uiViewPortMode get their
- * mode from the four properties it replaces. ViewPortEditor: the rules on a real plugin editor.
+ * standalone window. ViewPortMigration, ViewPortPanel: a panel saved before uiViewPortMode is
+ * Legacy if it has the four properties and was saved by 5.6.29 or later (uiPanelLegacyMode 0);
+ * else it gets the closest new mode. ViewPortEditor: the rules on a real plugin editor.
  *
  * A test can't build an exported instance (its panel is read from the plugin binary). The fixture
  * puts the manager in the restricted mode (CtrlrManager::setInstanceModeForTests), copies the panel
@@ -28,8 +29,9 @@
  * standalone window needs a window manager for its frame; the GUI walk covers it.
  *
  * Fixture fixture_viewport.panel: canvas 600 x 400, zoom 1, menu bar visible, one slider, no
- * uiViewPortMode, Damien's four properties at their defaults, a saved viewport size 1048 x 512;
- * luaViewPortResized = onViewPortResized, which counts its calls in the Lua global resizedCount.
+ * uiViewPortMode, Damien's four properties at their defaults, uiPanelLegacyMode 0 (so it loads as
+ * Legacy), a saved viewport size 1048 x 512; luaViewPortResized = onViewPortResized, which counts
+ * its calls in the Lua global resizedCount.
  */
 
 using Mode = CtrlrViewPortOptions::Mode;
@@ -64,9 +66,10 @@ TEST(ViewPortOptions, mode_names)
     EXPECT_EQ(CtrlrViewPortOptions::modeFromString("Scrollable"), Mode::Scrollable);
     EXPECT_EQ(CtrlrViewPortOptions::modeFromString("Fixed"), Mode::Fixed);
     EXPECT_EQ(CtrlrViewPortOptions::modeFromString("Scaled"), Mode::Scaled);
+    EXPECT_EQ(CtrlrViewPortOptions::modeFromString("Legacy"), Mode::Legacy);
     EXPECT_EQ(CtrlrViewPortOptions::modeFromString(""), Mode::Scrollable);
     EXPECT_EQ(CtrlrViewPortOptions::modeFromString("Stretched"), Mode::Scrollable);
-    for (auto m : {Mode::Scrollable, Mode::Fixed, Mode::Scaled})
+    for (auto m : {Mode::Scrollable, Mode::Fixed, Mode::Scaled, Mode::Legacy})
         EXPECT_EQ(CtrlrViewPortOptions::modeFromString(CtrlrViewPortOptions::modeToString(m)), m);
 }
 
@@ -122,18 +125,84 @@ TEST(ViewPortOptions, scaled_limits_are_the_two_widths)
     EXPECT_EQ(std::make_tuple(r.minWidth, r.minHeight, r.maxWidth, r.maxHeight), std::make_tuple(600, 300, 1600, 800));
 }
 
-// Damien's four properties don't change the rules any more.
-TEST(ViewPortOptions, old_properties_have_no_effect)
+// Damien's four properties change the rules in Legacy only.
+TEST(ViewPortOptions, old_properties_have_no_effect_in_the_new_modes)
 {
-    const auto o = CtrlrViewPortOptions::fromEditorTree(editorTree({{"uiViewPortResizable", false},
-                                                                    {"uiViewPortShowScrollBars", false},
-                                                                    {"uiViewPortEnableFixedAspectRatio", true},
-                                                                    {"uiViewPortFixedAspectRatio", 2.5}}),
-                                                        menuBar);
+    auto o = CtrlrViewPortOptions::fromEditorTree(editorTree({{"uiViewPortResizable", false},
+                                                              {"uiViewPortShowScrollBars", false},
+                                                              {"uiViewPortEnableFixedAspectRatio", true},
+                                                              {"uiViewPortFixedAspectRatio", 2.5}}),
+                                                  menuBar);
     EXPECT_EQ(o.mode, Mode::Scrollable);
     EXPECT_TRUE(o.windowRules().resizable);
     EXPECT_EQ(o.windowRules().aspectRatio, 0.0);
     EXPECT_TRUE(o.scrollBars());
+    o.mode = Mode::Scaled;
+    EXPECT_TRUE(o.windowRules().resizable);
+    EXPECT_DOUBLE_EQ(o.windowRules().aspectRatio, 800.0 / (600 + menuBar)) << "the canvas', not 2.5";
+
+    o.mode = Mode::Legacy;
+    EXPECT_FALSE(o.resizable());
+    EXPECT_FALSE(o.windowRules().resizable);
+    EXPECT_FALSE(o.scrollBars());
+    EXPECT_DOUBLE_EQ(o.windowRules().aspectRatio, 2.5);
+}
+
+// Legacy: the rules of 5.6.28's plugin editor.
+TEST(ViewPortOptions, legacy_rules)
+{
+    auto o = options(Mode::Legacy, 800, 400);
+    EXPECT_TRUE(o.resizable());
+    EXPECT_TRUE(o.scrollBars());
+    auto r = o.windowRules();
+    EXPECT_EQ(r.aspectRatio, 0.0);
+    EXPECT_EQ(r.minWidth, -1);
+
+    o.resizeLimits = true;
+    o.minWidth = 300, o.minHeight = 200, o.maxWidth = 1200, o.maxHeight = 900;
+    r = o.windowRules();
+    EXPECT_EQ(std::make_tuple(r.minWidth, r.minHeight, r.maxWidth, r.maxHeight), std::make_tuple(300, 200, 1200, 900));
+
+    // The ratio: the limits come from the two widths, as in Scaled.
+    o.legacyFixedAspectRatio = true;
+    o.legacyAspectRatio = 2.0;
+    r = o.windowRules();
+    EXPECT_DOUBLE_EQ(r.aspectRatio, 2.0);
+    EXPECT_EQ(std::make_tuple(r.minWidth, r.minHeight, r.maxWidth, r.maxHeight), std::make_tuple(300, 150, 1200, 600));
+
+    o.maxWidth = 0; // only all four values
+    r = o.windowRules();
+    EXPECT_EQ(std::make_tuple(r.minWidth, r.maxWidth), std::make_tuple(-1, -1));
+
+    o.legacyScrollBars = false;
+    EXPECT_FALSE(o.scrollBars());
+    o.legacyResizable = false;
+    EXPECT_FALSE(o.windowRules().resizable);
+}
+
+// Legacy with a ratio and without limits: the window doesn't get smaller than its first opening.
+// 5.6.28 took the size it opened at, so a window the user had made larger never got smaller again.
+TEST(ViewPortOptions, legacy_ratio_minimum_is_the_first_size)
+{
+    auto o = options(Mode::Legacy, 800, 400);
+    o.legacyFixedAspectRatio = true;
+    o.legacyAspectRatio = 2.0;
+    o.zoom = 1.5;
+    const auto r = o.windowRules(juce::Point<int>(1600, 824));
+    EXPECT_EQ(std::make_tuple(r.minWidth, r.minHeight), std::make_tuple(800, 400 + menuBar));
+}
+
+// Legacy opens at the size the user left it at, else at the canvas size, as before the modes:
+// uiViewPortWidth/Height hold the current size.
+TEST(ViewPortOptions, legacy_start_size)
+{
+    auto o = options(Mode::Legacy, 600, 400);
+    o.zoom = 1.6;
+    o.startWidth = 500, o.startHeight = 300;
+    EXPECT_EQ(o.startSize(std::nullopt), juce::Point<int>(600, 424));
+    EXPECT_EQ(o.startSize(juce::Point<int>(700, 500)), juce::Point<int>(700, 500));
+    EXPECT_EQ(o.standaloneStartSize(std::nullopt, juce::Point<int>(300, 200)), juce::Point<int>(600, 424))
+        << "the Scaled options don't apply";
 }
 
 TEST(ViewPortOptions, from_editor_tree)
@@ -149,6 +218,18 @@ TEST(ViewPortOptions, from_editor_tree)
     EXPECT_DOUBLE_EQ(o.zoom, 1.25);
     EXPECT_EQ(std::make_tuple(o.startWidth, o.startHeight), std::make_tuple(500, 300));
     EXPECT_EQ(o.menuBarHeight, menuBar);
+
+    const auto legacy = CtrlrViewPortOptions::fromEditorTree(editorTree({{"uiViewPortMode", "Legacy"},
+                                                                         {"uiViewPortResizable", false},
+                                                                         {"uiViewPortShowScrollBars", false},
+                                                                         {"uiViewPortEnableFixedAspectRatio", true},
+                                                                         {"uiViewPortFixedAspectRatio", 1.25}}),
+                                                             0);
+    EXPECT_EQ(legacy.mode, Mode::Legacy);
+    EXPECT_FALSE(legacy.legacyResizable);
+    EXPECT_FALSE(legacy.legacyScrollBars);
+    EXPECT_TRUE(legacy.legacyFixedAspectRatio);
+    EXPECT_DOUBLE_EQ(legacy.legacyAspectRatio, 1.25);
 }
 
 // "Panel size": the canvas at the saved zoom, plus the menu bar.
@@ -321,13 +402,15 @@ class ViewPortMigration : public ViewPortPanel, public testing::WithParamInterfa
 {
 };
 
-// The 8 combinations of resizable, scroll bars and ratio. First match wins: not resizable -> Fixed,
+// A panel with the four properties that is not Legacy (a V1-V3 look: uiPanelLegacyMode 1): the 8
+// combinations of resizable, scroll bars and ratio. First match wins: not resizable -> Fixed,
 // ratio -> Scaled, else Scrollable.
 TEST_P(ViewPortMigration, old_properties_give_the_mode)
 {
     const auto [resizable, scrollBars, ratio] = GetParam();
     allowAndRecordDeviceSends();
-    openXml(*fixture({{"uiViewPortResizable", resizable},
+    openXml(*fixture({{"uiPanelLegacyMode", 1},
+                      {"uiViewPortResizable", resizable},
                       {"uiViewPortShowScrollBars", scrollBars},
                       {"uiViewPortEnableFixedAspectRatio", ratio}}));
     ASSERT_NE(panel, nullptr);
@@ -337,11 +420,38 @@ TEST_P(ViewPortMigration, old_properties_give_the_mode)
 INSTANTIATE_TEST_SUITE_P(Combinations, ViewPortMigration,
                          testing::Combine(testing::Bool(), testing::Bool(), testing::Bool()));
 
-// The saved size of a panel without a mode was the last window size, not a start size.
+// Saved by 5.6.29 or later, with the four properties: Legacy, whatever their values. The saved
+// size is not cleared: in Legacy it is the current size, as before.
+TEST_F(ViewPortPanel, legacy_for_a_panel_saved_by_5_6_29_or_later)
+{
+    allowAndRecordDeviceSends();
+    openXml(*fixture({{"uiViewPortResizable", false}, {"uiViewPortEnableFixedAspectRatio", true}}));
+    EXPECT_EQ(mode(), Mode::Legacy);
+    EXPECT_NE((int)editorProperty(Ids::uiViewPortWidth), 0);
+    EXPECT_FALSE((bool)editorProperty(Ids::uiViewPortResizable)) << "the four stay as they were";
+}
+
+// Legacy needs all four properties.
+TEST_F(ViewPortPanel, legacy_needs_the_four_properties)
+{
+    allowAndRecordDeviceSends();
+    openXml(*fixture({{"uiViewPortFixedAspectRatio", juce::var()}}));
+    EXPECT_EQ(mode(), Mode::Scrollable);
+}
+
+// A panel saved by 5.6.28 has the four properties but no uiPanelLegacyMode: the closest new mode.
+TEST_F(ViewPortPanel, a_panel_saved_by_5_6_28_gets_the_closest_mode)
+{
+    allowAndRecordDeviceSends();
+    openXml(*fixture({{"uiPanelLegacyMode", juce::var()}, {"uiViewPortResizable", false}}));
+    EXPECT_EQ(mode(), Mode::Fixed);
+}
+
+// The saved size of a panel that gets a new mode was the last window size, not a start size.
 TEST_F(ViewPortPanel, migration_clears_the_size)
 {
     allowAndRecordDeviceSends();
-    openXml(*fixture({}));
+    openXml(*fixture({{"uiPanelLegacyMode", 1}}));
     EXPECT_EQ(mode(), Mode::Scrollable);
     EXPECT_EQ((int)editorProperty(Ids::uiViewPortWidth), 0);
     EXPECT_EQ((int)editorProperty(Ids::uiViewPortHeight), 0);
@@ -351,7 +461,8 @@ TEST_F(ViewPortPanel, migration_clears_the_size)
 TEST_F(ViewPortPanel, migration_without_the_old_properties)
 {
     allowAndRecordDeviceSends();
-    openXml(*fixture({{"uiViewPortResizable", juce::var()},
+    openXml(*fixture({{"uiPanelLegacyMode", juce::var()},
+                      {"uiViewPortResizable", juce::var()},
                       {"uiViewPortShowScrollBars", juce::var()},
                       {"uiViewPortEnableFixedAspectRatio", juce::var()},
                       {"uiViewPortFixedAspectRatio", juce::var()}}));
@@ -375,7 +486,7 @@ TEST_F(ViewPortPanel, a_panel_with_a_mode_is_left_alone)
 TEST_F(ViewPortPanel, the_old_properties_stay_and_a_second_load_changes_nothing)
 {
     allowAndRecordDeviceSends();
-    openXml(*fixture({{"uiViewPortShowScrollBars", false}}));
+    openXml(*fixture({{"uiPanelLegacyMode", 1}, {"uiViewPortShowScrollBars", false}}));
     auto saved = panel->getPanelTree().createXml();
     ASSERT_NE(saved, nullptr);
     auto *ed = saved->getChildByName("uiPanelEditor");
@@ -384,6 +495,7 @@ TEST_F(ViewPortPanel, the_old_properties_stay_and_a_second_load_changes_nothing)
                      "uiViewPortFixedAspectRatio"})
         EXPECT_TRUE(ed->hasAttribute(id)) << id;
     EXPECT_EQ(ed->getStringAttribute("uiViewPortMode"), "Scrollable");
+    EXPECT_FALSE(ed->getBoolAttribute("uiViewPortShowScrollBars"));
 
     ed->setAttribute("uiViewPortWidth", 500); // a start size chosen later: the second load keeps it
     saved->setAttribute("panelUID", "8.ViewPort0002");
@@ -392,7 +504,8 @@ TEST_F(ViewPortPanel, the_old_properties_stay_and_a_second_load_changes_nothing)
     EXPECT_EQ((int)editorProperty(Ids::uiViewPortWidth), 500);
 }
 
-TEST_F(ViewPortPanel, a_new_panel_gets_the_mode_and_not_the_old_properties)
+// A new panel is Scrollable. It has the four properties at their defaults, for Legacy.
+TEST_F(ViewPortPanel, a_new_panel_is_scrollable)
 {
     processor->getManager().addPanel(juce::ValueTree());
     pumpInputThreads(50);
@@ -400,9 +513,10 @@ TEST_F(ViewPortPanel, a_new_panel_gets_the_mode_and_not_the_old_properties)
     auto ed = processor->getManager().getPanel(0)->getEditor()->getPanelEditorTree();
     EXPECT_EQ(ed.getProperty(Ids::uiViewPortMode).toString(), "Scrollable");
     EXPECT_EQ((int)ed.getProperty(Ids::uiViewPortWidth), 0);
-    for (auto id : {Ids::uiViewPortResizable, Ids::uiViewPortShowScrollBars, Ids::uiViewPortEnableFixedAspectRatio,
-                    Ids::uiViewPortFixedAspectRatio})
-        EXPECT_FALSE(ed.hasProperty(id)) << id.toString();
+    EXPECT_TRUE((bool)ed.getProperty(Ids::uiViewPortResizable));
+    EXPECT_TRUE((bool)ed.getProperty(Ids::uiViewPortShowScrollBars));
+    EXPECT_FALSE((bool)ed.getProperty(Ids::uiViewPortEnableFixedAspectRatio));
+    EXPECT_TRUE(ed.hasProperty(Ids::uiViewPortFixedAspectRatio));
 }
 
 // The corpus panels that set one of the old four to a value that is not the default (their
@@ -423,17 +537,21 @@ TEST_F(ViewPortPanel, corpus_AJED)
                       {"uiViewPortMinHeight", 721},
                       {"uiViewPortMaxWidth", 1720},
                       {"uiViewPortMaxHeight", 1442}}));
-    EXPECT_EQ(mode(), Mode::Scaled);
+    EXPECT_EQ(mode(), Mode::Legacy);
     const auto o = CtrlrViewPortOptions::fromEditorTree(panel->getEditor()->getPanelEditorTree(), menuBar);
+    EXPECT_FALSE(o.scrollBars());
     const auto r = o.windowRules();
-    EXPECT_EQ(std::make_tuple(r.minWidth, r.maxWidth), std::make_tuple(860, 1720)) << "its limits stay";
+    EXPECT_DOUBLE_EQ(r.aspectRatio, 1.1928);
+    EXPECT_EQ(std::make_tuple(r.minWidth, r.minHeight, r.maxWidth, r.maxHeight), std::make_tuple(860, 721, 1720, 1442));
     EXPECT_EQ(o.startSize(std::nullopt), juce::Point<int>(860, 721 + menuBar));
 }
 
+// A V3 look: not Legacy.
 TEST_F(ViewPortPanel, corpus_C_PLG150_AN)
 {
     allowAndRecordDeviceSends();
-    openXml(*fixture({{"uiPanelCanvasRectangle", "0 0 754 495"},
+    openXml(*fixture({{"uiPanelLegacyMode", 1},
+                      {"uiPanelCanvasRectangle", "0 0 754 495"},
                       {"uiViewPortWidth", 1918},
                       {"uiViewPortHeight", 960},
                       {"uiViewPortResizable", 0},
@@ -442,6 +560,7 @@ TEST_F(ViewPortPanel, corpus_C_PLG150_AN)
     EXPECT_EQ(mode(), Mode::Fixed);
 }
 
+// No script and no limits: the window keeps the ratio and its first size is the minimum.
 TEST_F(ViewPortPanel, corpus_MU_R201)
 {
     allowAndRecordDeviceSends();
@@ -451,15 +570,21 @@ TEST_F(ViewPortPanel, corpus_MU_R201)
                       {"uiViewPortShowScrollBars", 0},
                       {"uiViewPortEnableFixedAspectRatio", 1},
                       {"uiViewPortFixedAspectRatio", 2.2901}}));
-    EXPECT_EQ(mode(), Mode::Scaled);
+    EXPECT_EQ(mode(), Mode::Legacy);
+    const auto r = CtrlrViewPortOptions::fromEditorTree(panel->getEditor()->getPanelEditorTree(), menuBar).windowRules();
+    EXPECT_DOUBLE_EQ(r.aspectRatio, 2.2901);
+    EXPECT_EQ(std::make_tuple(r.minWidth, r.minHeight), std::make_tuple(600, 262 + menuBar));
 }
 
-// A saved size a little smaller than the canvas (as in Jomox Airbase99): as a start size the panel
-// would open cut off, with scroll bars.
+// A panel older than 5.6.28 with a saved size a little smaller than the canvas (as in Jomox
+// Airbase99): as a start size the panel would open cut off, with scroll bars.
 TEST_F(ViewPortPanel, corpus_saved_size_smaller_than_the_canvas)
 {
     allowAndRecordDeviceSends();
-    openXml(*fixture({{"uiPanelCanvasRectangle", "0 0 921 632"}, {"uiViewPortWidth", 900}, {"uiViewPortHeight", 600}}));
+    openXml(*fixture({{"uiPanelLegacyMode", juce::var()},
+                      {"uiPanelCanvasRectangle", "0 0 921 632"},
+                      {"uiViewPortWidth", 900},
+                      {"uiViewPortHeight", 600}}));
     EXPECT_EQ(mode(), Mode::Scrollable);
     const auto o = CtrlrViewPortOptions::fromEditorTree(panel->getEditor()->getPanelEditorTree(), menuBar);
     EXPECT_EQ(o.startSize(std::nullopt), juce::Point<int>(921, 632 + menuBar));
@@ -519,15 +644,55 @@ TEST_F(ViewPortEditor, the_panel_fills_the_window)
               juce::Rectangle<int>(0, menuBar, appEditor->getWidth(), appEditor->getHeight() - menuBar));
 }
 
-// A panel saved before the modes opens Scrollable, at the panel size (its saved size is cleared).
+// A panel saved before the modes that isn't Legacy opens Scrollable, at the panel size (its saved
+// size is cleared).
 TEST_F(ViewPortEditor, old_panel_opens_scrollable_at_the_panel_size)
 {
-    open({});
+    open({{"uiPanelLegacyMode", 1}});
+    EXPECT_EQ(mode(), Mode::Scrollable);
     EXPECT_TRUE(appEditor->isResizable());
     EXPECT_TRUE(scrollBarsShown());
     EXPECT_EQ(constrainer().getFixedAspectRatio(), 0.0);
     EXPECT_EQ(appEditor->getWidth(), 600);
     EXPECT_EQ(appEditor->getHeight(), 400 + menuBar);
+}
+
+// Legacy at the defaults of the four: as before the modes. The canvas size, resizable, scroll bars;
+// a resize doesn't touch the zoom, calls luaViewPortResized once and writes the current size.
+TEST_F(ViewPortEditor, legacy)
+{
+    open({});
+    EXPECT_EQ(mode(), Mode::Legacy);
+    EXPECT_TRUE(appEditor->isResizable());
+    EXPECT_TRUE(hasCornerGrip());
+    EXPECT_TRUE(scrollBarsShown());
+    EXPECT_EQ(constrainer().getFixedAspectRatio(), 0.0);
+    EXPECT_EQ(appEditor->getWidth(), 600);
+    EXPECT_EQ(appEditor->getHeight(), 400 + menuBar);
+
+    const double before = luaNumber("resizedCount");
+    appEditor->setSize(900, 700);
+    pumpInputThreads(50);
+    EXPECT_DOUBLE_EQ(luaNumber("resizedCount") - (std::isnan(before) ? 0 : before), 1.0);
+    EXPECT_DOUBLE_EQ(zoom(), 1.0);
+    EXPECT_EQ((int)editorProperty(Ids::uiViewPortWidth), panel->getEditor()->getWidth());
+}
+
+// Legacy with the ratio and without scroll bars, as a panel that scales itself from Lua has it.
+TEST_F(ViewPortEditor, legacy_ratio_without_scroll_bars)
+{
+    open({{"uiViewPortShowScrollBars", false},
+          {"uiViewPortEnableFixedAspectRatio", true},
+          {"uiViewPortFixedAspectRatio", 1.5},
+          {"uiPanelZoom", 1.5}});
+    EXPECT_FALSE(scrollBarsShown());
+    EXPECT_DOUBLE_EQ(constrainer().getFixedAspectRatio(), 1.5);
+    EXPECT_EQ(constrainer().getMinimumWidth(), 600);
+    // The canvas size, not the zoomed one; the ratio is the whole window's, menu bar included, as
+    // before the modes.
+    EXPECT_EQ(appEditor->getHeight(), 400 + menuBar);
+    EXPECT_EQ(appEditor->getWidth(), 636);
+    EXPECT_DOUBLE_EQ(zoom(), 1.5) << "Lua sets the zoom, not CtrlrX";
 }
 
 TEST_F(ViewPortEditor, scrollable_opens_at_the_chosen_size)
@@ -572,10 +737,20 @@ TEST_F(ViewPortEditor, fixed)
     EXPECT_DOUBLE_EQ(zoom(), 1.5);
 }
 
-// A panel saved as not resizable becomes Fixed: no grip any more (JUCE kept one before).
+// A panel saved as not resizable has no grip any more (JUCE kept one before), as Legacy and as
+// Fixed.
 TEST_F(ViewPortEditor, old_not_resizable_panel_has_no_corner_grip)
 {
     open({{"uiViewPortResizable", false}});
+    EXPECT_EQ(mode(), Mode::Legacy);
+    EXPECT_FALSE(appEditor->isResizable());
+    EXPECT_FALSE(hasCornerGrip());
+}
+
+TEST_F(ViewPortEditor, old_not_resizable_panel_in_a_v3_look_has_no_corner_grip)
+{
+    open({{"uiPanelLegacyMode", 1}, {"uiViewPortResizable", false}});
+    EXPECT_EQ(mode(), Mode::Fixed);
     EXPECT_FALSE(appEditor->isResizable());
     EXPECT_FALSE(hasCornerGrip());
 }

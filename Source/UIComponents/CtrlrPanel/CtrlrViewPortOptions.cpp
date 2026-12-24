@@ -9,6 +9,8 @@ CtrlrViewPortOptions::Mode CtrlrViewPortOptions::modeFromString(const juce::Stri
         return Mode::Fixed;
     if (text == "Scaled")
         return Mode::Scaled;
+    if (text == "Legacy")
+        return Mode::Legacy;
     return Mode::Scrollable;
 }
 
@@ -20,10 +22,24 @@ juce::String CtrlrViewPortOptions::modeToString(Mode mode)
         return "Fixed";
     case Mode::Scaled:
         return "Scaled";
+    case Mode::Legacy:
+        return "Legacy";
     case Mode::Scrollable:
         break;
     }
     return "Scrollable";
+}
+
+CtrlrViewPortOptions::Mode CtrlrViewPortOptions::modeAtLoad(const juce::ValueTree &savedEditor, bool panelLegacyMode)
+{
+    // A panel older than 5.6.29 has no luaViewPortResized that could depend on them.
+    if (!panelLegacyMode
+        && savedEditor.hasProperty(Ids::uiViewPortResizable)
+        && savedEditor.hasProperty(Ids::uiViewPortShowScrollBars)
+        && savedEditor.hasProperty(Ids::uiViewPortEnableFixedAspectRatio)
+        && savedEditor.hasProperty(Ids::uiViewPortFixedAspectRatio))
+        return Mode::Legacy;
+    return migratedMode(savedEditor);
 }
 
 CtrlrViewPortOptions::Mode CtrlrViewPortOptions::migratedMode(const juce::ValueTree &savedEditor)
@@ -56,6 +72,10 @@ CtrlrViewPortOptions CtrlrViewPortOptions::fromEditorTree(const juce::ValueTree 
     o.menuBarHeight = juce::jmax(0, menuBarHeight);
     o.fitWindowToCanvasOnOpen = ed.getProperty(Ids::uiViewPortFitWindowToCanvasOnOpen, true);
     o.autoFitToDisplay = ed.getProperty(Ids::uiViewPortAutoFitToDisplay, true);
+    o.legacyResizable = ed.getProperty(Ids::uiViewPortResizable, true);
+    o.legacyScrollBars = ed.getProperty(Ids::uiViewPortShowScrollBars, true);
+    o.legacyFixedAspectRatio = ed.getProperty(Ids::uiViewPortEnableFixedAspectRatio, false);
+    o.legacyAspectRatio = ed.getProperty(Ids::uiViewPortFixedAspectRatio, 1.5);
     return o;
 }
 
@@ -74,6 +94,7 @@ juce::Point<int> CtrlrViewPortOptions::startSize(std::optional<juce::Point<int>>
         return panel;
 
     case Mode::Scaled:
+    case Mode::Legacy: // as before the modes: uiViewPortWidth/Height are the current size
         return remembered ? *remembered : juce::Point<int>(canvasWidth, canvasHeight + menuBarHeight);
 
     case Mode::Scrollable:
@@ -151,6 +172,44 @@ CtrlrViewPortOptions::WindowRules CtrlrViewPortOptions::windowRules(std::optiona
             if (start)
                 r.minWidth = juce::jmin(r.minWidth, start->x);
             r.minHeight = juce::roundToInt(r.minWidth / r.aspectRatio);
+        }
+    }
+    else if (mode == Mode::Legacy)
+    {
+        const bool fourLimits = resizeLimits && minWidth > 0 && minHeight > 0 && maxWidth > 0 && maxHeight > 0;
+
+        if (legacyFixedAspectRatio && legacyAspectRatio > 0.0)
+        {
+            r.aspectRatio = legacyAspectRatio;
+
+            if (resizeLimits && minWidth > 0 && maxWidth > 0)
+            {
+                r.minWidth = minWidth;
+                r.minHeight = juce::roundToInt(minWidth / legacyAspectRatio);
+                r.maxWidth = maxWidth;
+                r.maxHeight = juce::roundToInt(maxWidth / legacyAspectRatio);
+            }
+            else if (fourLimits)
+            {
+                r.minWidth = minWidth;
+                r.minHeight = minHeight;
+                r.maxWidth = maxWidth;
+                r.maxHeight = maxHeight;
+            }
+            else if (!resizeLimits)
+            {
+                // The size of the first opening. 5.6.28 took the size the window opened at, so it
+                // never got smaller again.
+                r.minWidth = canvasWidth;
+                r.minHeight = canvasHeight + menuBarHeight;
+            }
+        }
+        else if (fourLimits)
+        {
+            r.minWidth = minWidth;
+            r.minHeight = minHeight;
+            r.maxWidth = maxWidth;
+            r.maxHeight = maxHeight;
         }
     }
 

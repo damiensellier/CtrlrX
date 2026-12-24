@@ -11,20 +11,26 @@
 struct CtrlrViewPortOptions
 {
     // Scrollable: resizable, scroll bars. Fixed: the panel's size, not resizable. Scaled: the panel
-    // is zoomed to the window, which keeps the panel's aspect ratio.
+    // is zoomed to the window, which keeps the panel's aspect ratio. Legacy: the four properties of
+    // 5.6.28 (uiViewPortResizable, uiViewPortShowScrollBars, uiViewPortEnableFixedAspectRatio,
+    // uiViewPortFixedAspectRatio); the panel scales itself from luaViewPortResized, if it wants to.
     enum class Mode
     {
         Scrollable,
         Fixed,
-        Scaled
+        Scaled,
+        Legacy
     };
 
     static Mode modeFromString(const juce::String &text); // an unknown text is Scrollable
     static juce::String modeToString(Mode mode);
 
-    // The mode of a panel saved before uiViewPortMode, from the four properties it replaces
-    // (uiViewPortResizable, uiViewPortShowScrollBars, uiViewPortEnableFixedAspectRatio,
-    // uiViewPortFixedAspectRatio).
+    // The mode of a panel saved before uiViewPortMode. Legacy when it has the four properties of
+    // Legacy and was saved by 5.6.29 or later (panelLegacyMode: uiPanelLegacyMode after the load);
+    // else migratedMode().
+    static Mode modeAtLoad(const juce::ValueTree &savedEditor, bool panelLegacyMode);
+
+    // The one of the three new modes that comes closest to the four properties of Legacy.
     static Mode migratedMode(const juce::ValueTree &savedEditor);
 
     Mode mode = Mode::Scrollable;
@@ -41,12 +47,16 @@ struct CtrlrViewPortOptions
     int menuBarHeight = 0; // 0: no menu bar
     bool fitWindowToCanvasOnOpen = true; // Scaled standalone: open at the canvas size, not the remembered one
     bool autoFitToDisplay = true;        // Scaled standalone: shrink the window to the display
+    bool legacyResizable = true;         // Legacy: uiViewPortResizable
+    bool legacyScrollBars = true;        // Legacy: uiViewPortShowScrollBars
+    bool legacyFixedAspectRatio = false; // Legacy: uiViewPortEnableFixedAspectRatio
+    double legacyAspectRatio = 1.5;      // Legacy: uiViewPortFixedAspectRatio
 
     // menuBarHeight: the height of the menu bar when the panel shows it.
     static CtrlrViewPortOptions fromEditorTree(const juce::ValueTree &uiPanelEditor, int menuBarHeight);
 
-    bool resizable() const { return mode != Mode::Fixed; }
-    bool scrollBars() const { return mode == Mode::Scrollable; }
+    bool resizable() const { return mode == Mode::Legacy ? legacyResizable : mode != Mode::Fixed; }
+    bool scrollBars() const { return mode == Mode::Legacy ? legacyScrollBars : mode == Mode::Scrollable; }
     bool scaled() const { return mode == Mode::Scaled; }
 
     // The canvas at its saved zoom, plus the menu bar.
