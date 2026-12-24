@@ -67,6 +67,7 @@ class CtrlrPanelEditor  :	public Component,
 		CtrlrPanelCanvas *getCanvas();
         CtrlrComponentSelection *getSelection();
 		void editModeChanged();
+		void applyViewPortMode();
 		CtrlrPanelProperties *getPanelProperties() { return (ctrlrPanelProperties.get()); }
 		CtrlrPanelViewport *getPanelViewport()															{ return (ctrlrPanelViewport.get()); }
 		CtrlrComponent *getSelected(const Identifier &uiType);

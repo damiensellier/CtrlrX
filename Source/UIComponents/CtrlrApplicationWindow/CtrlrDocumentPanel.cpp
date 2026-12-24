@@ -63,6 +63,8 @@ void CtrlrDocumentPanel::activeDocumentChanged()
         if (owner.getInstanceMode() == InstanceSingleRestricted) // Added v5.6.31. Hides tabs on exported restricted instances
         {
             getCurrentTabbedComponent()->setTabBarDepth(0); // Tab height for horizontal bar
+            // No border either: a panel at its own size fits the window, without scroll bars.
+            getCurrentTabbedComponent()->setOutline(0);
             getCurrentTabbedComponent()->getTabbedButtonBar().setMinimumTabScaleFactor(0); // Min tab width ratio
         }
         else

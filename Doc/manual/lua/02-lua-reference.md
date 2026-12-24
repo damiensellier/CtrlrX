@@ -410,7 +410,7 @@ Attach a method to one of these via the modulator/panel/component callback dropd
 | `luaPanelSaved(saveType, file)` | Panel saved. |
 | `luaPanelSaveState(tree)` / `luaPanelRestoreState(tree)` | Persist / restore custom state. |
 | `luaCtrlrSaveState` / `luaCtrlrResoreState` | Ctrlr-level state. *(name spelled `Resore` in source.)* |
-| `luaPanelResized` / `luaViewPortResized` | Layout changes. |
+| `luaPanelResized` / `luaViewPortResized` | Layout changes. In an exported panel the **ViewPort mode** may scale it already ([Chapter 10](../10-distribution.md#the-window-of-an-exported-panel)). |
 | `luaPanelPaintBackground(canvas, g)` | Custom background painting. |
 | `luaPanelModulatorValueChanged(mod, value)` | Any modulator changed. |
 | `luaPanelMidiReceived(midi)` | MIDI received. |

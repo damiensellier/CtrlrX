@@ -3,6 +3,7 @@
 #include "CtrlrProcessor.h"
 #include "CtrlrStandaloneWindow.h"
 #include "CtrlrPanel/CtrlrPanelEditor.h"
+#include "CtrlrPanel/CtrlrViewPortOptions.h"
 #include "CtrlrInlineUtilitiesGUI.h"
 
 extern AudioProcessor* JUCE_CALLTYPE createPluginFilter();
@@ -19,6 +20,7 @@ CtrlrStandaloneWindow::CtrlrStandaloneWindow (const String& title, const Colour&
 	setUsingNativeTitleBar (true);
     setResizable(true, true);  // default. Set to false, false to lock, hide the corner resizer
     centreWithSize(800, 600); //set Size of the whole app with title bar included H22px and borders 2x1px
+    bool windowStateRestored = false;
     
     if (filter != 0)
 	{
@@ -62,6 +64,7 @@ CtrlrStandaloneWindow::CtrlrStandaloneWindow (const String& title, const Colour&
             {
                 _DBG("CTRLR_PROPERTIES_WINDOW_STATE != null");
                 restoreWindowStateFromString (appProperties->getUserSettings()->getValue(CTRLR_PROPERTIES_WINDOW_STATE));
+                windowStateRestored = true;
             }
             else
             {
@@ -84,73 +87,47 @@ CtrlrStandaloneWindow::CtrlrStandaloneWindow (const String& title, const Colour&
         }
     }
 
+    // The live panel's tree: restoreState() gives a panel saved without
+    // uiViewPortMode its mode, the embedded tree is the file as it was exported.
     ValueTree ed = ctrlrProcessor->getManager().getInstanceTree().getChildWithName(Ids::uiPanelEditor);
-    Rectangle<int> r = VAR2RECT(ed.getProperty(Ids::uiPanelCanvasRectangle));
-    panelCanvasWidth = r.getWidth();
-    panelCanvasHeight = r.getHeight();
-       
-    vpResizable = ed.getProperty(Ids::uiViewPortResizable, true);
-    vpEnableFixedAspectRatio = ed.getProperty(Ids::uiViewPortEnableFixedAspectRatio, false);
-    
-    vpOsFrameTop = getPeer()->getFrameSize().getTop(); // OS Native Title Bar Height
-    vpOsFrameBtm = getPeer()->getFrameSize().getBottom(); // OS Native Window Border Bottom thickness
-    vpOsFrameLeft = getPeer()->getFrameSize().getLeft(); // OS Native Window Border Left thickness
-    vpOsFrameRight = getPeer()->getFrameSize().getRight(); // OS Native Window Border Right thickness
-    vpOsWindowWidth = getPeer()->getBounds().getWidth(); // OS Native Window Height incl borders
-    vpOsWindowHeight = getPeer()->getBounds().getHeight(); // OS Native Window Height incl borders
-    //Native Window size is stored in the OS.
-    //If the APP has value off the target, it's because the same UID was used previously with different sizes & ratio
-    //OR width and Height require to be set from inner content + Borders
-       
-    //vpStandaloneAspectRatio = double(vpOsWindowWidth) / double(vpOsWindowHeight); // Requires Native Title bar Height and borders
-    vpStandaloneAspectRatio = double(panelCanvasWidth + vpOsFrameLeft + vpOsFrameRight) / double(panelCanvasHeight + vpOsFrameTop + vpOsFrameBtm);
-    
-    vpEnableResizableLimits = ed.getProperty(Ids::uiViewPortEnableResizeLimits);
-    vpMinWidth = ed.getProperty(Ids::uiViewPortMinWidth);
-    vpMinHeight = ed.getProperty(Ids::uiViewPortMinHeight);
-    vpMaxWidth = ed.getProperty(Ids::uiViewPortMaxWidth);
-    vpMaxHeight = ed.getProperty(Ids::uiViewPortMaxHeight);
-       
+    if (auto *panel = ctrlrProcessor->getManager().getActivePanel())
+        ed = panel->getEditor()->getPanelEditorTree();
+
     if (ctrlrProcessor->getManager().getInstanceMode() == InstanceSingleRestricted) // restricted instances check flag to be resizable
     {
         _DBG("Restricted Instance Mode");
-        setResizable(vpResizable, true);
-
-        if (auto* constrainer = getConstrainer())
+        // Updated v8.0.100. The start size and the rules of uiViewPortMode (CtrlrViewPortOptions), as
+        // in the plugin editor. The window's own copy added the native frame to the ratio and the
+        // limits, but the constrainer of a window with a native title bar works inside the frame.
+        const bool menuBarShown = ed.getProperty(Ids::uiPanelMenuBarVisible);
+        CtrlrManager &manager = ctrlrProcessor->getManager();
+        const int menuBarHeight = menuBarShown ? (int)manager.getProperty(Ids::ctrlrMenuBarHeight, 24) : 0;
+        const auto options = CtrlrViewPortOptions::fromEditorTree(ed, menuBarHeight);
+        std::optional<Point<int>> remembered;
+        if (windowStateRestored)
+            remembered = Point<int>(getWidth(), getHeight());
+        Point<int> display;
+        if (auto *d = Desktop::getInstance().getDisplays().getDisplayForRect(getScreenBounds()))
         {
-            if (vpEnableFixedAspectRatio == true)
-            {
-                constrainer->setFixedAspectRatio(vpStandaloneAspectRatio); // set window aspect ratio
-                
-                if (vpEnableResizableLimits == true)
-                {
-                    if (vpMinWidth != 0 && vpMaxWidth != 0)
-                    {
-                        setResizeLimits(vpMinWidth,
-                                        round(vpMinWidth/vpStandaloneAspectRatio),
-                                        vpMaxWidth,
-                                        round(vpMaxWidth/vpStandaloneAspectRatio));
-                    }
-                    else if (vpMinWidth != 0 && vpMinHeight != 0 && vpMaxWidth != 0 && vpMaxHeight != 0)
-                    {
-                        setResizeLimits(vpMinWidth + vpOsFrameLeft + vpOsFrameRight,
-                        vpMinHeight + vpOsFrameTop + vpOsFrameBtm,
-                        vpMaxWidth + vpOsFrameLeft + vpOsFrameRight,
-                        vpMaxHeight + vpOsFrameTop + vpOsFrameBtm);
-                    }
-                    else
-                    {
-                        constrainer->setMinimumSize(panelCanvasWidth, panelCanvasHeight + vpOsFrameTop + vpOsFrameBtm);
-                    }
-                }
-            }
-            else if (vpEnableResizableLimits == true && vpMinWidth != 0 && vpMinHeight != 0 && vpMaxWidth != 0 && vpMaxHeight != 0)
-            {
-                setResizeLimits(vpMinWidth + vpOsFrameLeft + vpOsFrameRight,
-                                vpMinHeight + vpOsFrameTop + vpOsFrameBtm,
-                                vpMaxWidth + vpOsFrameLeft + vpOsFrameRight,
-                                vpMaxHeight + vpOsFrameTop + vpOsFrameBtm);
-            }
+            const auto frame = getPeer() != nullptr ? getPeer()->getFrameSize() : BorderSize<int>();
+            display = Point<int>(d->userArea.getWidth() - frame.getLeftAndRight(),
+                                 d->userArea.getHeight() - frame.getTopAndBottom());
+        }
+        const auto size = options.standaloneStartSize(remembered, display);
+
+        if (windowStateRestored)
+            setSize(size.x, size.y);
+        else
+            centreWithSize(size.x, size.y);
+
+        CtrlrViewPortOptions::apply(options.windowRules(size), *this);
+
+        if (options.resizable())
+        {
+            resizeGrip = std::make_unique<ResizableCornerComponent>(this, getConstrainer());
+            Component::addAndMakeVisible(resizeGrip.get());
+            resizeGrip->setAlwaysOnTop(true);
+            resized();
         }
     }
     else
@@ -246,6 +223,12 @@ void CtrlrStandaloneWindow::closeButtonPressed()
 void CtrlrStandaloneWindow::resized()
 {
 	DocumentWindow::resized();
+
+	if (resizeGrip != nullptr)
+	{
+		const int size = 18; // as JUCE's own grip
+		resizeGrip->setBounds(getWidth() - size, getHeight() - size, size, size);
+	}
 
 	if (appProperties != nullptr && !restoreState)
 	{

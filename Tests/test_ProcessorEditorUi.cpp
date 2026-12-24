@@ -252,6 +252,28 @@ TEST_F(PropertyRows, the_panels_name_is_not_a_key_row)
     EXPECT_TRUE(row(Ids::name)->getRowTint().isTransparent());
 }
 
+/** The panel's viewport rows (uiViewPortMode and the size, limits, zoom) are tinted too. */
+TEST_F(PropertyRows, viewport_rows_are_tinted_and_their_text_has_contrast_in_every_theme)
+{
+    for (const char *theme : themes) {
+        SCOPED_TRACE(theme);
+        showProperties(theme);
+        panel->getEditor()->getSelection()->deselectAll();
+        pumpInputThreads(50);
+        properties->refreshAll();
+        for (const auto &id : {Ids::uiViewPortMode, Ids::uiViewPortWidth, Ids::uiViewPortMinWidth, Ids::uiPanelZoom,
+                               Ids::uiViewPortAutoFitToDisplay}) {
+            SCOPED_TRACE(id.toString());
+            auto *r = row(id);
+            ASSERT_NE(r, nullptr);
+            EXPECT_FALSE(r->getRowTint().isTransparent());
+            const auto drawn = drawnRowColour(*r);
+            EXPECT_GE(contrast(r->getLabelColour(), drawn), 4.0)
+                << r->getLabelColour().toString() << " on " << drawn.toString();
+        }
+    }
+}
+
 //==============================================================================
 // Tools > Remove property...
 
@@ -299,7 +321,8 @@ TEST(KnownIds, new_ids_dont_move_the_saved_columns)
     // The IDs added after the last one of 5.6.37, in their order. A new ID goes at the end of this list.
     const char *appended[] = {"transReqNameOffset", "ctrlrPropertyLineHighlight", "uiButtonIsRadioButton",
                               "uiComboMenuMaxColumns", "uiComboMenuBoundToPanel", "uiComboMenuDirection",
-                              "uiComboMenuMaxWidth"};
+                              "uiComboMenuMaxWidth", "uiViewPortMode",
+                              "uiViewPortFitWindowToCanvasOnOpen", "uiViewPortAutoFitToDisplay"};
     for (size_t i = 1; i < std::size(appended); ++i)
         EXPECT_EQ(position(appended[i - 1]) + 1, position(appended[i])) << appended[i];
     EXPECT_EQ(position(appended[std::size(appended) - 1]) + 1, ids.getObjectTree().getNumChildren() - 1)
