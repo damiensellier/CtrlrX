@@ -6,7 +6,7 @@
 
 > **TL;DR**
 > - Save as `.panel` (XML) while working; share as **`.bpanelz`** (compressed binary + resources) — smallest and self-contained.
-> - **Snapshots/programs** capture all control values as a patch; a **librarian** manages many patches.
+> - A **snapshot** sends or stores the MIDI of all controls, a **patch file** their values; a **librarian** manages many patches.
 > - Used as a **VST/AU plugin**, controls with a **VST index** become host-automatable parameters.
 > - **Global variables** and **state callbacks** persist data with the panel.
 
@@ -16,6 +16,7 @@
 - [Snapshots, programs, and a librarian](#snapshots-programs-and-a-librarian)
 - [Running as a plugin & host automation](#running-as-a-plugin--host-automation)
 - [Global variables & persistent state](#global-variables--persistent-state)
+- [The menus of an exported panel](#the-menus-of-an-exported-panel)
 - [The window of an exported panel](#the-window-of-an-exported-panel)
 - [Troubleshooting & platform notes](#troubleshooting--platform-notes)
 - [Where to go from here](#where-to-go-from-here)
@@ -41,8 +42,36 @@ CtrlrX can write your panel several ways (**File → Save** and **File → Expor
 
 ## Snapshots, programs, and a librarian
 
-A **snapshot** (a.k.a. program/patch) is the set of all your controls' current values. The
-**Programs** menu lets you capture and recall them.
+A **snapshot** is the MIDI messages of all your controls, with their current values. A **patch file**
+holds the values themselves. Both can be saved and loaded:
+
+| | Snapshot | Patch file |
+|---|---|---|
+| Menu | **Programs → Send Snapshot**, **Save Snapshot...**, **Load Snapshot...** | **File → Save Current Patch to File...**, **Load Patch from File...** |
+| File | `.syx` (the raw messages) or `.mid` (a sequencer can play it) | `.json` (text, by modulator name) |
+| Holds | every control that has a MIDI message | the value of every control that isn't static, and the text of every `uiLabel` |
+| Leaves out | static modulators, those with *Don't send this modulator during snapshots*, and of a radio group the buttons that are off | modulators with *Save the value in patch files* off |
+| Loading | **sends** the messages to the synth and sets the controls that use them | sets the controls, and sends **nothing** |
+| Panel | any panel: messages that no control uses are still sent, and counted in the notification | only the panel that made it (the same UID) |
+
+After loading a patch file, **Send Snapshot** brings the synth up to date.
+
+**Speed.** *MIDI snapshot delay between messages* is the pause after each message, when a snapshot is
+sent and when one is loaded. Raise it for a synth that misses messages: **Programs → Snapshot
+Delay...**, or the panel property. **MIDI → Global MIDI Output Delay...** is something else: it sends
+*all* MIDI of the panel that much later.
+
+**Which controls take part.** The **Flag Matrix** tab, beside the panel's properties, lists all
+modulators with three boxes each: *Exclude* (from snapshots), *Static* and *Save* (in patch files).
+The search box shortens the list, and an **All** button turns its column on or off for the modulators
+that are listed. *Static* also turns *Exclude* on: a static modulator has no MIDI message.
+
+**From a button.** Set *Internal function this component should execute* to **Send Snapshot**: the
+button sends the snapshot of its own panel. From Lua, `panel:savePatchToJSON()` and
+`panel:loadPatchFromJSON()` do the same as the two items in the **File** menu.
+
+**The items in the File menu** follow the panel property *Show the patch file items in the File menu*
+(`uiPanelPatchSaveMenu`). It is on in new panels, and off in panels saved before 8.0.100.
 
 A **librarian** is a panel feature you build to manage many patches — typically with a `uiListBox` of
 patch names and Lua to send/receive SysEx bulk dumps. A common workflow for hardware:
@@ -94,6 +123,13 @@ Two mechanisms let a panel keep data:
   at the Ctrlr level).
 
 > 🔗 Deeper: all of these are in the [Lua reference](lua/02-lua-reference.md#callback-hooks).
+
+## The menus of an exported panel
+
+An exported **restricted** instance has the menus **File**, **View**, **MIDI**, **Programs**, **Tools**
+and **Help**. *Programs* can be hidden with a panel property. There is no **Edit** menu, since the
+panel can't be edited; before 8.0.100 it had Undo and Redo. **File** has the two patch file items (see
+the panel property above) and *Quit*.
 
 ## The window of an exported panel
 
