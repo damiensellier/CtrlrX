@@ -7,6 +7,7 @@
 #include "CtrlrPanel/CtrlrPanelEditor.h"
 #include "CtrlrPanel/CtrlrPanelMIDISnapshot.h"
 #include "CtrlrPanel/CtrlrPanelModulatorMatrix.h"
+#include "CtrlrPanel/CtrlrPanelPatchFile.h"
 #include "CtrlrPanel/CtrlrPanelProperties.h"
 
 /**
@@ -575,6 +576,46 @@ TEST_F(SnapshotFile, load_sends_it_and_sets_the_controls)
     }
 }
 
+TEST_F(SnapshotFile, load_and_a_patch_load_reach_the_host)
+{
+    struct Host : public juce::AudioProcessorListener
+    {
+            std::atomic<int> changes { 0 };
+            std::atomic<float> value { -1.0f };
+            void audioProcessorParameterChanged(juce::AudioProcessor *, int index, float newValue) override
+            {
+                if (index == 0)
+                {
+                    ++changes;
+                    value = newValue;
+                }
+            }
+            void audioProcessorChanged(juce::AudioProcessor *, const ChangeDetails &) override {}
+    } host;
+
+    open();
+    ASSERT_EQ(panel->getModulator("cc")->getVstIndex(), 0);
+    panel->getModulator("cc")->setProperty(Ids::modulatorVstExported, true);
+    setValues();
+    saveTo(".syx");
+    const auto patch = CtrlrPanelPatchFile::toJson(*panel);
+    processor->addListener(&host);
+
+    setValue("cc", 1);
+    host.changes = 0;
+    loadAnswer();
+    EXPECT_EQ(host.changes, 1);
+    EXPECT_NEAR(host.value, 11 / 127.0f, 0.001f);
+
+    setValue("cc", 1);
+    host.changes = 0;
+    CtrlrPanelPatchFile::apply(patch, *panel);
+    pumpInputThreads(100);
+    EXPECT_EQ(host.changes, 1);
+    EXPECT_NEAR(host.value, 11 / 127.0f, 0.001f);
+    processor->removeListener(&host);
+}
+
 TEST_F(SnapshotFile, load_keeps_to_the_snapshot_delay)
 {
     if (!midi_mock.hasSubsystemMock())
@@ -717,6 +758,24 @@ TEST_F(FlagMatrix, all_button_of_exclude)
     EXPECT_FALSE((bool)m("excluded").getProperty(Ids::modulatorExcludeFromSnapshot));
     EXPECT_TRUE((bool)m("label").getProperty(Ids::modulatorIsStatic));
     EXPECT_TRUE((bool)m("static").getProperty(Ids::modulatorIsStatic));
+}
+
+// One Undo takes back one click, also of an All button.
+TEST_F(FlagMatrix, undo)
+{
+    openMatrix();
+    box("cc", Matrix::staticColumn)->setToggleState(true, juce::sendNotificationSync);
+    matrix->toggleAll(Matrix::saveColumn);
+    EXPECT_FALSE(Matrix::getFlag(m("nrpn"), Matrix::saveColumn));
+
+    panel->undo();
+    EXPECT_TRUE(Matrix::getFlag(m("nrpn"), Matrix::saveColumn));
+    EXPECT_TRUE(Matrix::getFlag(m("cc"), Matrix::staticColumn));
+    panel->undo();
+    EXPECT_FALSE(Matrix::getFlag(m("cc"), Matrix::staticColumn));
+    EXPECT_FALSE(Matrix::getFlag(m("cc"), Matrix::excludeColumn));
+    panel->redo();
+    EXPECT_TRUE(Matrix::getFlag(m("cc"), Matrix::staticColumn));
 }
 
 TEST_F(FlagMatrix, deleted_modulator_leaves_the_list)

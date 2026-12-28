@@ -26,8 +26,11 @@ namespace
 
         void clicked() override
         {
-            if (modulator != nullptr)
-                CtrlrPanelModulatorMatrix::setFlag (*modulator, column, getToggleState());
+            if (modulator == nullptr)
+                return;
+
+            modulator->getOwnerPanel().getUndoManager()->beginNewTransaction ("Set flag of " + modulator->getName());
+            CtrlrPanelModulatorMatrix::setFlag (*modulator, column, getToggleState());
         }
     };
 }
@@ -86,10 +89,10 @@ void CtrlrPanelModulatorMatrix::setFlag (CtrlrModulator &modulator, int column, 
         return;
     }
 
-    modulator.setProperty (flagProperty (column), shouldBeOn);
+    modulator.setProperty (flagProperty (column), shouldBeOn, true);
 
     if (column == staticColumn && shouldBeOn)
-        modulator.setProperty (Ids::modulatorExcludeFromSnapshot, true);
+        modulator.setProperty (Ids::modulatorExcludeFromSnapshot, true, true);
 }
 
 void CtrlrPanelModulatorMatrix::toggleAll (int column)
@@ -106,6 +109,8 @@ void CtrlrPanelModulatorMatrix::toggleAll (int column)
         targets.add (m);
         allOn = allOn && getFlag (*m, column);
     }
+
+    owner.getOwner().getUndoManager()->beginNewTransaction ("Set flags");
 
     for (auto *m : targets)
         setFlag (*m, column, ! allOn);
