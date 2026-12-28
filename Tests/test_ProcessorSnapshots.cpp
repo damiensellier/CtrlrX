@@ -785,3 +785,83 @@ TEST_F(InternalFunctions, are_in_the_list_of_the_property)
     EXPECT_TRUE(xml.contains("About CtrlrX=" + juce::String((int)AboutBox)));
     EXPECT_TRUE(xml.contains("Send Snapshot=" + juce::String((int)SendSnapshot)));
 }
+
+// --- the items in the menus ----------------------------------------------------------------------
+
+TEST_F(RestrictedMenu, menu_bar_has_no_edit_menu)
+{
+    open(true);
+    EXPECT_EQ(appEditor->getMenuBarNames().joinIntoString(","), "File,View,MIDI,Programs,Tools,Help");
+    appEditor.reset();
+    open(true, {{"uiPanelProgramsMenuHideOnExport", "1"}});
+    EXPECT_EQ(appEditor->getMenuBarNames().joinIntoString(","), "File,View,MIDI,Tools,Help");
+}
+
+// A panel made before the property keeps its File menu; the property switches the items on.
+TEST_F(RestrictedMenu, patch_items_follow_the_property)
+{
+    for (const bool restricted : {false, true})
+    {
+        open(restricted);
+        EXPECT_FALSE(itemTexts(menu("File")).joinIntoString(",").contains("Patch")) << "a panel without the property";
+        panel->getEditor()->setProperty(Ids::uiPanelPatchSaveMenu, true);
+        EXPECT_TRUE(itemTexts(menu("File")).joinIntoString(",").contains("Save Current Patch to File...,Load Patch from File..."));
+        appEditor.reset();
+    }
+}
+
+TEST_F(RestrictedMenu, new_panel_shows_the_patch_items)
+{
+    open();
+    auto *created = processor->getManager().addPanel(juce::ValueTree());
+    ASSERT_NE(created, nullptr);
+    EXPECT_TRUE((bool)created->getEditor()->getProperty(Ids::uiPanelPatchSaveMenu));
+}
+
+// The tests run as a plugin does: there the item did nothing.
+TEST_F(RestrictedMenu, plugin_has_no_save_state_item)
+{
+    open();
+    ASSERT_FALSE(juce::JUCEApplication::isStandaloneApp());
+    EXPECT_FALSE(itemTexts(menu("File")).contains("Save CTRLR State"));
+}
+
+TEST_F(RestrictedMenu, programs_menu)
+{
+    open(true);
+    EXPECT_TRUE(itemTexts(menu("Programs")).joinIntoString(",").startsWith("Send Snapshot,Save Snapshot...,Load Snapshot...,Snapshot Delay..."))
+        << itemTexts(menu("Programs")).joinIntoString(",");
+}
+
+class DelayDialog : public PanelDialogs
+{
+    protected:
+        juce::String typed;
+
+        void enter(CtrlrEditor::CommandIDs command, const juce::String &text)
+        {
+            typed = text;
+            AW::testAnswer() = [this](const AW::Request &request) {
+                dynamic_cast<juce::AlertWindow *>(request.window)->getTextEditor("delay")->setText(typed);
+                return pressed;
+            };
+            appEditor->perform(juce::ApplicationCommandTarget::InvocationInfo(command));
+            pumpInputThreads(100);
+        }
+};
+
+TEST_F(DelayDialog, sets_the_property_within_its_range)
+{
+    open();
+    enter(CtrlrEditor::doSetSnapshotDelay, "120");
+    EXPECT_EQ((int)panel->getProperty(Ids::panelMidiSnapshotDelay), 120);
+    enter(CtrlrEditor::doSetSnapshotDelay, "99999");
+    EXPECT_EQ((int)panel->getProperty(Ids::panelMidiSnapshotDelay), 20000);
+    enter(CtrlrEditor::doSetGlobalMidiDelay, "9000");
+    EXPECT_EQ((int)panel->getProperty(Ids::panelMidiGlobalDelay), 5000);
+    enter(CtrlrEditor::doSetGlobalMidiDelay, "");
+    EXPECT_EQ((int)panel->getProperty(Ids::panelMidiGlobalDelay), 5000);
+    pressed = 0;
+    enter(CtrlrEditor::doSetGlobalMidiDelay, "10");
+    EXPECT_EQ((int)panel->getProperty(Ids::panelMidiGlobalDelay), 5000);
+}

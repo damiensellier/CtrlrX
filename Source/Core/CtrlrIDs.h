@@ -148,6 +148,7 @@ namespace Ids
     DECLARE_ID (uiPanelCanvasLayerMouseHandle);
     DECLARE_ID (uiPanelCanvasLayerVisibility);
     DECLARE_ID (uiPanelCanvasLayer);
+    DECLARE_ID (uiPanelPatchSaveMenu);
     DECLARE_ID (uiPanelMenuBarVisible);
     DECLARE_ID (uiPanelMenuBarHideOnExport);
     DECLARE_ID (uiPanelProgramsMenuHideOnExport);

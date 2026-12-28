@@ -82,16 +82,16 @@ StringArray CtrlrEditor::getMenuBarNames()
 		const char* const names[] = { "File", "Edit", "View", "Panel", "MIDI", "Programs", "Tools", "Help", nullptr };
 		n = StringArray (names);
 	}
-	else
+	else // Updated v8.0.100. No Edit menu: the panel can't be edited, Undo and Redo have their keys
 	{
 		if (hideProgramsMenu)
 		{
-			const char* const names[] = { "File", "Edit", "View",  "MIDI", "Tools", "Help", nullptr };
+			const char* const names[] = { "File", "View",  "MIDI", "Tools", "Help", nullptr };
 			n = StringArray(names);
 		}
 		else
 		{
-			const char* const names[] = { "File", "Edit", "View",  "MIDI", "Programs", "Tools", "Help", nullptr };
+			const char* const names[] = { "File", "View",  "MIDI", "Programs", "Tools", "Help", nullptr };
 			n = StringArray(names);
 		}
 	}
@@ -132,8 +132,18 @@ PopupMenu CtrlrEditor::getMenuForIndex(int /*topLevelMenuIndex*/, const String &
 			menu.addSubMenu ("Export", exportMenu);
 
 			menu.addCommandItem (commandManager, doClose);
+			if (JUCEApplication::isStandaloneApp()) // Updated v8.0.100. In a plugin the host saves the state
+			{
+				menu.addSeparator();
+				menu.addCommandItem (commandManager, doSaveState);
+			}
+		}
+
+		if (getActivePanelEditor() && (bool) getActivePanelEditor()->getProperty (Ids::uiPanelPatchSaveMenu))
+		{
 			menu.addSeparator();
-			menu.addCommandItem (commandManager, doSaveState);
+			menu.addCommandItem (commandManager, doSavePatchToJSON);
+			menu.addCommandItem (commandManager, doLoadPatchFromJSON);
 		}
 
 		menu.addSeparator();
@@ -191,6 +201,7 @@ PopupMenu CtrlrEditor::getMenuForIndex(int /*topLevelMenuIndex*/, const String &
 		if(!isRestricted()) menu.addCommandItem(commandManager, doShowMidiSettingsDialog);
 		menu.addCommandItem (commandManager, doRefreshDeviceList);
 		menu.addSeparator();
+		menu.addCommandItem (commandManager, doSetGlobalMidiDelay);
 		menu.addSectionHeader ("Input"+getMidiSummary(inputDevice));
 		menu.addSubMenu ("Device", getMidiDeviceMenu(inputDevice), isPanelActive());
 		
@@ -239,8 +250,11 @@ PopupMenu CtrlrEditor::getMenuForIndex(int /*topLevelMenuIndex*/, const String &
     else if (menuName == "Programs")
 	{
 		menu.addSectionHeader ("Snapshots");
-		menu.addCommandItem (commandManager, doSnapshotStore);
 		menu.addCommandItem (commandManager, doSendSnapshot);
+		menu.addCommandItem (commandManager, doSnapshotSaveToFile);
+		menu.addCommandItem (commandManager, doSnapshotLoadFromFile);
+		menu.addSeparator();
+		menu.addCommandItem (commandManager, doSetSnapshotDelay);
 		menu.addCommandItem (commandManager, optMidiSnapshotOnLoad);
 		menu.addCommandItem (commandManager, optMidiSnapshotOnProgramChange);
 		//std::unique_ptr<PopupMenu::CustomComponent> slider;

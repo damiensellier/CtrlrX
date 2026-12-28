@@ -139,6 +139,7 @@ CtrlrPanelEditor::CtrlrPanelEditor(CtrlrPanel &_owner, CtrlrManager &_ctrlrManag
     setProperty(Ids::uiPanelEditMode, true);
     setProperty(Ids::uiPanelLock, false);
     setProperty(Ids::uiPanelDisabledOnEdit, false);
+    setProperty(Ids::uiPanelPatchSaveMenu, true);
     setProperty(Ids::uiPanelMenuBarVisible, true);
     setProperty(Ids::uiPanelMenuBarHideOnExport, false);
     setProperty(Ids::uiPanelProgramsMenuHideOnExport, false);
@@ -470,6 +471,10 @@ void CtrlrPanelEditor::restoreState(const ValueTree &savedState)
             setProperty(Ids::uiViewPortHeight, 0);
         }
     }
+
+    // Added v8.0.100. A panel made before the patch files keeps its File menu; a new one has the items
+    if (savedEditor.isValid() && !savedEditor.hasProperty(Ids::uiPanelPatchSaveMenu))
+        setProperty(Ids::uiPanelPatchSaveMenu, false);
 
     getCanvas()->restoreState(savedState);
 

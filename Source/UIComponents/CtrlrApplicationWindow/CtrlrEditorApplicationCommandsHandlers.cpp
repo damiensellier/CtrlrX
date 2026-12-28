@@ -451,6 +451,33 @@ bool CtrlrEditor::perform (const InvocationInfo &info) // Updated v5.6.34. Will 
             if (getActivePanel()) getActivePanel()->sendSnapshot();
             break;
 
+        case CtrlrEditor::doSnapshotSaveToFile:
+            if (getActivePanel()) getActivePanel()->saveSnapshotToFile();
+            break;
+
+        case CtrlrEditor::doSnapshotLoadFromFile:
+            if (getActivePanel()) getActivePanel()->loadSnapshotFromFile();
+            break;
+
+        case CtrlrEditor::doSavePatchToJSON:
+            if (getActivePanel()) getActivePanel()->savePatchToJSON();
+            break;
+
+        case CtrlrEditor::doLoadPatchFromJSON:
+            if (getActivePanel()) getActivePanel()->loadPatchFromJSON();
+            break;
+
+        // The maximum of both is the one in CtrlrIDs.xml
+        case CtrlrEditor::doSetGlobalMidiDelay:
+            performSetDelay (Ids::panelMidiGlobalDelay, "Global MIDI output delay",
+                             "All MIDI messages of the panel are sent this much later, in ms (0 to 5000).", 5000);
+            break;
+
+        case CtrlrEditor::doSetSnapshotDelay:
+            performSetDelay (Ids::panelMidiSnapshotDelay, "Snapshot delay",
+                             "The pause between two messages of a snapshot, in ms (0 to 20000).\nA slow synth may need more.", 20000);
+            break;
+
         case CtrlrEditor::doShowMidiSettingsDialog:
             if (getActivePanel()) getActivePanel()->getPanelWindowManager().toggle (CtrlrPanelWindowManager::MIDISettings, true);
             break;
@@ -848,6 +875,28 @@ void CtrlrEditor::performRemoveProperty()
         // The property panel still has a row for it
         if (CtrlrPanelEditor *panelEditor = safePanel->getEditor (false))
             panelEditor->getPropertiesPanel()->refreshAll();
+    });
+}
+
+// Added v8.0.100. After John Goodland's v8.62
+void CtrlrEditor::performSetDelay (const Identifier &property, const String &title, const String &text, int maximum)
+{
+    CtrlrPanel *panel = getActivePanel();
+    if (panel == nullptr)
+        return;
+
+    auto dialog = std::make_unique<AlertWindow> (title, text, AlertWindow::QuestionIcon, this);
+    dialog->addTextEditor ("delay", String ((int) panel->getProperty (property)));
+    dialog->getTextEditor ("delay")->setInputRestrictions (5, "0123456789");
+    dialog->addButton ("OK", 1, KeyPress (KeyPress::returnKey));
+    dialog->addButton ("Cancel", 0, KeyPress (KeyPress::escapeKey));
+
+    WeakReference<CtrlrPanel> safePanel (panel);
+    AW::runModalAsync<AlertWindow> (std::move (dialog), [safePanel, property, maximum] (int result, AlertWindow &window)
+    {
+        const String entered = window.getTextEditorContents ("delay");
+        if (result == 1 && safePanel != nullptr && entered.isNotEmpty())
+            safePanel->setProperty (property, jlimit (0, maximum, entered.getIntValue()));
     });
 }
 
