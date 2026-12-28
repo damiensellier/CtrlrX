@@ -457,3 +457,19 @@ TEST_F(PatchFile, lua_methods_open_the_dialogs)
     pumpInputThreads(200);
     EXPECT_EQ(value("cc"), 0);
 }
+
+// Not only a click: a value from MIDI, Lua or the host turns the other buttons of the group off too.
+TEST_F(SnapshotPanel, radio_group_keeps_one_button_on)
+{
+    open();
+    auto on = [this](const char *name) { return panel->getModulator(name)->getComponent()->getToggleState(); };
+    setValue("radio-b", 1);
+    EXPECT_TRUE(on("radio-b"));
+    setValue("radio-a", 1);
+    EXPECT_TRUE(on("radio-a"));
+    EXPECT_FALSE(on("radio-b"));
+    EXPECT_EQ(value("radio-b"), 0);
+    setValue("radio-b", 1);
+    EXPECT_TRUE(on("radio-b"));
+    EXPECT_FALSE(on("radio-a"));
+}

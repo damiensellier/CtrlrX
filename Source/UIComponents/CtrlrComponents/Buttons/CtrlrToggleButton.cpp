@@ -128,7 +128,7 @@ void CtrlrToggleButton::mouseDown (const MouseEvent& e)
 
 void CtrlrToggleButton::setComponentValue (const double newValue, const bool sendChangeMessage)
 {
-	if (!owner.getOwnerPanel().checkRadioGroup(this, ctrlrButton->getToggleState()))
+	if (!owner.getOwnerPanel().checkRadioGroup(this, newValue != 0))
 		return;
 
 	if (ctrlrButton->getClickingTogglesState())
@@ -144,7 +144,7 @@ void CtrlrToggleButton::setComponentValue (const double newValue, const bool sen
 
 void CtrlrToggleButton::setComponentMidiValue (const int newValue, const bool sendChangeMessage)
 {
-	if (!owner.getOwnerPanel().checkRadioGroup(this, ctrlrButton->getToggleState()))
+	if (!owner.getOwnerPanel().checkRadioGroup(this, valueMap->getIndexForValue (newValue) != 0))
 		return;
 
 	if (ctrlrButton->getClickingTogglesState())

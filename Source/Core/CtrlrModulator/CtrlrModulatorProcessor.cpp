@@ -217,6 +217,12 @@ void CtrlrModulatorProcessor::setMappedValue (const CtrlrModulatorValue mappedVa
 	setValueGeneric (CtrlrModulatorValue (valueMap.getIndexForValue (mappedValue.value), mappedValue.lastChangeSource), force, mute);
 }
 
+void CtrlrModulatorProcessor::setValueQuietly (const double value)
+{
+	const ScopedWriteLock sl (processorLock);
+	currentValue.value = value;
+}
+
 void CtrlrModulatorProcessor::setValueGeneric(const CtrlrModulatorValue inValue, const bool force, const bool mute)
 {
 	/* there are 3 sources of value changes

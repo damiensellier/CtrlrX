@@ -120,6 +120,8 @@ class CtrlrModulatorProcessor : public AsyncUpdater, public Expression::Scope, p
 		int getValueForMidiMessage(const int value);
 		int getValueFromMidiMessage(const CtrlrMIDIDeviceType source = inputDevice);
 		void setValueGeneric(const CtrlrModulatorValue inValue, const bool force=false, const bool mute=false);
+		/** @brief Only store the value: no MIDI, no Lua method, nothing to the host */
+		void setValueQuietly (const double value);
 		void setValueFromLua(const double inValue, const bool force=false, const bool mute=false);
 		void setValueFromMIDI(CtrlrMidiMessage &m, const CtrlrMIDIDeviceType source = inputDevice);
 		void setValueFromHost(const float inValue);
