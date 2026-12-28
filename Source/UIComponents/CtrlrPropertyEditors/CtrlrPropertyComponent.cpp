@@ -86,6 +86,7 @@ Colour CtrlrPropertyComponent::getRowTint() const
         { Ids::luaModulatorValueChange, Colours::mediumslateblue },
         { Ids::modulatorIsStatic, settingTint },
         { Ids::modulatorExcludeFromSnapshot, settingTint },
+        { Ids::modulatorValueSaveToFile, settingTint },
         { Ids::modulatorMute, settingTint },
         { Ids::modulatorMuteOnStart, settingTint },
         { Ids::uiPanelImageResource, Colours::aqua },

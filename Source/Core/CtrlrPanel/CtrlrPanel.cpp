@@ -7,6 +7,7 @@
 #include "CtrlrProcessor.h"
 #include "CtrlrMacros.h"
 #include "CtrlrUtilities.h"
+#include "CtrlrPanelPatchFile.h"
 #include "CtrlrLog.h"
 #include "CtrlrPanel/CtrlrPanelCanvas.h"
 #include "CtrlrComponents/CtrlrComponentTypeManager.h"
@@ -1734,6 +1735,16 @@ bool CtrlrPanel::checkRadioGroup(CtrlrComponent *c, const bool componentToggleSt
 void CtrlrPanel::sendSnapshot()
 {
 	snapshot.sendSnapshot();
+}
+
+void CtrlrPanel::savePatchToJSON()
+{
+	CtrlrPanelPatchFile::saveWithDialog (*this);
+}
+
+void CtrlrPanel::loadPatchFromJSON()
+{
+	CtrlrPanelPatchFile::loadWithDialog (*this);
 }
 
 bool CtrlrPanel::getRestoreState()

@@ -242,3 +242,218 @@ TEST_F(SendSnapshot, closing_the_panel_ends_it)
     processor.reset();
     EXPECT_LT(juce::Time::getMillisecondCounter() - start, 4000u);
 }
+
+// --- patch files (JSON) --------------------------------------------------------------------------
+
+class PatchFile : public SnapshotPanel
+{
+    protected:
+        juce::Array<AW::Request> alerts;
+        juce::File answer; // what the file dialogs give
+        int pressed = 1;   // what the alerts give: 1 = the first button of two
+
+        void SetUp() override
+        {
+            SnapshotPanel::SetUp();
+            AW::testAnswer() = [this](const AW::Request &request) {
+                alerts.add(request);
+                return pressed;
+            };
+            FC::testAnswer() = [this](const juce::String &, int, const juce::String &) {
+                return answer == juce::File() ? juce::Array<juce::File>() : juce::Array<juce::File>(answer);
+            };
+        }
+
+        void TearDown() override
+        {
+            AW::testAnswer() = nullptr;
+            FC::testAnswer() = nullptr;
+            SnapshotPanel::TearDown();
+        }
+
+        juce::var save()
+        {
+            answer = tempFile(".json");
+            panel->savePatchToJSON();
+            pumpInputThreads(100);
+            return juce::JSON::parse(answer);
+        }
+
+        void load(const juce::String &text)
+        {
+            answer = tempFile(".json");
+            answer.replaceWithText(text);
+            loadAnswer();
+        }
+
+        void loadAnswer()
+        {
+            alerts.clear();
+            panel->loadPatchFromJSON();
+            pumpInputThreads(200);
+        }
+
+        static juce::String patch(const juce::String &values, const juce::String &uid = "SnapTestUID1")
+        {
+            return R"({"header":{"panelName":"Snapshots","UID":")" + uid + R"("},"patch":{)" + values + "}}";
+        }
+};
+
+TEST_F(PatchFile, round_trip)
+{
+    open();
+    setValue("cc", 11);
+    setValue("decimal", 0.5);
+    setValue("nrpn", 300);
+    setValue("excluded", 7); // not in a snapshot, but in a patch
+    setValue("radio-b", 1);
+    panel->getModulator("label")->getComponent()->setComponentText("Lead \"1\"");
+    const auto json = save();
+
+    EXPECT_EQ(json["header"]["panelName"].toString(), "Snapshots");
+    EXPECT_EQ(json["header"]["UID"].toString(), "SnapTestUID1");
+    EXPECT_FALSE(json["patch"].hasProperty("static"));
+    EXPECT_FALSE(json["patch"].hasProperty("label"));
+    EXPECT_EQ((double)json["patch"]["decimal"], 0.5);
+
+    for (const char *name : {"cc", "decimal", "nrpn", "excluded"})
+        setValue(name, 1);
+    setValue("radio-a", 1);
+    panel->getModulator("label")->getComponent()->setComponentText("Other");
+
+    loadAnswer();
+    EXPECT_EQ(alerts.size(), 1) << "only the question before loading";
+    EXPECT_EQ(value("cc"), 11);
+    EXPECT_EQ(value("decimal"), 0.5);
+    EXPECT_EQ(value("nrpn"), 300);
+    EXPECT_EQ(value("excluded"), 7);
+    EXPECT_EQ(value("radio-a"), 0);
+    EXPECT_EQ(value("radio-b"), 1);
+    EXPECT_FALSE(panel->getModulator("radio-a")->getComponent()->getToggleState());
+    EXPECT_TRUE(panel->getModulator("radio-b")->getComponent()->getToggleState());
+    EXPECT_EQ(panel->getModulator("label")->getComponent()->getComponentText(), "Lead \"1\"");
+    EXPECT_EQ((double)panel->getModulator("decimal")->getProperty(Ids::modulatorValue), 0.5);
+}
+
+TEST_F(PatchFile, value_not_to_be_saved_is_left_out)
+{
+    open();
+    panel->getModulator("cc")->setProperty(Ids::modulatorValueSaveToFile, false);
+    const auto json = save();
+    EXPECT_FALSE(json["patch"].hasProperty("cc"));
+    EXPECT_TRUE(json["patch"].hasProperty("cc-last"));
+}
+
+// Nothing reaches the device or the host, and the next snapshot has the loaded values.
+TEST_F(PatchFile, load_sends_no_midi_but_the_next_snapshot_has_the_values)
+{
+    if (!midi_mock.hasSubsystemMock())
+        GTEST_SKIP() << "needs the mock MIDI devices";
+    open();
+    panel->setProperty(Ids::panelMidiOutputToHost, true);
+    runHostBlocks({});
+    takeSendsAfterDelivery();
+
+    load(patch(R"("cc":33,"nrpn":300,"sysex":5,"radio-b":1)"));
+    EXPECT_EQ(value("cc"), 33);
+    EXPECT_TRUE(takeSendsAfterDelivery().empty());
+    EXPECT_TRUE(runHostBlocks({}).empty());
+    EXPECT_FALSE((bool)panel->getProperty(Ids::panelMidiPauseOut));
+
+    panel->sendSnapshot();
+    pumpInputThreads(400);
+    EXPECT_EQ(count_equal(takeSendsAfterDelivery(), juce::MidiMessage::controllerEvent(1, 20, 33)), 1);
+}
+
+TEST_F(PatchFile, output_stays_paused_if_it_was)
+{
+    open();
+    panel->setProperty(Ids::panelMidiPauseOut, true);
+    load(patch(R"("cc":33)"));
+    EXPECT_EQ(value("cc"), 33);
+    EXPECT_TRUE((bool)panel->getProperty(Ids::panelMidiPauseOut));
+}
+
+TEST_F(PatchFile, wrong_panel_is_refused)
+{
+    open();
+    load(patch(R"("cc":33)", "AnotherUID"));
+    EXPECT_EQ(value("cc"), 0);
+    ASSERT_EQ(alerts.size(), 2);
+    EXPECT_TRUE(alerts[1].message.contains("AnotherUID")) << alerts[1].message;
+    EXPECT_TRUE(alerts[1].message.contains("SnapTestUID1")) << alerts[1].message;
+}
+
+TEST_F(PatchFile, bad_files_are_refused)
+{
+    open();
+    for (const char *text : {"", "not json", "[1,2]", "{}", R"({"patch":5})"})
+    {
+        load(text);
+        EXPECT_EQ(alerts.size(), 2) << text;
+    }
+    EXPECT_EQ(value("cc"), 0);
+    EXPECT_FALSE((bool)panel->getProperty(Ids::panelMidiPauseOut));
+}
+
+TEST_F(PatchFile, unknown_names_and_wrong_types_are_reported)
+{
+    open();
+    load(patch(R"("gone":1,"cc-last":"high","cc":33)"));
+    EXPECT_EQ(value("cc"), 33);
+    EXPECT_EQ(value("cc-last"), 0);
+    ASSERT_EQ(alerts.size(), 2);
+    EXPECT_TRUE(alerts[1].message.contains("gone, cc-last")) << alerts[1].message;
+}
+
+TEST_F(PatchFile, cancel_changes_nothing)
+{
+    open();
+    pressed = 0;
+    load(patch(R"("cc":33)"));
+    pressed = 1;
+    answer = juce::File();
+    loadAnswer();
+    panel->savePatchToJSON();
+    pumpInputThreads(100);
+    EXPECT_EQ(value("cc"), 0);
+}
+
+// "my.sound" is not a .json file: it becomes my.sound.json, and an existing one is asked about.
+TEST_F(PatchFile, extension_is_added_with_the_overwrite_question)
+{
+    open();
+    const auto wanted = tempFile(".json");
+    wanted.replaceWithText("old");
+    answer = juce::File(wanted.getFullPathName().upToLastOccurrenceOf(".json", false, false));
+    pressed = 0;
+    panel->savePatchToJSON();
+    pumpInputThreads(100);
+    EXPECT_EQ(alerts.size(), 1);
+    EXPECT_EQ(wanted.loadFileAsString(), "old");
+    pressed = 1;
+    panel->savePatchToJSON();
+    pumpInputThreads(100);
+    EXPECT_TRUE(juce::JSON::parse(wanted).isObject());
+}
+
+// Neither property is written into a panel that doesn't use it.
+TEST_F(PatchFile, panel_file_does_not_grow)
+{
+    open();
+    for (auto *m : panel->getModulators())
+        EXPECT_FALSE(m->hasProperty(Ids::modulatorValueSaveToFile)) << m->getName();
+}
+
+TEST_F(PatchFile, lua_methods_open_the_dialogs)
+{
+    open();
+    answer = tempFile(".json");
+    ASSERT_TRUE(runLua("panel:savePatchToJSON()"));
+    pumpInputThreads(100);
+    EXPECT_TRUE(juce::JSON::parse(answer).isObject());
+    setValue("cc", 50);
+    ASSERT_TRUE(runLua("panel:loadPatchFromJSON()"));
+    pumpInputThreads(200);
+    EXPECT_EQ(value("cc"), 0);
+}

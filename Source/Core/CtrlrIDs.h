@@ -43,6 +43,7 @@ namespace Ids
     DECLARE_ID (modulatorValue);
     DECLARE_ID (modulatorIsStatic);
     DECLARE_ID (modulatorGlobalVariable);
+    DECLARE_ID (modulatorValueSaveToFile);
     DECLARE_ID (modulatorValueExpression);
     DECLARE_ID (modulatorValueExpressionReverse);
     DECLARE_ID (modulatorControllerExpression);
