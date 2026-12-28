@@ -89,6 +89,7 @@ extern "C"
 
 #include "mock_MidiDevice.h"
 #include "probe_Report.h"
+#include "x11_errors.h"
 
 using ::testing::NiceMock;
 using ::testing::Return;
@@ -2402,6 +2403,7 @@ namespace
         unsigned long atoms[numNames] = {};
         // only_if_exists = False: create the missing ones. A round trip, so they exist on return.
         xInternAtoms(display, const_cast<char**>(names), numNames, 0, atoms);
+        ignoreClosedFocusWindows(xLib);
         return true;
     }
 

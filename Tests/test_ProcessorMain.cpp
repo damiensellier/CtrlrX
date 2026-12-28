@@ -15,6 +15,7 @@
 #include "gtest/gtest.h"
 #include "gmock/gmock.h"
 #include "JuceHeader.h"
+#include "x11_errors.h"
 
 namespace {
 
@@ -116,6 +117,7 @@ void prepareX11Display()
     unsigned long atoms[numNames] = {};
     // only_if_exists = False: create the missing ones. A round trip, so they exist on return.
     xInternAtoms(display, const_cast<char**>(names), numNames, 0, atoms);
+    ignoreClosedFocusWindows(xLib);
 }
 #endif
 

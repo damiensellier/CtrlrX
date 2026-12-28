@@ -6,8 +6,24 @@
 #include "CtrlrWindowManagers/CtrlrChildWindowContent.h"
 class CtrlrManager;
 
+// Added v8.0.100, by @dnaldoog. A pane of the monitor: a code editor with "Clear" in its right-click menu
+class MidiMonitorEditor : public CodeEditorComponent
+{
+    public:
+        MidiMonitorEditor (CodeDocument &document) : CodeEditorComponent (document, nullptr) {}
+        void addPopupMenuItems (PopupMenu &menuToAddTo, const MouseEvent *mouseClickEvent) override;
+        void performPopupMenuAction (int menuItemID) override;
+        void appendLine (const String &line);
+
+    private:
+        enum { ClearMonitorID = 1000 };
+};
+
 class CtrlrMIDIMon  : public CtrlrChildWindowContent,
-                      public CtrlrLog::Listener
+                      public CtrlrLog::Listener,
+                      private ValueTree::Listener,
+                      private ChangeListener,
+                      private AsyncUpdater
 {
 
 	public:
@@ -40,16 +56,26 @@ class CtrlrMIDIMon  : public CtrlrChildWindowContent,
 
 			// Filter menu
 			FilterMenuBase = 10000,
-			SelectAllFilters = 99999
+			SelectAllFilters = 99999,
+			DeselectAllFilters = 99998
 		};
+
+		// The titles name the devices of the active panel. A property can change on any thread, so
+		// the change is handled in a message.
+		void valueTreePropertyChanged (ValueTree &, const Identifier &property) override;
+		void changeListenerCallback (ChangeBroadcaster *) override;
+		void handleAsyncUpdate() override;
+		void updateDeviceLabels();
+
 		CtrlrManager &owner;
+		ValueTree managerTree; // our own handle: the manager's goes before its windows
 		CodeDocument docOut, docIn;
 		StretchableLayoutManager layoutManager;
 		bool logIn, logOut;
 		CodeDocument outputDocument, inputDocument;
 		StretchableLayoutResizerBar* resizer;
-		CodeEditorComponent* outMon;
-		CodeEditorComponent* inMon;
+		MidiMonitorEditor* outMon;
+		MidiMonitorEditor* inMon;
 		Label* outLabel;
 		Label* inLabel;
 };

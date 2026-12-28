@@ -112,9 +112,18 @@ shows up in the MIDI Monitor — proof your mappings work.
 2. In its **View** menu, enable what you want to see (channel, number, value, raw bytes) and turn on
    **Monitor input** and **Monitor output**.
 3. Move a mapped control (after [Chapter 7](07-making-responsive.md)) and watch messages appear —
-   **outgoing** in one colour, **incoming** in another.
+   **outgoing** on blue, **incoming** on green.
 
 ![The MIDI Monitor](images/midi-monitor.png)
+
+- The title of each pane names the MIDI device of the active panel. It follows when you choose another
+  device or another panel tab. `-- None` means that the panel has no device for that direction.
+- **Too many messages?** The **Filter** menu shows or hides message types. **Deselect All** switches all
+  of them off, so you can tick only the one you look for. **Select All** shows everything again.
+- **Start fresh:** right-click a pane and choose **Clear**, or use **Window → Clear Input** and
+  **Clear Output**.
+- **Copy bytes:** select text in a pane and press Ctrl+C. New messages are added at the end and leave
+  your selection alone.
 
 > 💡 Tip: Keep the MIDI Monitor open on a second screen while building. It's the fastest way to
 > confirm a control is sending exactly the bytes you intended.
