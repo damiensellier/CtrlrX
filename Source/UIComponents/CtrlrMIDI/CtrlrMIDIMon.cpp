@@ -2,10 +2,57 @@
 #include "CtrlrManager/CtrlrManager.h"
 #include "CtrlrUtilities.h"
 #include "CtrlrProcessor.h"
+#include "CtrlrPanel/CtrlrPanel.h"
 #include "CtrlrMIDIMon.h"
 
+namespace
+{
+    const Colour outMonitorColour (Colours::powderblue);
+    const Colour inMonitorColour (Colours::palegreen);
+
+    // All types of the filter menu (a set bit hides the type)
+    const int allFilters = Filter_NoteOn | Filter_NoteOff | Filter_AftertouchPoly | Filter_Control | Filter_Program
+                           | Filter_Sysex | Filter_ChannelPressure | Filter_PitchWheel | Filter_ActiveSense | Filter_Clock;
+
+    // Updated v8.0.100. Colours by @dnaldoog. The background is the same in every theme, so the text is too:
+    // the theme's own text colour is white in the dark ones
+    void setMonitorColours (CodeEditorComponent &editor, Colour background)
+    {
+        editor.setColour (CodeEditorComponent::backgroundColourId, background);
+        editor.setColour (CodeEditorComponent::defaultTextColourId, Colours::black);
+        editor.setColour (CodeEditorComponent::highlightColourId, Colours::white.withAlpha (0.7f));
+        editor.setColour (CodeEditorComponent::lineNumberTextId, Colours::black);
+        editor.setColour (CodeEditorComponent::lineNumberBackgroundId, Colours::antiquewhite);
+        editor.setColour (CaretComponent::caretColourId, Colours::black);
+    }
+}
+
+void MidiMonitorEditor::addPopupMenuItems (PopupMenu &menuToAddTo, const MouseEvent *mouseClickEvent)
+{
+    CodeEditorComponent::addPopupMenuItems (menuToAddTo, mouseClickEvent);
+    menuToAddTo.addSeparator();
+    menuToAddTo.addItem (ClearMonitorID, "Clear");
+}
+
+void MidiMonitorEditor::performPopupMenuAction (int menuItemID)
+{
+    if (menuItemID == ClearMonitorID)
+        getDocument().replaceAllContent (String());
+    else
+        CodeEditorComponent::performPopupMenuAction (menuItemID);
+}
+
+// Added v8.0.100. insertTextAtCaret() wrote into the text after a click, and over a selection
+void MidiMonitorEditor::appendLine (const String &line)
+{
+    getDocument().insertText (getDocument().getNumCharacters(), line + "\n");
+
+    if (getHighlightedRegion().isEmpty())
+        moveCaretToEnd (false); // Keep the new data in view
+}
+
 CtrlrMIDIMon::CtrlrMIDIMon (CtrlrManager &_owner)
-    : owner(_owner), logIn(false), logOut(false),
+    : owner(_owner), managerTree(_owner.getManagerTree()), logIn(false), logOut(false),
       resizer (0),
       outMon (0),
       inMon (0),
@@ -14,40 +61,48 @@ CtrlrMIDIMon::CtrlrMIDIMon (CtrlrManager &_owner)
 {
     addAndMakeVisible (resizer = new StretchableLayoutResizerBar (&layoutManager, 1, false));
 
-    addAndMakeVisible (outMon = new CodeEditorComponent (outputDocument, 0));
+    addAndMakeVisible (outMon = new MidiMonitorEditor (outputDocument));
     outMon->setName (L"outMon");
 
-    addAndMakeVisible (inMon = new CodeEditorComponent (inputDocument, 0));
+    addAndMakeVisible (inMon = new MidiMonitorEditor (inputDocument));
     inMon->setName (L"inMon");
 	
     addAndMakeVisible(outLabel = new Label("outLabel", "MIDI OUT"));
     outLabel->setFont(Font(14, Font::bold));
     outLabel->setJustificationType(Justification::centred);
-    outLabel->setColour(Label::backgroundColourId, Colour(0xffffacac).darker(0.1f));
-    outLabel->setColour(Label::textColourId, Colours::black);
+    outLabel->setColour(Label::backgroundColourId, Colours::black);
+    outLabel->setColour(Label::textColourId, Colours::white);
 
     addAndMakeVisible(inLabel = new Label("inLabel", "MIDI IN"));
     inLabel->setFont(Font(14, Font::bold));
     inLabel->setJustificationType(Justification::centred);
-    inLabel->setColour(Label::backgroundColourId, Colour(0xffb3ffac).darker(0.1f));
-    inLabel->setColour(Label::textColourId, Colours::black);
+    inLabel->setColour(Label::backgroundColourId, Colours::black);
+    inLabel->setColour(Label::textColourId, Colours::white);
 
 	layoutManager.setItemLayout (0, -0.001, -1.0, -0.49);
  	layoutManager.setItemLayout (1, -0.001, -0.01, -0.01);
  	layoutManager.setItemLayout (2, -0.001, -1.0, -0.49);
 
 	owner.getCtrlrLog().addListener (this);
+	// Added v8.0.100. The defaults are set before the manager listens to its properties, so the log had none:
+	// the monitor stayed empty until an item of its View menu was changed
+	owner.getCtrlrLog().setMidiLogOptions (owner.getProperty (Ids::ctrlrLogOptions));
+	managerTree.addListener (this);
+	owner.getProcessorOwner()->addChangeListener (this); // it tells when another panel is active
 
 	inMon->setFont ( Font(owner.getFontManager().getDefaultMonoFontName(), 12, Font::bold) );
-	inMon->setColour (CodeEditorComponent::backgroundColourId, Colour(0xffb3ffac));
+	setMonitorColours (*inMon, inMonitorColour);
 	outMon->setFont ( Font(owner.getFontManager().getDefaultMonoFontName(), 12, Font::bold) );
-	outMon->setColour (CodeEditorComponent::backgroundColourId, Colour(0xffffacac));
+	setMonitorColours (*outMon, outMonitorColour);
 
+    updateDeviceLabels();
     setSize (500, 400);
 }
 
 CtrlrMIDIMon::~CtrlrMIDIMon()
 {
+	owner.getProcessorOwner()->removeChangeListener (this);
+	managerTree.removeListener (this);
 	owner.getCtrlrLog().removeListener (this);
     deleteAndZero (resizer);
     deleteAndZero (outMon);
@@ -152,13 +207,11 @@ void CtrlrMIDIMon::messageLogged (CtrlrLog::CtrlrLogMessage _message) // Updated
 	
 	if (_message.level == CtrlrLog::MidiIn)
 	{
-		inMon->insertTextAtCaret(_message.message + "\n");
-		inMon->scrollToKeepCaretOnScreen(); // Keep the new data in view
+		inMon->appendLine(_message.message);
 	}
 	else if (_message.level == CtrlrLog::MidiOut)
 	{
-		outMon->insertTextAtCaret(_message.message + "\n");
-		outMon->scrollToKeepCaretOnScreen(); // Keep the new data in view
+		outMon->appendLine(_message.message);
 	}
 }
 
@@ -214,8 +267,8 @@ PopupMenu CtrlrMIDIMon::getMenuForIndex(int topLevelMenuIndex, const String &men
         menu.addItem(ViewMenuBase + midiLogDevice, "Show device name", true, getBitOption(opts, midiLogDevice));
         menu.addItem(ViewMenuBase + midiLogDataSize, "Show RAW data size", true, getBitOption(opts, midiLogDataSize));
         menu.addSeparator();
-        menu.addColouredItem(ViewMenuBase + midiLogInput, "Monitor input", Colour(0xff21c630), true, getBitOption(opts, midiLogInput));
-        menu.addColouredItem(ViewMenuBase + midiLogOutput, "Monitor output", Colour(0xffc62121), true, getBitOption(opts, midiLogOutput));
+        menu.addColouredItem(ViewMenuBase + midiLogOutput, "Monitor output", outMonitorColour.darker(0.6f), true, getBitOption(opts, midiLogOutput));
+        menu.addColouredItem(ViewMenuBase + midiLogInput, "Monitor input", inMonitorColour.darker(0.6f), true, getBitOption(opts, midiLogInput));
     }
     else if (topLevelMenuIndex == 2)
     {
@@ -235,6 +288,7 @@ PopupMenu CtrlrMIDIMon::getMenuForIndex(int topLevelMenuIndex, const String &men
         menu.addItem(FilterMenuBase + Filter_Clock, "MIDI Clock", true, !getBitOption(filters, Filter_Clock));
         menu.addSeparator();
         menu.addItem(SelectAllFilters, "Select All", true, false);  // Changed from "Clear All"
+        menu.addItem(DeselectAllFilters, "Deselect All", true, false);
     }
 
     return menu;
@@ -278,6 +332,10 @@ void CtrlrMIDIMon::menuItemSelected(int menuItemID, int topLevelMenuIndex)
             DBG("*** SELECT ALL EXECUTED *** Filter mask set to: 0");
       
         }
+        else if (menuItemID == DeselectAllFilters)
+        {
+            owner.setProperty(Ids::ctrlrMidiFilters, allFilters);
+        }
 
         else // Individual filter toggle
         {
@@ -293,4 +351,33 @@ void CtrlrMIDIMon::menuItemSelected(int menuItemID, int topLevelMenuIndex)
             DBG("Filter toggled. Bit: " + String(bitToToggle) + " New mask: " + String(filters));
         }
     }
+}
+
+void CtrlrMIDIMon::valueTreePropertyChanged (ValueTree &, const Identifier &property)
+{
+    if (property == Ids::panelMidiInputDevice || property == Ids::panelMidiOutputDevice)
+        triggerAsyncUpdate();
+}
+
+void CtrlrMIDIMon::changeListenerCallback (ChangeBroadcaster *)
+{
+    updateDeviceLabels();
+}
+
+void CtrlrMIDIMon::handleAsyncUpdate()
+{
+    updateDeviceLabels();
+}
+
+void CtrlrMIDIMon::updateDeviceLabels() // Added v8.0.100, after @dnaldoog's version, which reads the names once
+{
+    const auto deviceName = [this] (const Identifier &property)
+    {
+        CtrlrPanel *panel = owner.getActivePanel();
+        const String name = panel != nullptr ? panel->getProperty (property).toString().trim() : String();
+        return name.isEmpty() ? String (COMBO_NONE_ITEM) : name;
+    };
+
+    inLabel->setText ("MIDI IN (" + deviceName (Ids::panelMidiInputDevice) + ")", dontSendNotification);
+    outLabel->setText ("MIDI OUT (" + deviceName (Ids::panelMidiOutputDevice) + ")", dontSendNotification);
 }
