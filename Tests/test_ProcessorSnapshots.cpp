@@ -745,3 +745,43 @@ TEST_F(FlagMatrix, tab_is_in_the_panel_properties)
     ASSERT_NE(tabs, nullptr);
     EXPECT_TRUE(tabs->getTabNames().contains("Flag Matrix"));
 }
+
+// --- internal functions of a button --------------------------------------------------------------
+
+class InternalFunctions : public SnapshotPanel
+{
+};
+
+TEST_F(InternalFunctions, send_snapshot_sends_the_panel_of_the_button)
+{
+    if (!midi_mock.hasSubsystemMock())
+        GTEST_SKIP() << "needs the mock MIDI devices";
+    open();
+    auto *first = panel;
+    setValue("cc", 11);
+    appEditor.reset();
+    open(); // a second panel, now the active one
+    ASSERT_NE(panel, first);
+    setValue("cc", 22);
+    ASSERT_EQ(processor->getManager().getActivePanel(), panel);
+    takeSendsAfterDelivery();
+
+    auto *button = first->getModulator("button")->getComponent();
+    button->setProperty(Ids::componentInternalFunction, SendSnapshot);
+    EXPECT_TRUE(button->isInternal());
+    first->performInternalComponentFunction(button);
+    pumpInputThreads(400);
+    const auto sent = takeSendsAfterDelivery();
+    EXPECT_EQ(count_equal(sent, juce::MidiMessage::controllerEvent(1, 20, 11)), 1);
+    EXPECT_EQ(count_equal(sent, juce::MidiMessage::controllerEvent(1, 20, 22)), 0);
+}
+
+// The property editor offers what the enum has.
+TEST_F(InternalFunctions, are_in_the_list_of_the_property)
+{
+    int size = 0;
+    const char *data = BinaryData::getNamedResource("CtrlrIDs_xml", size);
+    const auto xml = juce::String::fromUTF8(data, size);
+    EXPECT_TRUE(xml.contains("About CtrlrX=" + juce::String((int)AboutBox)));
+    EXPECT_TRUE(xml.contains("Send Snapshot=" + juce::String((int)SendSnapshot)));
+}

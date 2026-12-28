@@ -2323,6 +2323,12 @@ void CtrlrPanel::performInternalComponentFunction(CtrlrComponent *sourceComponen
         case MIDIMonitor:
             owner.getWindowManager().toggle(CtrlrManagerWindowManager::MidiMonWindow, true);
             break;
+        case AboutBox: // Added v8.0.100. This one and the next are from John Goodland's v8.62
+            owner.getWindowManager().toggle(CtrlrManagerWindowManager::AboutWindow, true);
+            break;
+        case SendSnapshot:
+            sendSnapshot();
+            break;
 		case none:
 		default:
 			break;
