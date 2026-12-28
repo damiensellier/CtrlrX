@@ -6,6 +6,8 @@
 #include "CtrlrModulator/CtrlrModulator.h"
 #include "CtrlrPanel/CtrlrPanelEditor.h"
 #include "CtrlrPanel/CtrlrPanelMIDISnapshot.h"
+#include "CtrlrPanel/CtrlrPanelModulatorMatrix.h"
+#include "CtrlrPanel/CtrlrPanelProperties.h"
 
 /**
  * Snapshots, patch files, the Flag Matrix tab and the menus of a restricted instance.
@@ -636,4 +638,110 @@ TEST_F(SnapshotFile, damaged_syx)
     const juce::uint8 bytes[] = {0x12, 0xf0, 0x41, 0x05, 0xf0, 0x41, 0xf7, 0x33, 0xc0, 0x05, 0xf8, 0xb0, 0x07, 0x40, 0xb0, 0x07};
     ASSERT_TRUE(file.replaceWithData(bytes, sizeof(bytes)));
     EXPECT_EQ(hex(CtrlrPanelMIDISnapshot::readFile(file)), "f0 41 f7, c0 05, b0 07 40");
+}
+
+// --- the Flag Matrix tab -------------------------------------------------------------------------
+
+class FlagMatrix : public SnapshotPanel
+{
+    protected:
+        std::unique_ptr<CtrlrPanelModulatorMatrix> matrix;
+        using Matrix = CtrlrPanelModulatorMatrix;
+
+        void openMatrix()
+        {
+            open();
+            matrix = std::make_unique<CtrlrPanelModulatorMatrix>(*panel->getEditor());
+            matrix->setSize(284, 400);
+            matrix->setVisible(true);
+        }
+
+        void TearDown() override
+        {
+            matrix.reset();
+            SnapshotPanel::TearDown();
+        }
+
+        CtrlrModulator &m(const char *name)
+        {
+            return *panel->getModulator(name);
+        }
+
+        // The box in the row of a modulator, as the table makes it.
+        std::unique_ptr<juce::ToggleButton> box(const char *name, int column)
+        {
+            const int row = matrix->getListedNames().indexOf(name);
+            return std::unique_ptr<juce::ToggleButton>(
+                dynamic_cast<juce::ToggleButton *>(matrix->refreshComponentForCell(row, column, false, nullptr)));
+        }
+};
+
+TEST_F(FlagMatrix, boxes_show_and_set_the_flags)
+{
+    openMatrix();
+    EXPECT_EQ(matrix->getNumRows(), 11);
+    EXPECT_TRUE(box("excluded", Matrix::excludeColumn)->getToggleState());
+    EXPECT_FALSE(box("cc", Matrix::excludeColumn)->getToggleState());
+    EXPECT_TRUE(box("cc", Matrix::saveColumn)->getToggleState()) << "on without the property";
+
+    box("cc", Matrix::saveColumn)->setToggleState(false, juce::sendNotificationSync);
+    EXPECT_TRUE(m("cc").hasProperty(Ids::modulatorValueSaveToFile));
+    EXPECT_FALSE((bool)m("cc").getProperty(Ids::modulatorValueSaveToFile));
+    box("cc", Matrix::saveColumn)->setToggleState(true, juce::sendNotificationSync);
+    EXPECT_FALSE(m("cc").hasProperty(Ids::modulatorValueSaveToFile)) << "on is not written";
+}
+
+TEST_F(FlagMatrix, static_excludes_from_snapshots_in_a_row_and_in_a_batch)
+{
+    openMatrix();
+    Matrix::setFlag(m("cc"), Matrix::staticColumn, true);
+    EXPECT_TRUE((bool)m("cc").getProperty(Ids::modulatorIsStatic));
+    EXPECT_TRUE((bool)m("cc").getProperty(Ids::modulatorExcludeFromSnapshot));
+    EXPECT_FALSE(box("cc", Matrix::excludeColumn)->isEnabled());
+
+    matrix->setFilter("nrpn");
+    ASSERT_EQ(matrix->getListedNames().joinIntoString(","), "nrpn");
+    matrix->toggleAll(Matrix::staticColumn);
+    EXPECT_TRUE((bool)m("nrpn").getProperty(Ids::modulatorExcludeFromSnapshot));
+    EXPECT_FALSE((bool)m("sysex").getProperty(Ids::modulatorIsStatic)) << "not in the list";
+}
+
+// All on first, then all off; a label or another static modulator doesn't lose its static flag.
+TEST_F(FlagMatrix, all_button_of_exclude)
+{
+    openMatrix();
+    matrix->toggleAll(Matrix::excludeColumn);
+    EXPECT_TRUE((bool)m("cc").getProperty(Ids::modulatorExcludeFromSnapshot));
+    matrix->toggleAll(Matrix::excludeColumn);
+    EXPECT_FALSE((bool)m("cc").getProperty(Ids::modulatorExcludeFromSnapshot));
+    EXPECT_FALSE((bool)m("excluded").getProperty(Ids::modulatorExcludeFromSnapshot));
+    EXPECT_TRUE((bool)m("label").getProperty(Ids::modulatorIsStatic));
+    EXPECT_TRUE((bool)m("static").getProperty(Ids::modulatorIsStatic));
+}
+
+TEST_F(FlagMatrix, deleted_modulator_leaves_the_list)
+{
+    openMatrix();
+    auto cc = box("cc", Matrix::staticColumn);
+    panel->removeModulator(panel->getModulator("cc"));
+    cc->setToggleState(true, juce::sendNotificationSync); // before the table knows: must not crash
+    EXPECT_FALSE(matrix->getListedNames().contains("cc"));
+    pumpInputThreads(100);
+    EXPECT_EQ(matrix->getNumRows(), 10);
+}
+
+TEST_F(FlagMatrix, tab_is_in_the_panel_properties)
+{
+    openMatrix();
+    juce::Image image(juce::Image::ARGB, 284, 400, true);
+    juce::Graphics g(image);
+    matrix->paintEntireComponent(g, false); // draws every visible cell
+
+    CtrlrPanelProperties properties(*panel->getEditor());
+    juce::TabbedComponent *tabs = nullptr;
+    for (auto *c : properties.getChildren())
+        if (auto *t = dynamic_cast<juce::TabbedComponent *>(c))
+            tabs = t;
+    ASSERT_NE(tabs, nullptr);
+    EXPECT_TRUE(tabs->getTabNames().contains("Flag Matrix"));
 }
