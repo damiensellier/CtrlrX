@@ -20,10 +20,15 @@ CtrlrPanelMIDISnapshot::CtrlrPanelMIDISnapshot(CtrlrPanel &_owner)
 
 CtrlrPanelMIDISnapshot::~CtrlrPanelMIDISnapshot()
 {
-    if (alertWindow)
-        deleteAndZero (alertWindow);
+    stop();
+}
 
-    stopThread (500);
+void CtrlrPanelMIDISnapshot::stop()
+{
+    cancelPendingUpdate();
+    stopTimer();
+    stopThread (2000);
+    alertWindow.reset();
 }
 
 void CtrlrPanelMIDISnapshot::sendSnapshot()
@@ -33,67 +38,79 @@ void CtrlrPanelMIDISnapshot::sendSnapshot()
 
 void CtrlrPanelMIDISnapshot::handleAsyncUpdate()
 {
-	gatherSnapshotData();
-	startThread();
+    stopThread (2000); // Updated v8.0.100. A snapshot that is still being sent makes way for this one
+    gatherSnapshotData();
 
-	startTimer (100);
+    messages.clearQuick();
+    for (const auto metadata : buffer)
+        messages.add (metadata.getMessage());
+
+    start();
+}
+
+void CtrlrPanelMIDISnapshot::start()
+{
+    progress = 0.0;
+    wasCancelledByUser = false;
+    startThread();
+    startTimer (100);
+
     if (alertWindow)
     {
         const ScopedLock sl (messageLock);
         alertWindow->setMessage (message);
+        alertWindow->setVisible (true);
         alertWindow->enterModalState();
+    }
+}
+
+// The messages of all values that belong in a snapshot, in the order of the modulators.
+void CtrlrPanelMIDISnapshot::collectMessages (MidiBuffer &destination)
+{
+    destination.clear();
+
+    for (int i = 0; i < owner.getModulators().size(); i++)
+    {
+        CtrlrModulator *m = owner.getModulators()[i];
+
+        if (m->getMidiMessagePtr() == nullptr || m->getComponent() == nullptr || (bool) m->getProperty (Ids::modulatorExcludeFromSnapshot))
+            continue;
+
+        // Of a radio group, only the button that is on
+        if ((int) m->getComponent()->getProperty (Ids::componentRadioGroupId) > 0 && ! m->getComponent()->getToggleState())
+            continue;
+
+        addCtrlrMidiMessageToBuffer (destination, m->getMidiMessage());
     }
 }
 
 void CtrlrPanelMIDISnapshot::gatherSnapshotData()
 {
-	buffer.clear();
+    collectMessages (buffer);
 
-	for (int i=0; i<owner.getModulators().size(); i++)
-	{
-		CtrlrModulator *m = owner.getModulators()[i];
-		if (m->getMidiMessagePtr())
-		{
-			if (m->getComponent())
-			{
-				if ((int)m->getComponent()->getProperty(Ids::componentRadioGroupId) > 0)
-				{
-					if (m->getComponent()->getToggleState() == false)
-						continue;
-					else if (!(bool)m->getProperty(Ids::modulatorExcludeFromSnapshot))
-						addCtrlrMidiMessageToBuffer (buffer, m->getMidiMessage());
-				}
-				else if (!(bool)m->getProperty(Ids::modulatorExcludeFromSnapshot))
-				{
-					addCtrlrMidiMessageToBuffer (buffer, m->getMidiMessage());
-				}
-			}
-		}
-	}
+    showDialog = owner.getProperty (Ids::panelMidiSnapshotShowProgress);
 
-	showDialog = owner.getProperty(Ids::panelMidiSnapshotShowProgress);
-
-	if (showDialog)
+    if (showDialog)
     {
         if (alertWindow == nullptr)
         {
-            alertWindow = LookAndFeel::getDefaultLookAndFeel().createAlertWindow ("MIDI Snapshot", String(), "Stop", String(), String(), AlertWindow::NoIcon, 1, nullptr);
+            alertWindow.reset (LookAndFeel::getDefaultLookAndFeel().createAlertWindow ("MIDI Snapshot", String(), "Stop", String(), String(), AlertWindow::NoIcon, 1, nullptr));
             alertWindow->setEscapeKeyCancels (false);
             alertWindow->addProgressBarComponent (progress);
         }
     }
     else
     {
-        alertWindow = nullptr;
+        alertWindow.reset();
     }
 
-    if (luaPanelMidiSnapshotPreCbk && !luaPanelMidiSnapshotPreCbk.wasObjectDeleted())
-	{
-		if (luaPanelMidiSnapshotPreCbk->isValid())
-		{
-			owner.getCtrlrLuaManager().getMethodManager().call (luaPanelMidiSnapshotPreCbk, &buffer);
-		}
-	}
+    if (luaPanelMidiSnapshotPreCbk && ! luaPanelMidiSnapshotPreCbk.wasObjectDeleted())
+    {
+        if (luaPanelMidiSnapshotPreCbk->isValid())
+        {
+            owner.getCtrlrLuaManager().getMethodManager().call (luaPanelMidiSnapshotPreCbk, &buffer);
+        }
+    }
 }
 
 void CtrlrPanelMIDISnapshot::setStatusMessage (const String& newStatusMessage)
@@ -104,15 +121,12 @@ void CtrlrPanelMIDISnapshot::setStatusMessage (const String& newStatusMessage)
 
 void CtrlrPanelMIDISnapshot::run()
 {
-	MidiBuffer::Iterator i(buffer);
-	MidiMessage m; int t; int k=0;
-	while (i.getNextEvent(m,t))
-	{
-	    progress = k / (double) buffer.getNumEvents();
-		owner.sendMidi(m);
-		k++;
-		wait(snapshotDelay);
-	}
+    for (int i = 0; i < messages.size() && ! threadShouldExit(); ++i)
+    {
+        progress = i / (double) messages.size();
+        owner.sendMidi (messages.getReference (i));
+        wait (snapshotDelay);
+    }
 }
 
 void CtrlrPanelMIDISnapshot::setDelay(const int _snapshotDelay)
@@ -122,38 +136,41 @@ void CtrlrPanelMIDISnapshot::setDelay(const int _snapshotDelay)
 
 void CtrlrPanelMIDISnapshot::timerCallback()
 {
-    bool threadStillRunning = isThreadRunning();
-
-    if (! threadStillRunning)
+    if (isThreadRunning())
     {
-        stopTimer();
-        stopThread (500);
-
-        if (alertWindow)
+        if (alertWindow && ! alertWindow->isCurrentlyModal (false)) // Updated v8.0.100. The user pressed Stop
         {
-            if (alertWindow->isCurrentlyModal())
-                alertWindow->exitModalState (1);
-
-            alertWindow->setVisible (false);
+            wasCancelledByUser = true;
+            stopThread (2000);
         }
-
-        wasCancelledByUser = threadStillRunning;
-
-        if (luaPanelMidiSnapshotPostCbk && !luaPanelMidiSnapshotPostCbk.wasObjectDeleted())
+        else
         {
-            if (luaPanelMidiSnapshotPostCbk->isValid())
+            if (alertWindow)
             {
-                owner.getCtrlrLuaManager().getMethodManager().call (luaPanelMidiSnapshotPostCbk, &buffer);
+                const ScopedLock sl (messageLock);
+                alertWindow->setMessage (message);
             }
+            return;
         }
-
-        return; // (this may be deleted now)
     }
+
+    stopTimer();
+    stopThread (500);
 
     if (alertWindow)
     {
-        const ScopedLock sl (messageLock);
-        alertWindow->setMessage (message);
+        if (alertWindow->isCurrentlyModal (false))
+            alertWindow->exitModalState (1);
+
+        alertWindow->setVisible (false);
+    }
+
+    if (luaPanelMidiSnapshotPostCbk && ! luaPanelMidiSnapshotPostCbk.wasObjectDeleted())
+    {
+        if (luaPanelMidiSnapshotPostCbk->isValid())
+        {
+            owner.getCtrlrLuaManager().getMethodManager().call (luaPanelMidiSnapshotPostCbk, &buffer); // (this may be deleted now)
+        }
     }
 }
 

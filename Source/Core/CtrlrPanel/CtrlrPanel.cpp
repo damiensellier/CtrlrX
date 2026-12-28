@@ -228,6 +228,8 @@ CtrlrPanel::CtrlrPanel(CtrlrManager &_owner, const String &panelName, const int 
 
 CtrlrPanel::~CtrlrPanel()
 {
+	snapshot.stop(); // Added v8.0.100. Its thread uses the modulators and the output device
+
 	midiInputThread.signalThreadShouldExit();
 	midiInputThread.waitForThreadToExit (1200);
 	midiControllerInputThread.signalThreadShouldExit();

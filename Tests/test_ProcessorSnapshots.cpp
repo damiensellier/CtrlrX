@@ -189,3 +189,56 @@ TEST_F(SendSnapshot, sends_every_value_once)
     EXPECT_EQ(luaNumber("preCount"), 1);
     EXPECT_EQ(luaNumber("postCount"), 1);
 }
+
+// The Stop button of the progress window ends the snapshot; the "after" method still runs once.
+TEST_F(SendSnapshot, stop_button_ends_it)
+{
+    open();
+    panel->setProperty(Ids::panelMidiSnapshotDelay, 150);
+    panel->setProperty(Ids::panelMidiSnapshotShowProgress, true);
+    panel->sendSnapshot();
+    pumpInputThreads(250);
+
+    auto *progress = juce::ModalComponentManager::getInstance()->getModalComponent(0);
+    ASSERT_NE(progress, nullptr);
+    progress->exitModalState(1);
+    pumpInputThreads(300);
+    EXPECT_EQ(luaNumber("postCount"), 1);
+    takeSendsAfterDelivery();
+    pumpInputThreads(500);
+    EXPECT_TRUE(takeSendsAfterDelivery().empty());
+}
+
+// A second snapshot while the first is still being sent starts again, with the values of now.
+TEST_F(SendSnapshot, second_one_replaces_the_first)
+{
+    if (!midi_mock.hasSubsystemMock())
+        GTEST_SKIP() << "needs the mock MIDI devices";
+    open();
+    panel->setProperty(Ids::panelMidiSnapshotDelay, 100);
+    panel->sendSnapshot();
+    pumpInputThreads(250);
+    setValue("cc-last", 77);
+    takeSendsAfterDelivery(0);
+    panel->setProperty(Ids::panelMidiSnapshotDelay, 1);
+    panel->sendSnapshot();
+    pumpInputThreads(600);
+    const auto sent = takeSendsAfterDelivery();
+    ASSERT_FALSE(sent.empty());
+    EXPECT_EQ(count_equal(sent, juce::MidiMessage::controllerEvent(1, 20, 0)), 1);
+    EXPECT_EQ(count_equal(sent, juce::MidiMessage::controllerEvent(1, 26, 77)), 1);
+}
+
+// Closing a panel ends its snapshot at once: the thread, which uses the modulators, isn't left running or killed.
+TEST_F(SendSnapshot, closing_the_panel_ends_it)
+{
+    open();
+    panel->setProperty(Ids::panelMidiSnapshotDelay, 5000);
+    panel->sendSnapshot();
+    pumpInputThreads(100);
+    const auto start = juce::Time::getMillisecondCounter();
+    appEditor.reset();
+    panel = nullptr;
+    processor.reset();
+    EXPECT_LT(juce::Time::getMillisecondCounter() - start, 4000u);
+}
