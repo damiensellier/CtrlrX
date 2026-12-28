@@ -141,6 +141,50 @@ void CtrlrMidiInputComparatorMulti::match (const MidiMessage &m) // Updated v5.6
     updateState(messageWasHandled);
 }
 
+// match() for messages that are all known: it finds the modulator whose messages start at `start` and
+// returns how many they are, 0 if there is none. Unlike match(), it needs no pause between modulators.
+int CtrlrMidiInputComparatorMulti::matchSequence (const Array<MidiMessage> &messages, int start)
+{
+    if (map.empty())
+        return 0;
+
+    CtrlrMidiMessage candidate;
+
+    for (int i = start; i < messages.size(); ++i)
+    {
+        if (messageTypesContainer[midiMessageToType (messages.getReference (i))] == 0)
+            return 0;
+
+        candidate.addMidiMessage (messages.getReference (i));
+        const MemoryBlock data = candidate.getData();
+
+        if (data.getSize() > messageSizeContainer.getLast())
+            return 0;
+
+        if (! messageSizeContainer.contains ((unsigned int) data.getSize()))
+            continue;
+
+        bool matched = false;
+        for (auto &entry : map)
+        {
+            if (! compareMemory (entry.first.toMemoryBlock(), data))
+                continue;
+
+            for (auto *target : entry.second.targets)
+            {
+                target->getProcessor().setValueFromMIDI (candidate, source);
+                owner.multiMidiReceived (candidate);
+                matched = true;
+            }
+        }
+
+        if (matched)
+            return i - start + 1;
+    }
+
+    return 0;
+}
+
 bool CtrlrMidiInputComparatorMulti::basicMatch(const MidiMessage &m)
 {
 	if (messageTypesContainer[midiMessageToType(m)] == 0)

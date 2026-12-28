@@ -123,7 +123,7 @@ void CtrlrMidiInputComparatorSingle::addMatchTargetSysEx (CtrlrModulator *m)
 	}
 }
 
-void CtrlrMidiInputComparatorSingle::match (const MidiMessage &m) // Updated v5.6.34. Comparator was only updating the first modulator if several have the same CC index.
+bool CtrlrMidiInputComparatorSingle::match (const MidiMessage &m) // Updated v5.6.34. Comparator was only updating the first modulator if several have the same CC index.
 {
     _DBG("SINGLE_COMPARATOR_DBG: Entered match(MidiMessage) for: " + m.getDescription());
 
@@ -138,16 +138,16 @@ void CtrlrMidiInputComparatorSingle::match (const MidiMessage &m) // Updated v5.
     if (cacheMatch(type, number, channel))
     {
         _DBG("SINGLE_COMPARATOR_DBG: Cache matched, returning early. No further map lookup will occur for this message.");
-        return; // THIS IS THE SUSPECTED EARLY EXIT POINT
+        return true; // THIS IS THE SUSPECTED EARLY EXIT POINT
     }
     _DBG("SINGLE_COMPARATOR_DBG: Cache did NOT match, proceeding to map lookup.");
 
     if (type == SysEx)
     {
-        matchSysEx(m);
-        return;
+        return matchSysEx(m);
     }
 
+    bool matched = false;
     CtrlrMidiMap &map = getMap(type);
 
     if (map.size() != 0)
@@ -164,6 +164,7 @@ void CtrlrMidiInputComparatorSingle::match (const MidiMessage &m) // Updated v5.
                 {
                     _DBG("SINGLE_COMPARATOR_DBG: CHANNEL MATCH for (MAP) " + (*it).second.targets[i]->getName() + ". DISPATCHING.");
                     (*it).second.targets[i]->getProcessor().setValueFromMIDI (messageContainer);
+                    matched = true;
                     updateCache (type, it); // updateCache might be moving the target to front, affecting future cacheMatch
                 }
                 else
@@ -182,9 +183,10 @@ void CtrlrMidiInputComparatorSingle::match (const MidiMessage &m) // Updated v5.
         _DBG("SINGLE_COMPARATOR_DBG: Map is empty for type " + String(type) + ".");
     }
     _DBG("SINGLE_COMPARATOR_DBG: Exiting match(MidiMessage).");
+    return matched;
 }
 
-void CtrlrMidiInputComparatorSingle::matchSysEx(const MidiMessage &m)
+bool CtrlrMidiInputComparatorSingle::matchSysEx(const MidiMessage &m)
 {
     DBG("matchSysEx entered, size=" + String(m.getRawDataSize()));
     // BigInteger bi = memoryToBits(MemoryBlock(m.getRawData(), m.getRawDataSize()));
@@ -201,9 +203,10 @@ void CtrlrMidiInputComparatorSingle::matchSysEx(const MidiMessage &m)
 			}
 
 			updateCacheSysEx (it);
-			break;
+			return true;
 		}
 	}
+	return false;
 }
 
 void CtrlrMidiInputComparatorSingle::updateCache (const CtrlrMidiMessageType t, CtrlrMidiMapIterator &it)

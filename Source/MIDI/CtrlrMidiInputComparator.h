@@ -14,6 +14,11 @@ class CtrlrMidiInputComparator
 		void addMatchTarget (CtrlrModulator *modulatorToAdd);
 		void match (const MidiMessage &m);
 		void match (const MidiBuffer &buffer);
+
+		/** Added v8.0.100. For a list of messages that is known as a whole (a snapshot file). Gives
+			message `index` to the modulators. `nextSequence` is where the next message of a "Multi"
+			modulator may start; start with 0. Returns whether the message belongs to a modulator. */
+		bool matchInList (const Array<MidiMessage> &messages, int index, int &nextSequence);
 		void clear();
 		void panelEditModeChanged (const bool _panelEditMode);
 		CtrlrMidiMessage &getSingleContainer() { return (singleContainer); }

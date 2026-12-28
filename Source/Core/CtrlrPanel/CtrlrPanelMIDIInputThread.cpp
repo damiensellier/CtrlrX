@@ -131,6 +131,12 @@ owner.panelReceivedMidi (m, source);
             owner.getCtrlrManagerOwner().getProcessorOwner()->addMidiToOutputQueue(m); // dropped by its size guard
 }
 
+bool CtrlrPanelMIDIInputThread::matchInList (const Array<MidiMessage> &messages, int index, int &nextSequence)
+{
+    const ScopedWriteLock sl (lock);
+    return inputComparator != nullptr && inputComparator->matchInList (messages, index, nextSequence);
+}
+
 int CtrlrPanelMIDIInputThread::getListenerInputMidiChannel()
 {
 	return (owner.getMidiChannel(panelMidiInputChannelDevice));

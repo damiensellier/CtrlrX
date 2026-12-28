@@ -5,6 +5,7 @@
 #include "CtrlrInlineUtilitiesGUI.h"
 #include "CtrlrModulator/CtrlrModulator.h"
 #include "CtrlrPanel/CtrlrPanelEditor.h"
+#include "CtrlrPanel/CtrlrPanelMIDISnapshot.h"
 
 /**
  * Snapshots, patch files, the Flag Matrix tab and the menus of a restricted instance.
@@ -34,6 +35,19 @@ int itemId(const juce::PopupMenu &menu, const juce::String &text)
         if (i.getItem().text == text)
             return i.getItem().itemID;
     return 0;
+}
+
+juce::String hex(const juce::Array<juce::MidiMessage> &messages)
+{
+    juce::StringArray all;
+    for (const auto &m : messages)
+        all.add(juce::String::toHexString(m.getRawData(), m.getRawDataSize()));
+    return all.joinIntoString(", ");
+}
+
+juce::String hex(const std::vector<juce::MidiMessage> &messages)
+{
+    return hex(juce::Array<juce::MidiMessage>(messages.data(), (int)messages.size()));
 }
 } // namespace
 
@@ -181,11 +195,8 @@ TEST_F(SendSnapshot, sends_every_value_once)
 
     panel->sendSnapshot();
     pumpInputThreads(400);
-    juce::StringArray sent;
-    for (const auto &m : takeSendsAfterDelivery())
-        sent.add(juce::String::toHexString(m.getRawData(), m.getRawDataSize()));
-    EXPECT_EQ(sent.joinIntoString(", "), "b0 14 0b, b0 15 00, b0 63 02, b0 62 2c, b0 06 02, b0 26 2c, "
-                                         "f0 41 10 05 f7, b0 19 01, b0 1a 63");
+    EXPECT_EQ(hex(takeSendsAfterDelivery()), "b0 14 0b, b0 15 00, b0 63 02, b0 62 2c, b0 06 02, b0 26 2c, "
+                                             "f0 41 10 05 f7, b0 19 01, b0 1a 63");
     EXPECT_EQ(luaNumber("preCount"), 1);
     EXPECT_EQ(luaNumber("postCount"), 1);
 }
@@ -245,7 +256,7 @@ TEST_F(SendSnapshot, closing_the_panel_ends_it)
 
 // --- patch files (JSON) --------------------------------------------------------------------------
 
-class PatchFile : public SnapshotPanel
+class PanelDialogs : public SnapshotPanel
 {
     protected:
         juce::Array<AW::Request> alerts;
@@ -271,6 +282,11 @@ class PatchFile : public SnapshotPanel
             SnapshotPanel::TearDown();
         }
 
+};
+
+class PatchFile : public PanelDialogs
+{
+    protected:
         juce::var save()
         {
             answer = tempFile(".json");
@@ -472,4 +488,152 @@ TEST_F(SnapshotPanel, radio_group_keeps_one_button_on)
     setValue("radio-b", 1);
     EXPECT_TRUE(on("radio-b"));
     EXPECT_FALSE(on("radio-a"));
+}
+
+// --- snapshot files ------------------------------------------------------------------------------
+
+class SnapshotFile : public PanelDialogs
+{
+    protected:
+        const juce::String values = "b0 14 0b, b0 15 04, b0 63 02, b0 62 2c, b0 06 02, b0 26 2c, "
+                                    "f0 41 10 05 f7, b0 19 01, b0 1a 63";
+
+        void setValues()
+        {
+            setValue("cc", 11);
+            setValue("decimal", 4);
+            setValue("nrpn", 300);
+            setValue("sysex", 5);
+            setValue("radio-b", 1);
+            setValue("cc-last", 99);
+            takeSendsAfterDelivery(100);
+        }
+
+        void saveTo(const juce::String &extension)
+        {
+            answer = tempFile(extension);
+            panel->saveSnapshotToFile();
+            pumpInputThreads(100);
+        }
+
+        void loadAnswer(int milliseconds = 500)
+        {
+            alerts.clear();
+            panel->loadSnapshotFromFile();
+            pumpInputThreads(milliseconds);
+        }
+};
+
+TEST_F(SnapshotFile, has_the_messages_of_send_snapshot)
+{
+    open();
+    setValues();
+    for (const char *extension : {".syx", ".mid"})
+    {
+        saveTo(extension);
+        EXPECT_EQ(hex(CtrlrPanelMIDISnapshot::readFile(answer)), values) << extension;
+        saveTo(extension); // over a file: no rest of the old one
+        const auto size = answer.getSize();
+        panel->saveSnapshotToFile();
+        pumpInputThreads(100);
+        EXPECT_EQ(answer.getSize(), size) << extension;
+    }
+    EXPECT_TRUE(luaIsNil("preCount")) << "nothing is sent, so the method for sending isn't run";
+}
+
+// The whole panel comes back, SysEx, CC and NRPN, and the synth gets each message once.
+TEST_F(SnapshotFile, load_sends_it_and_sets_the_controls)
+{
+    if (!midi_mock.hasSubsystemMock())
+        GTEST_SKIP() << "needs the mock MIDI devices";
+    open();
+    panel->setProperty(Ids::panelMidiThruD2D, true); // must not double what is sent
+    for (const char *extension : {".syx", ".mid"})
+    {
+        setValues();
+        saveTo(extension);
+        for (const char *name : {"cc", "decimal", "nrpn", "sysex", "cc-last"})
+            setValue(name, 1);
+        setValue("radio-a", 1);
+        ASSERT_FALSE(panel->getModulator("radio-b")->getComponent()->getToggleState());
+        takeSendsAfterDelivery();
+        ASSERT_TRUE(runLua("receivedCount = 0"));
+
+        loadAnswer();
+        EXPECT_EQ(hex(takeSendsAfterDelivery()), values) << extension;
+        EXPECT_EQ(value("cc"), 11) << extension;
+        EXPECT_EQ(value("decimal"), 4) << extension;
+        EXPECT_EQ(value("nrpn"), 300) << extension;
+        EXPECT_EQ(value("sysex"), 5) << extension;
+        EXPECT_EQ(value("cc-last"), 99) << extension;
+        EXPECT_TRUE(panel->getModulator("radio-b")->getComponent()->getToggleState()) << extension;
+        EXPECT_FALSE(panel->getModulator("radio-a")->getComponent()->getToggleState()) << extension;
+        EXPECT_EQ(luaNumber("receivedCount"), 9) << extension;
+        EXPECT_TRUE(alerts.isEmpty());
+    }
+}
+
+TEST_F(SnapshotFile, load_keeps_to_the_snapshot_delay)
+{
+    if (!midi_mock.hasSubsystemMock())
+        GTEST_SKIP() << "needs the mock MIDI devices";
+    open();
+    setValues();
+    saveTo(".syx");
+    panel->setProperty(Ids::panelMidiSnapshotDelay, 200);
+    loadAnswer(500);
+    const auto sent = takeSendsAfterDelivery(0).size();
+    EXPECT_GE(sent, 2u);
+    EXPECT_LE(sent, 4u);
+}
+
+TEST_F(SnapshotFile, closing_the_panel_ends_a_load)
+{
+    open();
+    setValues();
+    saveTo(".syx");
+    panel->setProperty(Ids::panelMidiSnapshotDelay, 5000);
+    loadAnswer(150);
+    const auto start = juce::Time::getMillisecondCounter();
+    appEditor.reset();
+    panel = nullptr;
+    processor.reset();
+    EXPECT_LT(juce::Time::getMillisecondCounter() - start, 4000u);
+}
+
+// Closing a panel deletes its modulators before the panel itself.
+TEST_F(SnapshotFile, deleting_a_modulator_ends_a_load)
+{
+    if (!midi_mock.hasSubsystemMock())
+        GTEST_SKIP() << "needs the mock MIDI devices";
+    open();
+    setValues();
+    saveTo(".syx");
+    panel->setProperty(Ids::panelMidiSnapshotDelay, 100);
+    loadAnswer(250);
+    panel->removeModulator(panel->getModulator("cc-last"));
+    EXPECT_FALSE(panel->getSnapshot().isThreadRunning());
+    pumpInputThreads(1000);
+    EXPECT_LT(takeSendsAfterDelivery().size(), 9u);
+}
+
+TEST_F(SnapshotFile, file_without_midi_is_reported)
+{
+    open();
+    for (const char *extension : {".syx", ".mid"})
+    {
+        answer = tempFile(extension);
+        answer.replaceWithText("not MIDI");
+        loadAnswer();
+        EXPECT_EQ(alerts.size(), 1) << extension;
+    }
+}
+
+// Whole messages only: stray data, a SysEx without its end and a cut message are left out.
+TEST_F(SnapshotFile, damaged_syx)
+{
+    const auto file = tempFile(".syx");
+    const juce::uint8 bytes[] = {0x12, 0xf0, 0x41, 0x05, 0xf0, 0x41, 0xf7, 0x33, 0xc0, 0x05, 0xf8, 0xb0, 0x07, 0x40, 0xb0, 0x07};
+    ASSERT_TRUE(file.replaceWithData(bytes, sizeof(bytes)));
+    EXPECT_EQ(hex(CtrlrPanelMIDISnapshot::readFile(file)), "f0 41 f7, c0 05, b0 07 40");
 }

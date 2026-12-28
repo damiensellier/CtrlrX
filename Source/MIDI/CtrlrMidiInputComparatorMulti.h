@@ -16,6 +16,7 @@ class CtrlrMidiInputComparatorMulti : public Timer
 		void clear();
 		void addMatchTarget (CtrlrModulator *m);
 		void match (const MidiMessage &m);
+		int matchSequence (const Array<MidiMessage> &messages, int start); // Added v8.0.100. See CtrlrMidiInputComparator
 		bool cacheMatch ();
 		bool basicMatch(const MidiMessage &m);
 		void panelEditModeChanged (const bool _panelEditMode);

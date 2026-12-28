@@ -949,6 +949,8 @@ void CtrlrPanel::removeModulator (CtrlrModulator *modulatorToDelete)
 {
 	if (ctrlrModulators.contains(modulatorToDelete))
 	{
+		snapshot.stopLoad(); // its thread may be setting this modulator
+
 		owner.removeModulator (modulatorToDelete);
 		radioGrouppedComponent.removeAllInstancesOf (modulatorToDelete->getComponent());
 
@@ -1736,6 +1738,16 @@ bool CtrlrPanel::checkRadioGroup(CtrlrComponent *c, const bool componentToggleSt
 void CtrlrPanel::sendSnapshot()
 {
 	snapshot.sendSnapshot();
+}
+
+void CtrlrPanel::saveSnapshotToFile()
+{
+	snapshot.saveToFileWithDialog();
+}
+
+void CtrlrPanel::loadSnapshotFromFile()
+{
+	snapshot.loadFromFileWithDialog();
 }
 
 void CtrlrPanel::savePatchToJSON()
