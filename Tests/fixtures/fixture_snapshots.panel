@@ -1,0 +1,100 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<panel name="Snapshots" panelShowDialogs="1" panelMessageTime="2000.0" panelAuthorName="Sgorpi" panelAuthorEmail="" panelAuthorDonateUrl="" panelAuthorUrl="" panelAuthorDesc="" panelVersionMajor="1" panelVersionMinor="0" panelVersionName="1" panelVendor="test" panelDevice="test" panelCertificateWinSelectPath="" panelCertificateWinPassCode="" panelPlugType="Instrument|Synth" panelExportPublicKey="" panelExportServerAuthURL="https://localhost:8000/auth/authenticate" panelMidiSnapshotAfterLoad="0" panelMidiSnapshotAfterProgramChange="0" panelMidiSnapshotDelay="1.0" panelMidiSnapshotShowProgress="0" panelMidiInputDevice="-- None" panelMidiInputChannelDevice="1" panelMidiControllerDevice="-- None" panelMidiControllerChannelDevice="3" panelMidiOutputDevice="Device 00, port 01" panelMidiOutputChannelDevice="1" panelMidiInputFromHost="1" panelMidiInputChannelHost="1" panelMidiInputFromHostCompare="1" panelMidiOutputToHost="1" panelMidiOutputChannelHost="1" panelMidiThruH2H="0" panelMidiThruH2HChannelize="0" panelMidiThruH2D="0" panelMidiThruH2DChannelize="0" panelMidiThruD2H="0" panelMidiThruD2HChannelize="0" panelMidiThruD2D="0" panelMidiThruD2DChannelize="0" panelMidiRealtimeIgnore="0" panelMidiInputThreadPriority="7.0" panelMidiProgram="0" panelMidiBankLsb="0" panelMidiBankMsb="0" panelMidiSendProgramChangeOnLoad="0" panelMidiProgramCalloutOnprogramChange="0" panelMidiMatchCacheSize="32.0" panelMidiGlobalDelay="0" panelMidiPauseOut="0" panelMidiPauseIn="0" panelOSCEnabled="0" panelOSCPort="-1" panelOSCProtocol="0" luaPanelMidiChannelChanged="-- None" luaPanelMidiReceived="onMidiReceived" luaPanelMidiMultiReceived="-- None" luaPanelLoaded="-- None" luaPanelBeforeLoad="-- None" luaPanelSaved="-- None" luaPanelResourcesLoaded="-- None" luaPanelProgramChanged="-- None" luaPanelGlobalChanged="-- None" luaPanelMessageHandler="-- None" luaPanelModulatorValueChanged="-- None" luaPanelSaveState="-- None" luaPanelRestoreState="-- None" luaPanelMidiSnapshotPost="onSnapshotPost" luaPanelMidiSnapshotPre="onSnapshotPre" luaAudioProcessBlock="-- None" luaPanelOSCReceived="-- None" panelFilePath="./test.panel" panelLastSaveDir="/CtrlrX/Tests" panelUID="SnapTestUID1" panelInstanceUID="fa37" panelInstanceManufacturerID="JncC" panelModulatorListColumns="-- None" panelModulatorListCsvDelimiter="," panelModulatorListXmlRoot="ctrlrModulatorList" panelModulatorListXmlModulator="ctrlrModulator" panelModulatorListSortOption="1.0" panelGlobalVariables="-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1:-1" panelResources="-- None" panelPropertyDisplayIDs="0" panelIndex="0" panelIsDirty="0">
+  <uiWindowManager />
+  <luaManager>
+    <luaManagerMethods>
+      <luaMethod luaMethodName="onSnapshotPre" luaMethodCode="onSnapshotPre = function(buffer)&#10;&#09;preCount = (preCount or 0) + 1&#10;end" luaMethodLinkedProperty="" luaMethodSource="0" uuid="00000000000000000000000000000041" luaMethodValid="1" />
+      <luaMethod luaMethodName="onSnapshotPost" luaMethodCode="onSnapshotPost = function(buffer)&#10;&#09;postCount = (postCount or 0) + 1&#10;end" luaMethodLinkedProperty="" luaMethodSource="0" uuid="00000000000000000000000000000042" luaMethodValid="1" />
+      <luaMethod luaMethodName="onMidiReceived" luaMethodCode="onMidiReceived = function(midi)&#10;&#09;receivedCount = (receivedCount or 0) + 1&#10;end" luaMethodLinkedProperty="" luaMethodSource="0" uuid="00000000000000000000000000000043" luaMethodValid="1" />
+    </luaManagerMethods>
+  </luaManager>
+  <panelResources />
+  <uiPanelEditor uiPanelCanvasRectangle="0 0 600 400" name="Snapshots" uiPanelEditMode="0" uiViewPortWidth="1048" uiViewPortHeight="512" uiPanelLock="0" uiPanelDisabledOnEdit="0" uiPanelMenuBarVisible="1" uiPanelMenuBarHideOnExport="0" uiPanelProgramsMenuHideOnExport="0" uiPanelMidiControllerMenuHideOnExport="0" uiPanelMidiThruMenuHideOnExport="0" uiPanelMidiChannelMenuHideOnExport="0" uiPanelViewPortSize="756" uiPanelPropertiesSize="284" uiViewPortResizable="1" uiViewPortShowScrollBars="1" uiViewPortEnableResizeLimits="0" uiViewPortMinWidth="0" uiViewPortMinHeight="0" uiViewPortMaxWidth="0" uiViewPortMaxHeight="0" uiViewPortEnableFixedAspectRatio="0" uiViewPortFixedAspectRatio="1.5" uiPanelZoom="1.0" uiPanelViewPortBackgroundColour="b2efefef" uiPanelBackgroundColour="ffefefef" uiPanelBackgroundColour1="ffefefef" uiPanelBackgroundColour2="ffc7c7c7" uiPanelBackgroundGradientType="0" uiPanelImageResource="-- None" uiPanelImageAlpha="255.0" uiPanelImageLayout="64" uiPanelSnapActive="1" uiPanelSnapSize="8" uiPanelPropertiesOnRight="0" luaPanelPaintBackground="-- None" luaViewPortResized="-- None" luaPanelResized="-- None" luaPanelFileDragDropHandler="-- None" luaPanelFileDragEnterHandler="-- None" luaPanelFileDragExitHandler="-- None" uiPanelInvisibleComponentAlpha="0.5" uiPanelTooltipPlacement="2" uiPanelTooltipFont="&lt;Sans-Serif&gt;;12;0;0;0;0;1;3" uiPanelTooltipColour="ff000000" uiPanelTooltipBackgroundColour="ffffffff" uiPanelTooltipOutlineColour="ffdddddd" uiPanelTooltipCornerRound="1.0" uiPanelLegacyMode="0" uiPanelLookAndFeel="V4 Light">
+    <uiPanelCanvasLayer uiPanelCanvasLayerName="New layer" uiPanelCanvasLayerUid="2a4cf744000000008504000000000000" uiPanelCanvasLayerColour="0x000000" uiPanelCanvasLayerVisibility="1" uiPanelCanvasLayerIndex="0" />
+  </uiPanelEditor>
+  <modulator modulatorVstExported="0" vstIndex="0" name="cc" modulatorMin="0.0" modulatorMax="127" modulatorValue="0.0"
+             modulatorValueExpression="modulatorValue" modulatorValueExpressionReverse="midiValue">
+    <midi midiMessageType="0" midiMessageChannelOverride="1" midiMessageChannel="1"
+          midiMessageCtrlrNumber="20" midiMessageCtrlrValue="0" midiMessageMultiList=""
+          midiMessageSysExFormula="" midiMessageLatchAndStream="0" />
+    <component componentLayerUid="2a4cf744000000008504000000000000" componentVisibleName="cc" componentVisibility="1"
+               uiType="uiSlider" componentRectangle="16 16 100 70" uiSliderMin="0" uiSliderMax="127" uiSliderInterval="1" />
+  </modulator>
+  <modulator modulatorVstExported="0" vstIndex="1" name="decimal" modulatorMin="0.0" modulatorMax="10" modulatorValue="0.0"
+             modulatorValueExpression="modulatorValue" modulatorValueExpressionReverse="midiValue">
+    <midi midiMessageType="0" midiMessageChannelOverride="1" midiMessageChannel="1"
+          midiMessageCtrlrNumber="21" midiMessageCtrlrValue="0" midiMessageMultiList=""
+          midiMessageSysExFormula="" midiMessageLatchAndStream="0" />
+    <component componentLayerUid="2a4cf744000000008504000000000000" componentVisibleName="decimal" componentVisibility="1"
+               uiType="uiSlider" componentRectangle="126 16 100 70" uiSliderMin="0" uiSliderMax="10" uiSliderInterval="0.1" uiSliderDecimalPlaces="1" />
+  </modulator>
+  <modulator modulatorVstExported="0" vstIndex="2" name="nrpn" modulatorMin="0.0" modulatorMax="16383" modulatorValue="0.0"
+             modulatorValueExpression="modulatorValue" modulatorValueExpressionReverse="midiValue">
+    <midi midiMessageType="6" midiMessageChannelOverride="1" midiMessageChannel="1"
+          midiMessageCtrlrNumber="300" midiMessageCtrlrValue="0" midiMessageMultiList="CC,ByteValue,MSB7bitValue,99,-2:CC,ByteValue,LSB7bitValue,98,-2:CC,ByteValue,MSB7bitValue,6,-1:CC,ByteValue,LSB7bitValue,38,-1"
+          midiMessageSysExFormula="" midiMessageLatchAndStream="0" />
+    <component componentLayerUid="2a4cf744000000008504000000000000" componentVisibleName="nrpn" componentVisibility="1"
+               uiType="uiSlider" componentRectangle="236 16 100 70" uiSliderMin="0" uiSliderMax="16383" uiSliderInterval="1" />
+  </modulator>
+  <modulator modulatorVstExported="0" vstIndex="3" name="sysex" modulatorMin="0.0" modulatorMax="127" modulatorValue="0.0"
+             modulatorValueExpression="modulatorValue" modulatorValueExpressionReverse="midiValue">
+    <midi midiMessageType="5" midiMessageChannelOverride="1" midiMessageChannel="1"
+          midiMessageCtrlrNumber="0" midiMessageCtrlrValue="0" midiMessageMultiList=""
+          midiMessageSysExFormula="F0 41 10 xx F7" midiMessageLatchAndStream="0" />
+    <component componentLayerUid="2a4cf744000000008504000000000000" componentVisibleName="sysex" componentVisibility="1"
+               uiType="uiSlider" componentRectangle="346 16 100 70" uiSliderMin="0" uiSliderMax="127" uiSliderInterval="1" />
+  </modulator>
+  <modulator modulatorVstExported="0" vstIndex="4" name="excluded" modulatorMin="0.0" modulatorMax="127" modulatorValue="0.0"
+             modulatorValueExpression="modulatorValue" modulatorValueExpressionReverse="midiValue" modulatorExcludeFromSnapshot="1">
+    <midi midiMessageType="0" midiMessageChannelOverride="1" midiMessageChannel="1"
+          midiMessageCtrlrNumber="22" midiMessageCtrlrValue="0" midiMessageMultiList=""
+          midiMessageSysExFormula="" midiMessageLatchAndStream="0" />
+    <component componentLayerUid="2a4cf744000000008504000000000000" componentVisibleName="excluded" componentVisibility="1"
+               uiType="uiSlider" componentRectangle="456 16 100 70" uiSliderMin="0" uiSliderMax="127" uiSliderInterval="1" />
+  </modulator>
+  <modulator modulatorVstExported="0" vstIndex="5" name="static" modulatorMin="0.0" modulatorMax="127" modulatorValue="0.0"
+             modulatorValueExpression="modulatorValue" modulatorValueExpressionReverse="midiValue" modulatorIsStatic="1">
+    <midi midiMessageType="0" midiMessageChannelOverride="1" midiMessageChannel="1"
+          midiMessageCtrlrNumber="23" midiMessageCtrlrValue="0" midiMessageMultiList=""
+          midiMessageSysExFormula="" midiMessageLatchAndStream="0" />
+    <component componentLayerUid="2a4cf744000000008504000000000000" componentVisibleName="static" componentVisibility="1"
+               uiType="uiSlider" componentRectangle="16 106 100 70" uiSliderMin="0" uiSliderMax="127" uiSliderInterval="1" />
+  </modulator>
+  <modulator modulatorVstExported="0" vstIndex="6" name="radio-a" modulatorMin="0.0" modulatorMax="1" modulatorValue="0.0"
+             modulatorValueExpression="modulatorValue" modulatorValueExpressionReverse="midiValue">
+    <midi midiMessageType="0" midiMessageChannelOverride="1" midiMessageChannel="1"
+          midiMessageCtrlrNumber="24" midiMessageCtrlrValue="0" midiMessageMultiList=""
+          midiMessageSysExFormula="" midiMessageLatchAndStream="0" />
+    <component componentLayerUid="2a4cf744000000008504000000000000" componentVisibleName="radio-a" componentVisibility="1"
+               uiType="uiToggleButton" componentRectangle="126 106 100 70" componentRadioGroupId="1" />
+  </modulator>
+  <modulator modulatorVstExported="0" vstIndex="7" name="radio-b" modulatorMin="0.0" modulatorMax="1" modulatorValue="0.0"
+             modulatorValueExpression="modulatorValue" modulatorValueExpressionReverse="midiValue">
+    <midi midiMessageType="0" midiMessageChannelOverride="1" midiMessageChannel="1"
+          midiMessageCtrlrNumber="25" midiMessageCtrlrValue="0" midiMessageMultiList=""
+          midiMessageSysExFormula="" midiMessageLatchAndStream="0" />
+    <component componentLayerUid="2a4cf744000000008504000000000000" componentVisibleName="radio-b" componentVisibility="1"
+               uiType="uiToggleButton" componentRectangle="236 106 100 70" componentRadioGroupId="1" />
+  </modulator>
+  <modulator modulatorVstExported="0" vstIndex="8" name="label" modulatorMin="0.0" modulatorMax="127" modulatorValue="0.0"
+             modulatorValueExpression="modulatorValue" modulatorValueExpressionReverse="midiValue">
+    <component componentLayerUid="2a4cf744000000008504000000000000" componentVisibleName="label" componentVisibility="1"
+               uiType="uiLabel" componentRectangle="346 106 100 70" uiLabelText="Init" />
+  </modulator>
+  <modulator modulatorVstExported="0" vstIndex="9" name="button" modulatorMin="0.0" modulatorMax="1" modulatorValue="0.0"
+             modulatorValueExpression="modulatorValue" modulatorValueExpressionReverse="midiValue">
+    <midi midiMessageType="9" midiMessageChannelOverride="1" midiMessageChannel="1"
+          midiMessageCtrlrNumber="0" midiMessageCtrlrValue="0" midiMessageMultiList=""
+          midiMessageSysExFormula="" midiMessageLatchAndStream="0" />
+    <component componentLayerUid="2a4cf744000000008504000000000000" componentVisibleName="button" componentVisibility="1"
+               uiType="uiButton" componentRectangle="456 106 100 70" />
+  </modulator>
+  <modulator modulatorVstExported="0" vstIndex="10" name="cc-last" modulatorMin="0.0" modulatorMax="127" modulatorValue="0.0"
+             modulatorValueExpression="modulatorValue" modulatorValueExpressionReverse="midiValue">
+    <midi midiMessageType="0" midiMessageChannelOverride="1" midiMessageChannel="1"
+          midiMessageCtrlrNumber="26" midiMessageCtrlrValue="0" midiMessageMultiList=""
+          midiMessageSysExFormula="" midiMessageLatchAndStream="0" />
+    <component componentLayerUid="2a4cf744000000008504000000000000" componentVisibleName="cc-last" componentVisibility="1"
+               uiType="uiSlider" componentRectangle="16 196 100 70" uiSliderMin="0" uiSliderMax="127" uiSliderInterval="1" />
+  </modulator>
+</panel>
