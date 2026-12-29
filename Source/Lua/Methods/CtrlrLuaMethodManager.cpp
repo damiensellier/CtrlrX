@@ -717,6 +717,11 @@ ValueTree CtrlrLuaMethodManager::getDefaultGroupTree(const String &groupName, co
 
 bool CtrlrLuaMethodManager::isValidMethodName(const String &methodName)
 {
+	if (methodName.isEmpty())		// containsOnly() below is true for an empty name
+	{
+		return (false);
+	}
+
 	if (methodName.indexOfAnyOf ("0123456789", 0, false) == 0)
 	{
 		jassertfalse;			// functions cant start with numbers

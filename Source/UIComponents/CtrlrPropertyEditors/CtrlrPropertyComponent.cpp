@@ -90,6 +90,7 @@ Colour CtrlrPropertyComponent::getRowTint() const
         { Ids::modulatorMute, settingTint },
         { Ids::modulatorMuteOnStart, settingTint },
         { Ids::uiPanelImageResource, Colours::aqua },
+        { Ids::uiPanelIconResource, Colours::aqua },
         { Ids::uiViewPortMode, viewportKeyTint },
         { Ids::uiViewPortWidth, viewportKeyTint },
         { Ids::uiViewPortHeight, viewportKeyTint },
@@ -1359,9 +1360,15 @@ void CtrlrLuaMethodProperty::buttonClicked (Button* buttonThatWasClicked)
 
 			if (result)
 			{
-				if (owner)
+				const String methodName = w.getTextEditorContents("methodName").trim();
+
+				if (!CtrlrLuaMethodManager::isValidMethodName (methodName))
 				{
-					owner->getCtrlrLuaManager().getMethodManager().addMethod (ValueTree(), w.getTextEditorContents("methodName"), "", id.toString());
+					AW::showMessageBox (AlertWindow::WarningIcon, "Method name", "\"" + methodName + "\" can't be the name of a Lua method. Use letters, digits and underscores, and don't start with a digit.");
+				}
+				else if (owner)
+				{
+					owner->getCtrlrLuaManager().getMethodManager().addMethod (ValueTree(), methodName, "", id.toString());
 				}
 			}
 
@@ -1488,7 +1495,7 @@ CtrlrMultiMidiPropertyComponent::CtrlrMultiMidiPropertyComponent(const Value& _v
 	// Create Add button
 	auto addIcon = SvgIconManager::getDrawable(IconType::UlBars, *this);
 	addMulti = new juce::DrawableButton("Add Multi", juce::DrawableButton::ImageFitted);
-	addMulti->setImages(addIcon.release());
+	addMulti->setImages(addIcon.get()); // copies the image
 	addAndMakeVisible(addMulti);
 	addMulti->setTooltip(L"Add message");
 	addMulti->addListener(this);
@@ -1523,7 +1530,7 @@ CtrlrMultiMidiPropertyComponent::CtrlrMultiMidiPropertyComponent(const Value& _v
 	// Create Help button
 	auto helpIcon = SvgIconManager::getDrawable(IconType::SolidQuest, *this);
 	helpMmidi = new juce::DrawableButton("Help", juce::DrawableButton::ImageFitted);
-	helpMmidi->setImages(helpIcon.release());
+	helpMmidi->setImages(helpIcon.get()); // copies the image
 	addAndMakeVisible(helpMmidi);
 	helpMmidi->setTooltip(L"Click to see Multi MIDI message syntax");
 	helpMmidi->addListener(this);
