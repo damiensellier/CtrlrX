@@ -1,10 +1,82 @@
 #include "stdafx.h"
 #include "CtrlrInstanceExport.h"
+#include "CtrlrLog.h"
+#include "CtrlrPanel/CtrlrPanel.h"
+#include "CtrlrPanel/CtrlrPanelResource.h"
+#include "CtrlrPanel/CtrlrPanelResourceManager.h"
 
 namespace CtrlrInstanceExport
 {
 namespace
 {
+    std::unique_ptr<Drawable> parseSvg (const MemoryBlock &svg)
+    {
+        const auto xml = parseXML (svg.toString());
+        if (xml == nullptr || ! xml->hasTagNameIgnoringNamespace ("svg"))
+            return nullptr;
+        auto drawable = Drawable::createFromSVG (*xml);
+        // JUCE's parser accepts a damaged file, which can leave nothing to draw
+        return drawable != nullptr && ! drawable->getDrawableBounds().isEmpty() ? std::move (drawable) : nullptr;
+    }
+
+    MemoryBlock renderPng (const Drawable &drawable, const int size)
+    {
+        // A software image: the native type can need a window (Direct2D)
+        Image image (Image::ARGB, size, size, true, SoftwareImageType());
+        {
+            Graphics g (image);
+            drawable.drawWithin (g, Rectangle<float> (0, 0, (float) size, (float) size), RectanglePlacement::centred, 1.0f);
+        }
+        MemoryOutputStream out;
+        PNGImageFormat().writeImageToStream (image, out);
+        return out.getMemoryBlock();
+    }
+
+    // A block of a version resource. Every block starts at a multiple of 4 bytes, so the padding
+    // inside it can be counted from its own start. The length leaves out the padding after it.
+    MemoryBlock makeVersionBlock (const String &key, const MemoryBlock &value, const int valueLength, const bool isText,
+                                  const std::vector<MemoryBlock> &children)
+    {
+        MemoryOutputStream out;
+        const auto pad = [&out] { out.writeRepeatedByte (0, (4 - out.getDataSize() % 4) % 4); };
+        const auto writeText = [&out] (const String &text)
+        {
+            const auto utf16 = text.toUTF16();
+            for (size_t i = 0; i < utf16.sizeInBytes() / 2; ++i)
+                out.writeShort ((short) utf16.getAddress()[i]);
+        };
+
+        out.writeShort (0); // the length, set below
+        out.writeShort ((short) valueLength);
+        out.writeShort (isText ? 1 : 0);
+        writeText (key);
+        if (value.getSize() > 0)
+        {
+            pad();
+            out << value;
+        }
+        for (const auto &child : children)
+        {
+            pad();
+            out << child;
+        }
+
+        MemoryBlock block = out.getMemoryBlock();
+        const uint16 length = ByteOrder::swapIfBigEndian ((uint16) block.getSize());
+        block.copyFrom (&length, 0, sizeof (length));
+        return block;
+    }
+
+    MemoryBlock makeVersionString (const String &key, const String &text)
+    {
+        MemoryOutputStream value;
+        const auto utf16 = text.toUTF16();
+        const auto units = utf16.sizeInBytes() / 2; // with the terminating zero
+        for (size_t i = 0; i < units; ++i)
+            value.writeShort ((short) utf16.getAddress()[i]);
+        return makeVersionBlock (key, value.getMemoryBlock(), (int) units, true, {});
+    }
+
     uint32 codeToInt (const String &code, const int firstByte)
     {
         // The first four bytes, zeros after a shorter code, as the text replacement writes them
@@ -56,6 +128,131 @@ namespace
         }
         return count;
     }
+
+    // Backslash, and what the caller adds, for a value in a .desktop file. A control character
+    // would end the line or is not allowed.
+    String escapeDesktopValue (const String &text)
+    {
+        String result;
+        for (auto p = text.getCharPointer(); ! p.isEmpty();)
+        {
+            const juce_wchar c = p.getAndAdvance();
+            if (c < 32 || c == 127)
+                result << ' ';
+            else if (c == '\\')
+                result << "\\\\";
+            else
+                result << String::charToString (c);
+        }
+        return result;
+    }
+}
+
+MemoryBlock getPanelIconSvg (CtrlrPanel &panel)
+{
+    const String name = panel.getPanelTree().getChildWithName (Ids::uiPanelEditor).getProperty (Ids::uiPanelIconResource).toString();
+    if (name.isEmpty() || name == COMBO_NONE_ITEM)
+        return {};
+
+    MemoryBlock svg;
+    if (auto *resource = panel.getResourceManager().getResource (name))
+        resource->getFile().loadFileAsData (svg);
+    if (parseSvg (svg) != nullptr)
+        return svg;
+
+    _WRN("Instance export: the panel icon \"" + name + "\" is missing or not an SVG, the CtrlrX logo is used");
+    return {};
+}
+
+MemoryBlock renderIconPng (const MemoryBlock &svg, const int size)
+{
+    const auto drawable = parseSvg (svg);
+    return drawable != nullptr ? renderPng (*drawable, size) : MemoryBlock();
+}
+
+// After John Goodland's CtrlrIcnsGenerator (his v8.52)
+MemoryBlock makeIcns (const MemoryBlock &svg)
+{
+    const auto drawable = parseSvg (svg);
+    if (drawable == nullptr)
+        return {};
+
+    const std::pair<const char *, int> images[] = { { "icp4", 16 }, { "icp5", 32 }, { "icp6", 64 }, { "ic07", 128 }, { "ic08", 256 }, { "ic09", 512 } };
+    MemoryOutputStream elements;
+    for (const auto &[tag, size] : images)
+    {
+        const MemoryBlock png = renderPng (*drawable, size);
+        elements.write (tag, 4);
+        elements.writeIntBigEndian ((int) png.getSize() + 8);
+        elements << png;
+    }
+
+    MemoryOutputStream out;
+    out.write ("icns", 4);
+    out.writeIntBigEndian ((int) elements.getDataSize() + 8);
+    out << elements.getMemoryBlock();
+    return out.getMemoryBlock();
+}
+
+// After John Goodland's CtrlrIconGenerator (his v8.51), as resources instead of an .ico file
+WindowsIcon makeWindowsIcon (const MemoryBlock &svg, const int firstId)
+{
+    const auto drawable = parseSvg (svg);
+    if (drawable == nullptr)
+        return {};
+
+    WindowsIcon icon;
+    for (const int size : { 16, 32, 48, 256 })
+        icon.images.push_back (renderPng (*drawable, size));
+
+    MemoryOutputStream group;
+    group.writeShort (0);
+    group.writeShort (1); // an icon
+    group.writeShort ((short) icon.images.size());
+    int id = firstId;
+    for (const int size : { 16, 32, 48, 256 })
+    {
+        const char dimension = (char) (size == 256 ? 0 : size);
+        group.writeByte (dimension);
+        group.writeByte (dimension);
+        group.writeByte (0); // no palette
+        group.writeByte (0);
+        group.writeShort (1);  // planes
+        group.writeShort (32); // bits per pixel
+        group.writeInt ((int) icon.images[(size_t) (id - firstId)].getSize());
+        group.writeShort ((short) id);
+        ++id;
+    }
+    icon.group = group.getMemoryBlock();
+    return icon;
+}
+
+MemoryBlock makeVersionResource (const VersionInfo &info)
+{
+    const auto limit = [] (int number) { return (uint32) jlimit (0, 0xffff, number); };
+    const uint32 high = (limit (info.major) << 16) | limit (info.minor);
+
+    MemoryOutputStream fixed; // VS_FIXEDFILEINFO
+    for (const uint32 field : { 0xfeef04bdu, 0x00010000u, high, 0u, high, 0u, 0x3fu, 0u,
+                                0x00040004u, info.isPlugin ? 2u : 1u, 0u, 0u, 0u })
+        fixed.writeInt ((int) field);
+
+    MemoryOutputStream translation;
+    translation.writeShort (0x0409); // US English
+    translation.writeShort (1252);
+
+    const String version = String (info.major) + "." + String (info.minor);
+    const auto strings = makeVersionBlock ("040904E4", {}, 0, true, {
+        makeVersionString ("CompanyName", info.company),
+        makeVersionString ("FileDescription", info.name),
+        makeVersionString ("FileVersion", version),
+        makeVersionString ("ProductName", info.name),
+        makeVersionString ("ProductVersion", version) });
+
+    return makeVersionBlock ("VS_VERSION_INFO", fixed.getMemoryBlock(), (int) fixed.getDataSize(), false, {
+        makeVersionBlock ("StringFileInfo", {}, 0, true, { strings }),
+        makeVersionBlock ("VarFileInfo", {}, 0, true, {
+            makeVersionBlock ("Translation", translation.getMemoryBlock(), (int) translation.getDataSize(), false, {}) }) });
 }
 
 int replaceSplitArm64Codes (MemoryBlock &machO, const String &newForCTrX, const String &newForCTrl)
@@ -85,5 +282,50 @@ int replaceSplitArm64Codes (MemoryBlock &machO, const String &newForCTrX, const 
         }
     }
     return count;
+}
+
+File getUserDataDirectory()
+{
+    const String fromVariable = SystemStats::getEnvironmentVariable ("XDG_DATA_HOME", {});
+    // The standard: ignore a path that is not absolute
+    if (File::isAbsolutePath (fromVariable))
+        return File (fromVariable);
+    return File::getSpecialLocation (File::userHomeDirectory).getChildFile (".local/share");
+}
+
+File getUserBinDirectory()
+{
+    return File::getSpecialLocation (File::userHomeDirectory).getChildFile (".local/bin");
+}
+
+String getInstanceFileName (const String &panelName)
+{
+    const String fileName = File::createLegalFileName (panelName).toLowerCase().replaceCharacter (' ', '-');
+    return fileName.isEmpty() ? String ("ctrlrx-instance") : fileName;
+}
+
+String makeDesktopEntry (const String &name, const File &executable, const File &icon)
+{
+    // Exec is quoted: a backslash before " ` $ \, and %% for a percent sign. The escapes of a
+    // value come on top of that.
+    String exec;
+    const String path = executable.getFullPathName();
+    for (auto p = path.getCharPointer(); ! p.isEmpty();)
+    {
+        const juce_wchar c = p.getAndAdvance();
+        if (c == '"' || c == '`' || c == '$' || c == '\\')
+            exec << '\\';
+        else if (c == '%')
+            exec << '%';
+        exec << String::charToString (c);
+    }
+
+    return "[Desktop Entry]\n"
+           "Type=Application\n"
+           "Name=" + escapeDesktopValue (name) + "\n"
+           "Exec=\"" + escapeDesktopValue (exec) + "\"\n"
+           "Icon=" + escapeDesktopValue (icon.getFullPathName()) + "\n"
+           "Terminal=false\n"
+           "Categories=AudioVideo;Audio;\n";
 }
 }

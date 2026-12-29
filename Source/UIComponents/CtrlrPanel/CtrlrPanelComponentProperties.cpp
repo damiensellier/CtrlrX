@@ -217,6 +217,26 @@ void CtrlrPanelComponentProperties::setTree (const ValueTree &_treeToEdit, const
 						)
 					);
 				}
+				else if (treeToEdit.getChildWithName (Ids::uiPanelEditor).getPropertyName(i) == Ids::uiPanelIconResource)
+				{
+					panelEditorProperties.add
+					(
+							getIDManager().createComponentForProperty
+						(
+							treeToEdit.getChildWithName (Ids::uiPanelEditor).getPropertyName(i),
+							treeToEdit.getChildWithName(Ids::uiPanelEditor),
+							&owner.getOwner(),
+							&svgResourceList,
+							&svgResourceList
+						)
+					);
+				}
+#if ! JUCE_LINUX
+				else if (treeToEdit.getChildWithName (Ids::uiPanelEditor).getPropertyName(i) == Ids::uiPanelLinuxExpDest)
+				{
+					// Only a Linux export reads it
+				}
+#endif
 				else
 				{
 					panelEditorProperties.add
@@ -557,6 +577,7 @@ void CtrlrPanelComponentProperties::refreshDynamicData()
 
 	possibleMidiReferences.clear();
 	resourceList.clear();
+	svgResourceList.clear();
 
 	Array <CtrlrModulator*> ar = owner.getOwner().getModulatorsByMidiType(SysEx);
 
@@ -567,9 +588,14 @@ void CtrlrPanelComponentProperties::refreshDynamicData()
 	}
 
 	resourceList.add (COMBO_NONE_ITEM);
+	svgResourceList.add (COMBO_NONE_ITEM);
 	for (int i=0; i<owner.getOwner().getResourceManager().getNumResources(); i++)
 	{
-		resourceList.add (owner.getOwner().getResourceManager().getResource(i)->getName());
+		CtrlrPanelResource *resource = owner.getOwner().getResourceManager().getResource(i);
+		resourceList.add (resource->getName());
+
+		if (resource->getFile().hasFileExtension ("svg") || resource->getSourceFile().hasFileExtension ("svg"))
+			svgResourceList.add (resource->getName());
 	}
 
 	modulatorList.clear();

@@ -174,6 +174,8 @@ CtrlrPanelEditor::CtrlrPanelEditor(CtrlrPanel &_owner, CtrlrManager &_ctrlrManag
     setProperty(Ids::uiPanelBackgroundColour2, (String) Component::findColour (ResizableWindow::backgroundColourId).darker(0.2f).toString()); // Canvas Colour2 if gradient
     setProperty(Ids::uiPanelBackgroundGradientType, 0); // Default set to SolidColor [No background gradient]
     setProperty(Ids::uiPanelImageResource, COMBO_ITEM_NONE);
+    setProperty(Ids::uiPanelIconResource, COMBO_ITEM_NONE);
+    setProperty(Ids::uiPanelLinuxExpDest, false);
     setProperty(Ids::uiPanelImageAlpha, 255);
     setProperty(Ids::uiPanelImageLayout, 64);
     setProperty(Ids::uiPanelSnapActive, true);

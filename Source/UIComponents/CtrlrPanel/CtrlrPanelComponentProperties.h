@@ -50,6 +50,7 @@ private:
 	Array <Font> fonts;
 	StringArray possibleMidiReferences;
 	StringArray resourceList;
+	StringArray svgResourceList;
 	StringPairArray midiTemplates;
 	StringArray midiTemplateNames;
 	StringArray midiTemplateValues;

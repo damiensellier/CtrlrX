@@ -5,6 +5,7 @@
 #include "CtrlrMacros.h"
 #include "BinaryData.h"
 #include "CtrlrLinux.h"
+#include "CtrlrInstanceExport.h"
 #include "CtrlrPanel/CtrlrPanel.h"
 #include "CtrlrPanel/CtrlrPanelResource.h"
 #include "CtrlrManager/CtrlrManager.h"
@@ -77,6 +78,14 @@ static int replaceAllOccurrences(MemoryBlock& target, const MemoryBlock& search,
     return count;
 }
 
+// The running program. JUCE's currentApplicationFile is the name it was started with: for a relative
+// name, a file in whatever directory is current now.
+static File getHostExecutable()
+{
+    const File exe = File("/proc/self/exe").getLinkedTarget();
+    return exe.existsAsFile() ? exe : File::getSpecialLocation(File::currentApplicationFile);
+}
+
 // FIX: Improved detection logic for VST2 .so files on Linux
 static File getVST3PluginPath()
 {
@@ -84,7 +93,7 @@ static File getVST3PluginPath()
     std::string line;
     
     // Get the path of the host executable (REAPER in this case)
-    File hostExe = File::getSpecialLocation(File::currentApplicationFile);
+    File hostExe = getHostExecutable();
     
     while (std::getline(maps, line)) {
         if (line.find(".so") != std::string::npos) {
@@ -129,7 +138,7 @@ static bool isVST2Plugin() {
     bool hasSOExtension = me.hasFileExtension(".so");
     bool notInVST3 = !me.getFullPathName().contains(".vst3/");
     // Also explicitly check if the path is NOT the host executable path
-    bool isNotHost = (me != File::getSpecialLocation(File::currentApplicationFile));
+    bool isNotHost = (me != getHostExecutable());
     
     return isNotHost && hasSOExtension && notInVST3;
 }
@@ -356,6 +365,32 @@ void CtrlrLinux::exportWithDefaultPanel(CtrlrPanel *panelToWrite, const bool isR
     }
     
     WeakReference<CtrlrPanel> panelRef (panelToWrite);
+    
+    // Added v8.0.100, after John Goodland's version (his v8.53): a Standalone export can go to the
+    // user's program folder without a chooser. An existing file there is replaced only after a question.
+    const bool installForUser = !isVST3 && !isVST2
+                                && (bool) panelToWrite->getPanelTree().getChildWithName(Ids::uiPanelEditor).getProperty(Ids::uiPanelLinuxExpDest, false);
+    if (installForUser) {
+        const File target = CtrlrInstanceExport::getUserBinDirectory()
+                                .getChildFile(CtrlrInstanceExport::getInstanceFileName(panelToWrite->getProperty(Ids::name).toString()));
+        const auto install = [this, panelRef, me, isRestricted, callback] (const File &file) {
+            if (panelRef == nullptr) {
+                if (callback)
+                    callback (Result::fail("User cancelled the export operation."));
+                return;
+            }
+            writeInstance(panelRef.get(), me, file, false, false, isRestricted, callback);
+        };
+        if (target.existsAsFile())
+            AW::showOkCancelBox(AlertWindow::QuestionIcon, "File Already Exists",
+                                "\"" + target.getFullPathName() + "\" already exists. Do you want to overwrite it?",
+                                "Overwrite", "Cancel", nullptr,
+                                [install, target] (bool overwrite) { install(overwrite ? target : File()); });
+        else
+            install(target);
+        return;
+    }
+    
     FC::saveFileAsync(CTRLR_NEW_INSTANCE_DIALOG_TITLE, suggestedFile, filePattern,
                       panelToWrite->getOwner().getProperty(Ids::ctrlrNativeFileDialogs),
                       [this, panelRef, me, isVST3, isVST2, isRestricted, callback] (const File &chosenFile) {
@@ -424,8 +459,19 @@ void CtrlrLinux::writeInstance(CtrlrPanel *panelToWrite, const File &me, File ch
                 _DBG("Standalone export: Final file created without extension = " + newMe.getFullPathName());
             }
             
-            if (!me.copyFileTo(newMe)) {
-                return fail (Result::fail("Linux native, Standalone/VST2 copyFileTo failed"));
+            // An instance keeps its settings in a folder with the panel's name in the home folder,
+            // so this is easy to choose there
+            if (newMe.isDirectory()) {
+                return fail (Result::fail("\"" + newMe.getFullPathName() + "\" is a folder. Choose another name or place."));
+            }
+            
+            // The panel is added to the copy, so never write to the running program itself
+            if (newMe == me) {
+                return fail (Result::fail("\"" + newMe.getFullPathName() + "\" is the running program. Choose another name or place."));
+            }
+            
+            if (!newMe.getParentDirectory().createDirectory() || !me.copyFileTo(newMe)) {
+                return fail (Result::fail("Linux native, can't copy \"" + me.getFullPathName() + "\" to \"" + newMe.getFullPathName() + "\""));
             }
             
             _DBG("VST2/Standalone export: Final file created = " + newMe.getFullPathName());
@@ -524,83 +570,46 @@ const Result CtrlrLinux::writeInstanceData(CtrlrPanel *panelToWrite, const File 
     if (!isVST3 && !isVST2) {
         _DBG("Entering Standalone Desktop/Icon generation pipeline...");
 
-        // 1. Prepare icon directory (~/.local/share/icons)
-        File iconDir = File::getSpecialLocation(File::userHomeDirectory).getChildFile(".local/share/icons");
-        if (!iconDir.createDirectory()) {
-            _DBG("ERROR: Could not create directory: " + iconDir.getFullPathName());
+        const File dataDir = CtrlrInstanceExport::getUserDataDirectory();
+        const String safeFileName = CtrlrInstanceExport::getInstanceFileName(panelToWrite->getProperty(Ids::name).toString());
+
+        // 1. The icon: the panel's own (Added v8.0.100, after John Goodland's version, his v8.53) or the CtrlrX logo
+        MemoryBlock svg = CtrlrInstanceExport::getPanelIconSvg(*panelToWrite);
+        const bool isPanelIcon = svg.getSize() > 0;
+        if (!isPanelIcon)
+            svg = MemoryBlock(BinaryData::ctrlrx_logo_svg, (size_t)BinaryData::ctrlrx_logo_svgSize);
+
+        const File iconDir = dataDir.getChildFile("icons");
+        const File svgIcon = iconDir.getChildFile((isPanelIcon ? safeFileName : String("ctrlrx_logo")) + ".svg");
+        const File pngIcon = svgIcon.withFileExtension(".png");
+
+        // 2. The SVG, and a PNG for GNOME. The logo is written once, a panel's icon at every export.
+        if (!iconDir.createDirectory())
+            _WRN("Instance export: can't create the folder " + iconDir.getFullPathName());
+        if (isPanelIcon || !svgIcon.existsAsFile())
+            svgIcon.replaceWithData(svg.getData(), svg.getSize());
+        if (isPanelIcon || !pngIcon.existsAsFile()) {
+            const MemoryBlock png = CtrlrInstanceExport::renderIconPng(svg, 256);
+            pngIcon.replaceWithData(png.getData(), png.getSize());
         }
 
-        File svgIcon = iconDir.getChildFile("ctrlrx_logo.svg");
-        File pngIcon = iconDir.getChildFile("ctrlrx_logo.png");
-
-        // 2. Write embedded BinaryData SVG icon
-        if (!svgIcon.existsAsFile()) {
-            if (BinaryData::ctrlrx_logo_svg != nullptr) {
-                // Write raw bytes directly from BinaryData buffer
-                svgIcon.replaceWithData(BinaryData::ctrlrx_logo_svg, (size_t)BinaryData::ctrlrx_logo_svgSize);
-                _DBG("Wrote SVG icon to: " + svgIcon.getFullPathName());
-            } else {
-                _DBG("ERROR: BinaryData::ctrlrx_logo_svg is null!");
-            }
-        }
-
-        // 3. Render PNG fallback for GNOME compatibility
-        if (svgIcon.existsAsFile() && !pngIcon.existsAsFile()) {
-            if (auto drawable = Drawable::createFromSVGFile(svgIcon)) {
-                const int size = 256;
-                Image pngImage(Image::ARGB, size, size, true, SoftwareImageType());
-                Graphics g(pngImage);
-                drawable->drawWithin(g, Rectangle<float>(0, 0, (float)size, (float)size), RectanglePlacement::centred,
-                                     1.0f);
-
-                PNGImageFormat pngFormat;
-                FileOutputStream out(pngIcon);
-                if (out.openedOk())
-                    pngFormat.writeImageToStream(pngImage, out);
-            }
-        }
-
-        // 4. Create .desktop launcher in ~/.local/share/applications/
-        File appsDir = File::getSpecialLocation(File::userHomeDirectory).getChildFile(".local/share/applications");
+        // 3. The .desktop launcher
+        const File appsDir = dataDir.getChildFile("applications");
         appsDir.createDirectory();
+        const File desktopFile = appsDir.getChildFile(safeFileName + ".desktop");
 
-        String appName = panelToWrite->getProperty(Ids::name).toString();
-        String safeFileName = File::createLegalFileName(appName).toLowerCase().replaceCharacter(' ', '-');
-        if (safeFileName.isEmpty()) {
-            safeFileName = "ctrlrx-instance";
-        }
-
-        File desktopFile = appsDir.getChildFile(safeFileName + ".desktop");
-
-        String iconPath = pngIcon.existsAsFile() ? pngIcon.getFullPathName() : svgIcon.getFullPathName();
-
-        String desktopContent = "[Desktop Entry]\n"
-                                "Type=Application\n"
-                                "Name=" +
-                                appName +
-                                "\n"
-                                "Exec=\"" +
-                                newMe.getFullPathName() +
-                                "\"\n"
-                                "Icon=" +
-                                iconPath +
-                                "\n"
-                                "Terminal=false\n"
-                                "Categories=AudioVideo;Audio;\n";
-
-        if (desktopFile.replaceWithText(desktopContent)) {
-            _DBG("Created .desktop file: " + desktopFile.getFullPathName());
-        } else {
-            _DBG("ERROR: Failed to write .desktop file!");
-        }
+        if (!desktopFile.replaceWithText(CtrlrInstanceExport::makeDesktopEntry(panelToWrite->getProperty(Ids::name).toString(), newMe,
+                                                                               pngIcon.existsAsFile() ? pngIcon : svgIcon),
+                                         false, false, "\n"))
+            _WRN("Instance export: can't write the launcher " + desktopFile.getFullPathName());
 
         chmod(desktopFile.getFullPathName().toUTF8().getAddress(),
               S_IRUSR | S_IWUSR | S_IXUSR | S_IRGRP | S_IXGRP | S_IROTH | S_IXOTH);
 
         // Refresh GNOME desktop database cache
-        String cmd = "update-desktop-database " + appsDir.getFullPathName();
-        int dummy = system(cmd.toUTF8().getAddress());
-        (void)dummy;
+        ChildProcess updateDatabase;
+        if (updateDatabase.start(StringArray("update-desktop-database", appsDir.getFullPathName())))
+            updateDatabase.waitForProcessToFinish(5000);
     }
     
     return Result::ok();

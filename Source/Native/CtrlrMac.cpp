@@ -977,7 +977,30 @@ const Result CtrlrMac::setBundleInfo(CtrlrPanel *sourceInfo, const File &bundle)
 			return (Result::fail("MAC native, can't parse Info.plist as a XML document"));
 		}
 
+		// Added v8.0.100, after John Goodland's version (his v8.52): the panel's own icon
+		String iconFileName;
+		const MemoryBlock icns = CtrlrInstanceExport::makeIcns(CtrlrInstanceExport::getPanelIconSvg(*sourceInfo));
+		if (icns.getSize() > 0)
+		{
+			iconFileName = "PanelIcon.icns";
+			const File iconFile = bundle.getChildFile("Contents/Resources/" + iconFileName);
+			if (!iconFile.replaceWithData(icns.getData(), icns.getSize()))
+				return (Result::fail("MAC native, can't write the icon: \"" + iconFile.getFullPathName() + "\""));
+		}
+
 		XmlElement *dict = plistXml->getChildByName("dict");
+		if (dict != nullptr && iconFileName.isNotEmpty())
+		{
+			// The key can be missing; the loop below sets the value
+			bool hasIconKey = false;
+			for (auto *e : dict->getChildWithTagNameIterator("key"))
+				hasIconKey = hasIconKey || e->getAllSubText() == "CFBundleIconFile";
+			if (!hasIconKey)
+			{
+				dict->createNewChildElement("key")->addTextElement("CFBundleIconFile");
+				dict->createNewChildElement("string")->addTextElement(iconFileName);
+			}
+		}
         XmlElement *cfInsertKeyManufacturerID = dict->createNewChildElement("key");
         cfInsertKeyManufacturerID->addTextElement("ManufacturerID");
         XmlElement *cfInsertStringManufacturerID = dict->createNewChildElement("string");
@@ -994,6 +1017,15 @@ const Result CtrlrMac::setBundleInfo(CtrlrPanel *sourceInfo, const File &bundle)
                     {
                         cfBundleElement->deleteAllTextElements();
                         cfBundleElement->addTextElement(sourceInfo->getProperty(Ids::name).toString());
+                    }
+                }
+                if (e1->hasTagName("key") && e1->getAllSubText() == "CFBundleIconFile" && iconFileName.isNotEmpty())
+                {
+                    XmlElement *iconElement = e1->getNextElementWithTagName("string");
+                    if (iconElement != nullptr)
+                    {
+                        iconElement->deleteAllTextElements();
+                        iconElement->addTextElement(iconFileName);
                     }
                 }
                 if (e1->hasTagName("key") && e1->getAllSubText() == "CFBundleName")

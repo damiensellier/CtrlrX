@@ -34,6 +34,7 @@ private:
                        std::function<void (juce::Result)> callback);
     const Result writeInstanceData(CtrlrPanel*  panelToWrite, File newMe, HANDLE hResource, const String &error,
                                    const MemoryBlock &panelExportData, const MemoryBlock &panelResourcesData);
+    const Result writeIconAndVersion(CtrlrPanel &panel, const File &source, HANDLE hResource);
     CtrlrManager& owner;
     std::unique_ptr<FileChooser> fc; // Added v5.6.31
 };
