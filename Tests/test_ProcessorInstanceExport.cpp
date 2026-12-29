@@ -561,6 +561,7 @@ TEST_F(ExportInstance, linux_installs_for_the_user_and_asks_before_it_replaces_a
     ASSERT_NE(panel, nullptr);
     editorTree (panel).setProperty (Ids::uiPanelLinuxExpDest, true, nullptr);
     const auto target = home().getChildFile (".local/bin/my-panel");
+    EXPECT_EQ(CtrlrInstanceExport::getInstallTarget (*panel), target);
     ASSERT_TRUE(target.create().wasOk());
     ASSERT_TRUE(target.replaceWithText ("mine"));
 

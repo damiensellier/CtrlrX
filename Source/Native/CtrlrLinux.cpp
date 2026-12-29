@@ -368,11 +368,8 @@ void CtrlrLinux::exportWithDefaultPanel(CtrlrPanel *panelToWrite, const bool isR
     
     // Added v8.0.100, after John Goodland's version (his v8.53): a Standalone export can go to the
     // user's program folder without a chooser. An existing file there is replaced only after a question.
-    const bool installForUser = !isVST3 && !isVST2
-                                && (bool) panelToWrite->getPanelTree().getChildWithName(Ids::uiPanelEditor).getProperty(Ids::uiPanelLinuxExpDest, false);
-    if (installForUser) {
-        const File target = CtrlrInstanceExport::getUserBinDirectory()
-                                .getChildFile(CtrlrInstanceExport::getInstanceFileName(panelToWrite->getProperty(Ids::name).toString()));
+    const File target = isVST3 || isVST2 ? File() : CtrlrInstanceExport::getInstallTarget(*panelToWrite);
+    if (target != File()) {
         const auto install = [this, panelRef, me, isRestricted, callback] (const File &file) {
             if (panelRef == nullptr) {
                 if (callback)

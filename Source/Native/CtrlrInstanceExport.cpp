@@ -304,6 +304,17 @@ String getInstanceFileName (const String &panelName)
     return fileName.isEmpty() ? String ("ctrlrx-instance") : fileName;
 }
 
+File getInstallTarget (CtrlrPanel &panel)
+{
+   #if JUCE_LINUX
+    if ((bool) panel.getPanelTree().getChildWithName (Ids::uiPanelEditor).getProperty (Ids::uiPanelLinuxExpDest, false))
+        return getUserBinDirectory().getChildFile (getInstanceFileName (panel.getProperty (Ids::name).toString()));
+   #else
+    ignoreUnused (panel);
+   #endif
+    return {};
+}
+
 String makeDesktopEntry (const String &name, const File &executable, const File &icon)
 {
     // Exec is quoted: a backslash before " ` $ \, and %% for a percent sign. The escapes of a

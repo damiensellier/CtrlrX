@@ -50,6 +50,10 @@ namespace CtrlrInstanceExport
     /** The file name of an instance on Linux: lower case, '-' for a space, never empty. */
     juce::String getInstanceFileName (const juce::String &panelName);
 
+    /** Where the panel's Linux Standalone export goes without a file dialog, or an empty File if the
+        panel (uiPanelLinuxExpDest) or this build asks for a place. */
+    juce::File getInstallTarget (CtrlrPanel &panel);
+
     /** The text of a .desktop launcher. */
     juce::String makeDesktopEntry (const juce::String &name, const juce::File &executable, const juce::File &icon);
 }
