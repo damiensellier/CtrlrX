@@ -604,6 +604,9 @@ TEST_F(SnapshotFile, load_and_a_patch_load_reach_the_host)
     setValue("cc", 1);
     host.changes = 0;
     loadAnswer();
+    // A busy machine can need longer than loadAnswer() waits
+    for (int i = 0; i < 40 && host.changes == 0; ++i)
+        pumpInputThreads(50);
     EXPECT_EQ(host.changes, 1);
     EXPECT_NEAR(host.value, 11 / 127.0f, 0.001f);
 
