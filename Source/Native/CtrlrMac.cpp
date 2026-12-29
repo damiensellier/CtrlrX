@@ -5,6 +5,7 @@ static const int zero=0;
 #include <memory>
 #include "CtrlrPanel/CtrlrPanel.h"
 #include "CtrlrMac.h"
+#include "CtrlrInstanceExport.h"
 #include "CtrlrMacros.h"
 #include "CtrlrLog.h"
 #include "CtrlrInlineUtilitiesGUI.h"
@@ -39,7 +40,7 @@ void CtrlrMac::exportWithDefaultPanel(CtrlrPanel* panelToWrite, const bool isRes
     // Defines FileChooser and source file name to clone and mod as output file
     auto typeOS = juce::SystemStats::getOperatingSystemType();
     std::cout << "MAC native, launch fileChooser to select export destination path. typeOS : " << typeOS << std::endl;
-    logger.log("MAC native, launch fileChooser to select export destination path. typeOS : " + typeOS);
+    logger.log("MAC native, launch fileChooser to select export destination path. typeOS : " + String((int)typeOS));
 
     auto nameOS = juce::SystemStats::getOperatingSystemName();
     std::cout << "MAC native, launch fileChooser to select export destination path. nameOS : " << nameOS << std::endl;
@@ -448,6 +449,15 @@ const Result CtrlrMac::writeInstanceData(CtrlrPanel* panelToWrite, const File &n
                         MemoryBlock searchManufacturerCodeHex;
                         hexStringToBytes("63 54 72 6C", searchManufacturerCodeHex);
                         replaceOccurrences(executableData, searchManufacturerCodeHex, manufacturerCodeHex, -1);
+                        // Added v8.0.100. JUCE 8 on Apple Silicon: the class ID that the plugin reports is
+                        // built in code, with both codes split over four instructions
+                        const int splitCodes = CtrlrInstanceExport::replaceSplitArm64Codes(executableData, pluginCode, manufacturerCode);
+                        logger.log("Split arm64 codes replaced: " + String(splitCodes));
+                        
+                        // JUCE 8 also writes the class IDs and names to this file, for hosts that scan without
+                        // loading the plugin. It is optional; without it they ask the plugin.
+                        newMe.getChildFile("Contents/Resources/moduleinfo.json").deleteFile();
+                        
                         std::cout << "Manufacturer code replacement complete." << std::endl;
                         logger.log("Manufacturer code replacement complete.");
                         
