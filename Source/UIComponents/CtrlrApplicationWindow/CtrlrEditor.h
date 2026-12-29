@@ -33,17 +33,6 @@ class CtrlrEditor  : public AudioProcessorEditor,
 			MenuHelp
 		};
 
-		enum TopMenuRestrictedIDs
-		{
-			MenuRestrictedFile,
-			MenuRestrictedEdit,
-			MenuRestrictedView,
-			MenuRestrictedMidi,
-			MenuRestrictedPrograms,
-			MenuRestrictedTools,
-			MenuRestrictedHelp
-		};
-
 		enum CommandIDs
 		{
 			doSaveState					= 0x2000,
@@ -75,6 +64,12 @@ class CtrlrEditor  : public AudioProcessorEditor,
 			doPanelToggleExternalLuaEdit	= 0x300d, // Added v8.0.100. External editing (John Goodland's command IDs)
 			doPanelScanExternalFolder		= 0x300e,
 			doSendSnapshot				= 0x300c,
+			doSnapshotSaveToFile		= 0x302a, // Added v8.0.100. These six: John Goodland's command IDs
+			doSnapshotLoadFromFile		= 0x302b,
+			doSavePatchToJSON			= 0x302c,
+			doLoadPatchFromJSON			= 0x302d,
+			doSetGlobalMidiDelay		= 0x302e,
+			doSetSnapshotDelay			= 0x302f,
 			doRefreshDeviceList			= 0x200b,
 			showLuaEditor				= 0x3011,
 			showMidiLibrary				= 0x3012,
@@ -96,7 +91,6 @@ class CtrlrEditor  : public AudioProcessorEditor,
 			doExportGenerateUID			= 0x4007,
 			doSearchForProperty         = 0x4018,
 			doExportFileInstanceRestricted		= 0x4008,
-			doSnapshotStore						= 0x4009,
 			optMidiSnapshotOnLoad				= 0x6003,
 			optMidiSnapshotOnProgramChange		= 0x6004,
 			doPrevProgram						= 0x6005,
@@ -171,6 +165,7 @@ class CtrlrEditor  : public AudioProcessorEditor,
 		void performKeyGenerator();
 		void performMidiDeviceRefresh();
 		void performRemoveProperty();
+		void performSetDelay (const Identifier &property, const String &title, const String &text, int maximum);
 		void setMenuBarVisible(const bool shouldBeVisible=true);
     
         // New method to set the main LookAndFeel for the editor and its children

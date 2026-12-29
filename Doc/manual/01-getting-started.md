@@ -123,12 +123,12 @@ The menu bar across the top is your main control center:
 
 | Menu | What lives here |
 |---|---|
-| **File** | New / Open / Save / Export panels, save the global CTRLR state |
+| **File** | New / Open / Save / Export panels, save and load a patch file, save the global CTRLR state (Standalone) |
 | **Edit** | Undo / redo, cut / copy / paste of selected modulators, keyboard mapping, Preferences |
 | **View** | Toggle editor panes |
 | **Panel** | **Panel Mode** (edit/use toggle), Panel lock, Modulator list, Layer editor, LUA Editor, LUA Console |
-| **MIDI** | Choose Input / Output / Controller devices and channels |
-| **Programs** | Snapshot / program management |
+| **MIDI** | Choose Input / Output / Controller devices and channels, delay the output |
+| **Programs** | Send, save and load a snapshot ([Chapter 10](10-distribution.md#snapshots-programs-and-a-librarian)) |
 | **Tools** | MIDI Monitor, MIDI Calculator, Log viewer, Comparator tables, Remove property |
 
 Don't worry about memorizing these — [Chapter 2](02-core-concepts.md) explains the editor, and the

@@ -121,6 +121,10 @@ CtrlrProcessor::~CtrlrProcessor() // Updated v5.6.34. Prevents AAX from crashing
         // std::unique_ptr (ctrlrManager) will handle its own deletion automatically.
         if (ctrlrLog != nullptr)
         {
+            // Added v8.0.100. The panels are deleted after the log, and the thread of a snapshot logs
+            for (int i = 0; ctrlrManager != nullptr && i < ctrlrManager->getNumPanels(); ++i)
+                ctrlrManager->getPanel(i)->getSnapshot().stop();
+
             delete ctrlrLog;
             ctrlrLog = nullptr;
         }

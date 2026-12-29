@@ -3,6 +3,7 @@
 #include "CtrlrPanelUtilities.h"
 #include "CtrlrLog.h"
 #include "CtrlrPanelComponentProperties.h"
+#include "CtrlrPanelModulatorMatrix.h"
 #include "CtrlrPanelResourceEditor.h"
 
 
@@ -40,6 +41,9 @@ CtrlrPanelProperties::CtrlrPanelProperties (CtrlrPanelEditor &_owner)
                              new CtrlrPanelUtilities(owner),
                              true
                              );
+
+    tabbedComponent->addTab ("Flag Matrix", getLookAndFeel().findColour(TabbedComponent::backgroundColourId),
+                             new CtrlrPanelModulatorMatrix(owner), true); // Added v8.0.100
 
     tabbedComponent->getTabbedButtonBar().setColour(TabbedButtonBar::frontTextColourId, findColour(Label::textColourId)); // Added v5.6.31
     tabbedComponent->getTabbedButtonBar().setColour(TabbedButtonBar::tabTextColourId, findColour(Label::textColourId).withAlpha(0.6f)); // Added v5.6.31

@@ -70,6 +70,7 @@ The panel. Reach controls, send MIDI, manage state.
 | `sendMidi(msg, ts)` | Send with a timestamp (`CtrlrMidiMessage`, `MidiMessage`, or `MidiBuffer`). |
 | `getGlobalVariable(i)` / `setGlobalVariable(i, v)` | Panel-wide integer variables. **64 of them, indices `0`–`63`.** `setGlobalVariable` **silently ignores** an out-of-range index (and only 0–63 are saved with the panel); `getGlobalVariable` returns `0` for an out-of-range index. |
 | `getProgramState()` / `setProgramState(...)` | Capture / restore all control values (a patch). |
+| `savePatchToJSON()` / `loadPatchFromJSON()` *(8.0.100+)* | Ask for a file, then save or load the values as JSON ([Chapter 10](../10-distribution.md#snapshots-programs-and-a-librarian)). They return at once, before the file is chosen. |
 | `getModulatorValuesAsData(...)` | Serialize many modulators' values into a `MemoryBlock` (bulk dumps — see [below](#bulk-modulator-data)). |
 | `setModulatorValuesFromData(...)` | Apply an incoming data block back onto the modulators ([below](#bulk-modulator-data)). |
 | `getRestoreState()` / `isRestoring()` | True while the panel is **loading/restoring** state (e.g. a DAW project). `isRestoring()` is the readable alias for `getRestoreState()`. The same pair exists on a modulator ([below](#ctrlrmodulator)). |
@@ -419,7 +420,7 @@ Attach a method to one of these via the modulator/panel/component callback dropd
 | `luaPanelProgramChanged(prog, bankLsb, bankMsb)` | Program change. |
 | `luaPanelGlobalChanged(index, value)` | Global variable changed. |
 | `luaPanelMidiChannelChanged` | MIDI channel changed. |
-| `luaPanelMidiSnapshotPre` / `luaPanelMidiSnapshotPost` | Around a MIDI snapshot. |
+| `luaPanelMidiSnapshotPre` / `luaPanelMidiSnapshotPost` | Around a MIDI snapshot that is sent. Not when one is saved to a file or loaded: then `luaPanelMidiReceived` gets each message. |
 | `luaPanelMessageHandler(message, type)` | Generic message handling. |
 | `luaAudioProcessBlock(midiBuffer, posInfo)` | Audio block (plugin). |
 | `luaPanelFileDragDropHandler` / `…DragEnterHandler` / `…DragExitHandler` | File drag & drop on the panel. |

@@ -44,6 +44,16 @@ void CtrlrMidiInputComparator::match (const MidiBuffer &buffer)
 	owner.panelReceivedMidi (buffer, source);
 }
 
+bool CtrlrMidiInputComparator::matchInList (const Array<MidiMessage> &messages, int index, int &nextSequence)
+{
+    const bool matched = comparatorSingle.match (messages.getReference (index));
+
+    if (index >= nextSequence)
+        nextSequence = index + comparatorMulti.matchSequence (messages, index);
+
+    return matched || index < nextSequence;
+}
+
 void CtrlrMidiInputComparator::addMatchTarget (CtrlrModulator *modulatorToAdd)
 {
 	const CtrlrMidiMessageType type = modulatorToAdd->getMidiMessage(source).getMidiMessageType();

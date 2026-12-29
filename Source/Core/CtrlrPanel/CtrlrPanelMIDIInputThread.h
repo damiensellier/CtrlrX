@@ -25,6 +25,7 @@ class CtrlrPanelMIDIInputThread : public Thread, public CtrlrMIDIDevice::Listene
 		void panelEditModeChanged (const bool _panelEditMode);
 		CtrlrMidiInputComparator &getInputComparator();
 		void process();
+		bool matchInList (const Array<MidiMessage> &messages, int index, int &nextSequence); // see CtrlrMidiInputComparator; any thread
 		void midiOptionChanged(const CtrlrPanelMidiOption /*optionThatChanged*/){}
 		void midiChannelChaned(const CtrlrPanelMidiChannel channelThatChanged);
 		void closeInputDevice();

@@ -13,8 +13,8 @@ class CtrlrMidiInputComparatorSingle
 		CtrlrMidiInputComparatorSingle(CtrlrPanel &_owner, const CtrlrMIDIDeviceType _source = inputDevice);
 		~CtrlrMidiInputComparatorSingle();
 		void clear();
-		void match (const MidiMessage &m);
-		void matchSysEx(const MidiMessage &m);
+		bool match (const MidiMessage &m); // whether a modulator took it
+		bool matchSysEx(const MidiMessage &m);
 		bool cacheMatch(CtrlrMidiMessageType type, const int number, const int channel);
         bool cacheMatchSysEx ();
 		void addMatchTarget (CtrlrModulator *m);

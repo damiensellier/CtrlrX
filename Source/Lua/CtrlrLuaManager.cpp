@@ -2005,6 +2005,8 @@ void CtrlrPanel::wrapForLua(lua_State* L)
 				.def("getModulator", (CtrlrModulator * (CtrlrPanel::*)(const String&) const) & CtrlrPanel::getModulator)
 				.def("getModulatorByIndex", &CtrlrPanel::getModulatorByIndex)
 				.def("getNumModulators", &CtrlrPanel::getNumModulators)
+				.def("savePatchToJSON", &CtrlrPanel::savePatchToJSON) // Added v8.0.100. From John Goodland's v8.62
+				.def("loadPatchFromJSON", &CtrlrPanel::loadPatchFromJSON)
 				.def("sendMidiMessageNow", (void (CtrlrPanel::*)(CtrlrMidiMessage&)) & CtrlrPanel::sendMidiNow) // 1. The Original (Object-based)
 				.def("sendMidiMessageNow", &::sendMidiMessageNow_String) // 2. Add String Support (For "B0 0C 40" style)
 				.def("sendMidi", (void (CtrlrPanel::*)(CtrlrMidiMessage&, double)) & CtrlrPanel::sendMidi)

@@ -75,7 +75,7 @@ class CtrlrCacheDataSingle
 		}
 
 		CtrlrMapData mapData;
-		int key;
+		int key = -1;
 
 		JUCE_LEAK_DETECTOR(CtrlrCacheDataSingle);
 };

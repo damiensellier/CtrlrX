@@ -965,6 +965,8 @@ const CtrlrLuaApiLookup::Entry CtrlrLuaApiLookup::entries[] = {
     { "CtrlrPanel", 'm', "isLoading", "()", "bool" },
     { "CtrlrPanel", 'm', "isRestoring", "()", "bool" },
     { "CtrlrPanel", 'm', "isWaylandSession", "()", "bool" },
+    { "CtrlrPanel", 'm', "loadPatchFromJSON", "()", "" },
+    { "CtrlrPanel", 'm', "savePatchToJSON", "()", "" },
     { "CtrlrPanel", 'm', "sendMidi", "(CtrlrMidiMessage, double)", "" },
     { "CtrlrPanel", 'm', "sendMidi", "(MidiBuffer, double)", "" },
     { "CtrlrPanel", 'm', "sendMidi", "(MidiMessage, double)", "" },

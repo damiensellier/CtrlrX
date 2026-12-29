@@ -7,6 +7,7 @@
 #include "CtrlrProcessor.h"
 #include "CtrlrMacros.h"
 #include "CtrlrUtilities.h"
+#include "CtrlrPanelPatchFile.h"
 #include "CtrlrLog.h"
 #include "CtrlrPanel/CtrlrPanelCanvas.h"
 #include "CtrlrComponents/CtrlrComponentTypeManager.h"
@@ -228,6 +229,8 @@ CtrlrPanel::CtrlrPanel(CtrlrManager &_owner, const String &panelName, const int 
 
 CtrlrPanel::~CtrlrPanel()
 {
+	snapshot.stop(); // Added v8.0.100. Its thread uses the modulators and the output device
+
 	midiInputThread.signalThreadShouldExit();
 	midiInputThread.waitForThreadToExit (1200);
 	midiControllerInputThread.signalThreadShouldExit();
@@ -946,6 +949,8 @@ void CtrlrPanel::removeModulator (CtrlrModulator *modulatorToDelete)
 {
 	if (ctrlrModulators.contains(modulatorToDelete))
 	{
+		snapshot.stopLoad(); // its thread may be setting this modulator
+
 		owner.removeModulator (modulatorToDelete);
 		radioGrouppedComponent.removeAllInstancesOf (modulatorToDelete->getComponent());
 
@@ -1712,6 +1717,7 @@ bool CtrlrPanel::checkRadioGroup(CtrlrComponent *c, const bool componentToggleSt
 					{
 						/* need to change that state, only one in the group can have this state */
 						radioGrouppedComponent[i]->setToggleState(false, false);
+						radioGrouppedComponent[i]->getOwner().getProcessor().setValueQuietly (0); // Added v8.0.100. Else turning it on again was no change
 						radioGrouppedComponent[i]->getOwner().setProperty (Ids::modulatorValue, false);
 					}
 					else if (
@@ -1732,6 +1738,26 @@ bool CtrlrPanel::checkRadioGroup(CtrlrComponent *c, const bool componentToggleSt
 void CtrlrPanel::sendSnapshot()
 {
 	snapshot.sendSnapshot();
+}
+
+void CtrlrPanel::saveSnapshotToFile()
+{
+	snapshot.saveToFileWithDialog();
+}
+
+void CtrlrPanel::loadSnapshotFromFile()
+{
+	snapshot.loadFromFileWithDialog();
+}
+
+void CtrlrPanel::savePatchToJSON()
+{
+	CtrlrPanelPatchFile::saveWithDialog (*this);
+}
+
+void CtrlrPanel::loadPatchFromJSON()
+{
+	CtrlrPanelPatchFile::loadWithDialog (*this);
 }
 
 bool CtrlrPanel::getRestoreState()
@@ -2296,6 +2322,12 @@ void CtrlrPanel::performInternalComponentFunction(CtrlrComponent *sourceComponen
 			break;
         case MIDIMonitor:
             owner.getWindowManager().toggle(CtrlrManagerWindowManager::MidiMonWindow, true);
+            break;
+        case AboutBox: // Added v8.0.100. This one and the next are from John Goodland's v8.62
+            owner.getWindowManager().toggle(CtrlrManagerWindowManager::AboutWindow, true);
+            break;
+        case SendSnapshot:
+            sendSnapshot();
             break;
 		case none:
 		default:

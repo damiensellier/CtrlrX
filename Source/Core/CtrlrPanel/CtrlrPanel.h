@@ -262,6 +262,10 @@ class CtrlrPanel:	public ValueTree::Listener,
 		const String getName();
 		void resourceImportFinished();
 		void sendSnapshot();
+		void saveSnapshotToFile(); // with a file dialog, as the next three
+		void loadSnapshotFromFile();
+		void savePatchToJSON();
+		void loadPatchFromJSON();
 		void modulatorValueChanged(CtrlrModulator *m);
 		bool getMidiOptionBool(const CtrlrPanelMidiOption optionToCheck);
 		uint8 getMidiChannel(const CtrlrPanelMidiChannel channelToGet);

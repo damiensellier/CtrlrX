@@ -82,16 +82,16 @@ StringArray CtrlrEditor::getMenuBarNames()
 		const char* const names[] = { "File", "Edit", "View", "Panel", "MIDI", "Programs", "Tools", "Help", nullptr };
 		n = StringArray (names);
 	}
-	else
+	else // Updated v8.0.100. No Edit menu: the panel can't be edited, Undo and Redo have their keys
 	{
 		if (hideProgramsMenu)
 		{
-			const char* const names[] = { "File", "Edit", "View",  "MIDI", "Tools", "Help", nullptr };
+			const char* const names[] = { "File", "View",  "MIDI", "Tools", "Help", nullptr };
 			n = StringArray(names);
 		}
 		else
 		{
-			const char* const names[] = { "File", "Edit", "View",  "MIDI", "Programs", "Tools", "Help", nullptr };
+			const char* const names[] = { "File", "View",  "MIDI", "Programs", "Tools", "Help", nullptr };
 			n = StringArray(names);
 		}
 	}
@@ -99,12 +99,14 @@ StringArray CtrlrEditor::getMenuBarNames()
 	return (n);
 }
 
-PopupMenu CtrlrEditor::getMenuForIndex(int topLevelMenuIndex, const String &menuName)
+// Updated v8.0.100. Menus are told apart by name, after John Goodland's v8.63: their position depends
+// on the instance (restricted or not) and on the menus its author hides.
+PopupMenu CtrlrEditor::getMenuForIndex(int /*topLevelMenuIndex*/, const String &menuName)
 {
 	ApplicationCommandManager* commandManager = &(owner.getCommandManager());
 	PopupMenu menu;
 
-	if (topLevelMenuIndex == MenuFile) // File
+	if (menuName == "File")
 	{
 		if (!isRestricted())
 		{
@@ -130,15 +132,25 @@ PopupMenu CtrlrEditor::getMenuForIndex(int topLevelMenuIndex, const String &menu
 			menu.addSubMenu ("Export", exportMenu);
 
 			menu.addCommandItem (commandManager, doClose);
+			if (JUCEApplication::isStandaloneApp()) // Updated v8.0.100. In a plugin the host saves the state
+			{
+				menu.addSeparator();
+				menu.addCommandItem (commandManager, doSaveState);
+			}
+		}
+
+		if (getActivePanelEditor() && (bool) getActivePanelEditor()->getProperty (Ids::uiPanelPatchSaveMenu))
+		{
 			menu.addSeparator();
-			menu.addCommandItem (commandManager, doSaveState);
+			menu.addCommandItem (commandManager, doSavePatchToJSON);
+			menu.addCommandItem (commandManager, doLoadPatchFromJSON);
 		}
 
 		menu.addSeparator();
 		menu.addCommandItem (commandManager, doQuit);
 	}
 	
-    else if (topLevelMenuIndex == MenuEdit) // Edit
+    else if (menuName == "Edit")
     {
         menu.addCommandItem (commandManager, doCopy);
         menu.addCommandItem (commandManager, doCut);
@@ -157,7 +169,7 @@ PopupMenu CtrlrEditor::getMenuForIndex(int topLevelMenuIndex, const String &menu
         }
     }
 	
-    else if (topLevelMenuIndex == MenuView) // View
+    else if (menuName == "View")
 	{
 		menu.addCommandItem (commandManager, doZoomIn);
 		menu.addCommandItem (commandManager, doZoomOut);
@@ -167,7 +179,7 @@ PopupMenu CtrlrEditor::getMenuForIndex(int topLevelMenuIndex, const String &menu
 		if (!isRestricted()) menu.addCommandItem (commandManager, doViewPropertyDisplayIDs);
 	}
 	
-    else if (!isRestricted() && (topLevelMenuIndex == MenuPanel)) // Panel
+    else if (menuName == "Panel") // not in a restricted instance
 	{
 		menu.addCommandItem (commandManager, doPanelMode);
 		menu.addCommandItem (commandManager, doPanelLock);
@@ -184,12 +196,12 @@ PopupMenu CtrlrEditor::getMenuForIndex(int topLevelMenuIndex, const String &menu
 		// menu.addCommandItem (commandManager, showBufferEditor);
 	}
 	
-    else if ((!isRestricted() && (topLevelMenuIndex == MenuMidi))
-             || (isRestricted() && (topLevelMenuIndex == MenuRestrictedMidi))) // MIDI
+    else if (menuName == "MIDI")
 	{
 		if(!isRestricted()) menu.addCommandItem(commandManager, doShowMidiSettingsDialog);
 		menu.addCommandItem (commandManager, doRefreshDeviceList);
 		menu.addSeparator();
+		menu.addCommandItem (commandManager, doSetGlobalMidiDelay);
 		menu.addSectionHeader ("Input"+getMidiSummary(inputDevice));
 		menu.addSubMenu ("Device", getMidiDeviceMenu(inputDevice), isPanelActive());
 		
@@ -235,12 +247,14 @@ PopupMenu CtrlrEditor::getMenuForIndex(int topLevelMenuIndex, const String &menu
 		}
     }
 	
-    else if ((!isRestricted() && (topLevelMenuIndex == MenuPrograms))
-             || (isRestricted() && !hideProgramsMenu && (topLevelMenuIndex == MenuRestrictedPrograms))) // Programs
+    else if (menuName == "Programs")
 	{
 		menu.addSectionHeader ("Snapshots");
-		menu.addCommandItem (commandManager, doSnapshotStore);
 		menu.addCommandItem (commandManager, doSendSnapshot);
+		menu.addCommandItem (commandManager, doSnapshotSaveToFile);
+		menu.addCommandItem (commandManager, doSnapshotLoadFromFile);
+		menu.addSeparator();
+		menu.addCommandItem (commandManager, doSetSnapshotDelay);
 		menu.addCommandItem (commandManager, optMidiSnapshotOnLoad);
 		menu.addCommandItem (commandManager, optMidiSnapshotOnProgramChange);
 		//std::unique_ptr<PopupMenu::CustomComponent> slider;
@@ -248,8 +262,7 @@ PopupMenu CtrlrEditor::getMenuForIndex(int topLevelMenuIndex, const String &menu
 		//menu.addCustomItem (1, slider);
 	}
 	
-    else if ((!isRestricted() && (topLevelMenuIndex == MenuTools))
-             || (isRestricted() && (topLevelMenuIndex == (hideProgramsMenu ? (MenuRestrictedTools - 1) : MenuRestrictedTools)))) // Tools
+    else if (menuName == "Tools")
 	{
 		menu.addCommandItem (commandManager, showMidiMonitor);
 		menu.addCommandItem (commandManager, showMidiCalculator);
@@ -266,8 +279,7 @@ PopupMenu CtrlrEditor::getMenuForIndex(int topLevelMenuIndex, const String &menu
 		} // end if restricted
 	}
 	
-    else if ((!isRestricted() && (topLevelMenuIndex == MenuHelp))
-        || (isRestricted() && (topLevelMenuIndex == (hideProgramsMenu ? (MenuRestrictedHelp - 1) : MenuRestrictedHelp)))) // Help
+    else if (menuName == "Help")
 	{
         menu.addCommandItem (commandManager, showAboutDialog);
 		menu.addSeparator();
@@ -293,8 +305,10 @@ void CtrlrEditor::menuItemSelected(int menuItemID, int topLevelMenuIndex)
 	/* Some items are not commands, they need to be invoked manualy here */
 	//_DBG("CtrlrEditor::menuItemSelected topLevelMenuIndex="+STR(topLevelMenuIndex)+" menuItemID="+STR(menuItemID)+" MENU_OFFSET_MIDI="+STR(MENU_OFFSET_MIDI));
 
-	if (topLevelMenuIndex == 3 || topLevelMenuIndex == 4)
-	{	// This is MIDI menu (3 if Panel menu is hidden, 4 otherwise)
+	const String menuName = getMenuBarNames()[topLevelMenuIndex]; // empty if the index is out of range
+
+	if (menuName == "MIDI")
+	{
 		if (menuItemID >= MENU_OFFSET_MIDI_DEV_IN && menuItemID < MENU_OFFSET_CUSTOM_REQUESTS)
 		{
 			performMidiDeviceChange(menuItemID);
@@ -312,7 +326,7 @@ void CtrlrEditor::menuItemSelected(int menuItemID, int topLevelMenuIndex)
 			return;
 		}
 	}
-	else if (topLevelMenuIndex == 0)
+	else if (menuName == "File")
 	{
 		if (menuItemID >= 0x9000 && menuItemID < 0x9100)
 		{

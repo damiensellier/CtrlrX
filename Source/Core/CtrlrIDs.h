@@ -43,6 +43,7 @@ namespace Ids
     DECLARE_ID (modulatorValue);
     DECLARE_ID (modulatorIsStatic);
     DECLARE_ID (modulatorGlobalVariable);
+    DECLARE_ID (modulatorValueSaveToFile);
     DECLARE_ID (modulatorValueExpression);
     DECLARE_ID (modulatorValueExpressionReverse);
     DECLARE_ID (modulatorControllerExpression);
@@ -147,6 +148,7 @@ namespace Ids
     DECLARE_ID (uiPanelCanvasLayerMouseHandle);
     DECLARE_ID (uiPanelCanvasLayerVisibility);
     DECLARE_ID (uiPanelCanvasLayer);
+    DECLARE_ID (uiPanelPatchSaveMenu);
     DECLARE_ID (uiPanelMenuBarVisible);
     DECLARE_ID (uiPanelMenuBarHideOnExport);
     DECLARE_ID (uiPanelProgramsMenuHideOnExport);

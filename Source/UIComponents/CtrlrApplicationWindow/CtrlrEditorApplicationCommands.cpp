@@ -35,6 +35,12 @@ void CtrlrEditor::getAllCommands (Array< CommandID > &commands)
 								doPanelToggleExternalLuaEdit,
 								doPanelScanExternalFolder,
 								doSendSnapshot,
+								doSnapshotSaveToFile,
+								doSnapshotLoadFromFile,
+								doSavePatchToJSON,
+								doLoadPatchFromJSON,
+								doSetGlobalMidiDelay,
+								doSetSnapshotDelay,
 								doRefreshDeviceList,
 								showLuaEditor,
 								showLuaConsole,
@@ -67,7 +73,6 @@ void CtrlrEditor::getAllCommands (Array< CommandID > &commands)
 								optMidiThruH2DChannelize,
 								optMidiThruD2DChannelize,
 								optMidiThruD2HChannelize,
-								doSnapshotStore,
 								doCrash,
 								doDumpVstTables,
 								doRegisterExtension,
@@ -390,8 +395,33 @@ void CtrlrEditor::getCommandInfo (CommandID commandID, ApplicationCommandInfo &r
 			result.setActive (isPanelActive());
 			break;
 
-		case doSnapshotStore:
-			result.setInfo ("Program snapshot", "Save the current panel state as a snapshot", panelCategory, 0);
+		case doSnapshotSaveToFile:
+			result.setInfo ("Save Snapshot...", "Save the MIDI messages of a snapshot to a .syx or .mid file", panelCategory, 0);
+			result.setActive (isPanelActive());
+			break;
+
+		case doSnapshotLoadFromFile:
+			result.setInfo ("Load Snapshot...", "Send the MIDI messages of a .syx or .mid file and set the controls from them", panelCategory, 0);
+			result.setActive (isPanelActive());
+			break;
+
+		case doSavePatchToJSON:
+			result.setInfo ("Save Current Patch to File...", "Save the values of the panel to a JSON file", panelCategory, 0);
+			result.setActive (isPanelActive());
+			break;
+
+		case doLoadPatchFromJSON:
+			result.setInfo ("Load Patch from File...", "Set the values of the panel from a JSON file", panelCategory, 0);
+			result.setActive (isPanelActive());
+			break;
+
+		case doSetGlobalMidiDelay:
+			result.setInfo ("Global MIDI Output Delay...", "Set the delay of all MIDI output of the panel", panelCategory, 0);
+			result.setActive (isPanelActive());
+			break;
+
+		case doSetSnapshotDelay:
+			result.setInfo ("Snapshot Delay...", "Set the pause between the messages of a snapshot", panelCategory, 0);
 			result.setActive (isPanelActive());
 			break;
 

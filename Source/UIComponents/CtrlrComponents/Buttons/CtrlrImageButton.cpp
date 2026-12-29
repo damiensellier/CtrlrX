@@ -116,7 +116,7 @@ const String CtrlrImageButton::getComponentText()
 
 void CtrlrImageButton::setComponentValue (const double newValue, const bool sendChangeMessage)
 {
-	if (!owner.getOwnerPanel().checkRadioGroup(this, ctrlrButton->getToggleState()))
+	if (!owner.getOwnerPanel().checkRadioGroup(this, newValue != 0))
 		return;
 
 	valueMap->setCurrentNonMappedValue (newValue);
@@ -137,7 +137,7 @@ void CtrlrImageButton::setComponentValue (const double newValue, const bool send
 
 void CtrlrImageButton::setComponentMidiValue (const int newValue, const bool sendChangeMessage)
 {
-	if (!owner.getOwnerPanel().checkRadioGroup(this, ctrlrButton->getToggleState()))
+	if (!owner.getOwnerPanel().checkRadioGroup(this, newValue != 0))
 		return;
 
 	valueMap->setCurrentMappedValue (newValue);

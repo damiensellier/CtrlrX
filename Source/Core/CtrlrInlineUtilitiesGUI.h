@@ -498,4 +498,36 @@ namespace AW
     }
 }
 
+namespace FC
+{
+    // Added v8.0.100. For a file that must have one of `extensions` (the first one is added if it has
+    // none of them). The chooser asks before it overwrites the name the user typed; with an extension
+    // added it is another file, so this asks again.
+    inline void saveFileWithExtensionAsync (const juce::String &dialogTitle, const juce::File &initialFile,
+                                            const juce::StringArray &extensions, bool useNativeDialog,
+                                            std::function<void (const juce::File &)> callback)
+    {
+        saveFileAsync (dialogTitle, initialFile, "*" + extensions.joinIntoString (";*"), useNativeDialog,
+                       [dialogTitle, extensions, callback] (const juce::File &chosen) {
+            if (chosen == juce::File() || chosen.hasFileExtension (extensions.joinIntoString (";")))
+            {
+                callback (chosen);
+                return;
+            }
+
+            const juce::File file (chosen.getFullPathName() + extensions[0]);
+            if (! file.exists())
+            {
+                callback (file);
+                return;
+            }
+
+            AW::showOkCancelBox (juce::MessageBoxIconType::WarningIcon, dialogTitle, file.getFileName() + " already exists. Overwrite it?",
+                                 "Overwrite", "Cancel", nullptr, [file, callback] (bool overwrite) {
+                callback (overwrite ? file : juce::File());
+            });
+        });
+    }
+}
+
 #endif
