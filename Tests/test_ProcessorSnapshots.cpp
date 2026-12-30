@@ -626,11 +626,17 @@ TEST_F(SnapshotFile, load_keeps_to_the_snapshot_delay)
     open();
     setValues();
     saveTo(".syx");
+    takeSendsAfterDelivery();
     panel->setProperty(Ids::panelMidiSnapshotDelay, 200);
-    loadAnswer(500);
-    const auto sent = takeSendsAfterDelivery(0).size();
-    EXPECT_GE(sent, 2u);
-    EXPECT_LE(sent, 4u);
+
+    // The time of the whole load: a busy machine can make it longer, never shorter
+    const auto start = juce::Time::getMillisecondCounter();
+    loadAnswer(100);
+    size_t sent = 0;
+    while ((sent += takeSendsAfterDelivery(0).size()) < 9 && juce::Time::getMillisecondCounter() - start < 20000)
+        pumpInputThreads(25);
+    EXPECT_EQ(sent, 9u);
+    EXPECT_GE(juce::Time::getMillisecondCounter() - start, 1500u) << "8 delays of 200 ms";
 }
 
 TEST_F(SnapshotFile, closing_the_panel_ends_a_load)
@@ -655,12 +661,15 @@ TEST_F(SnapshotFile, deleting_a_modulator_ends_a_load)
     open();
     setValues();
     saveTo(".syx");
-    panel->setProperty(Ids::panelMidiSnapshotDelay, 100);
+    takeSendsAfterDelivery();
+    panel->setProperty(Ids::panelMidiSnapshotDelay, 500); // long, so that a busy machine can't finish the load first
     loadAnswer(250);
+    ASSERT_TRUE(panel->getSnapshot().isThreadRunning());
     panel->removeModulator(panel->getModulator("cc-last"));
     EXPECT_FALSE(panel->getSnapshot().isThreadRunning());
-    pumpInputThreads(1000);
     EXPECT_LT(takeSendsAfterDelivery().size(), 9u);
+    pumpInputThreads(1200);
+    EXPECT_TRUE(takeSendsAfterDelivery().empty());
 }
 
 TEST_F(SnapshotFile, file_without_midi_is_reported)

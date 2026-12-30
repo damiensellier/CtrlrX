@@ -378,6 +378,7 @@ TEST(LinuxLauncher, file_names)
     EXPECT_EQ(CtrlrInstanceExport::getInstanceFileName (""), "ctrlrx-instance");
 }
 
+#if JUCE_LINUX // macOS doesn't take the home folder from $HOME
 TEST(LinuxLauncher, data_directory_follows_the_xdg_variable)
 {
     setenv ("HOME", "/home/me", 1);
@@ -389,6 +390,7 @@ TEST(LinuxLauncher, data_directory_follows_the_xdg_variable)
     EXPECT_EQ(CtrlrInstanceExport::getUserDataDirectory().getFullPathName(), "/home/me/.local/share");
     EXPECT_EQ(CtrlrInstanceExport::getUserBinDirectory().getFullPathName(), "/home/me/.local/bin");
 }
+#endif
 #endif
 
 // ---- With a panel ----
