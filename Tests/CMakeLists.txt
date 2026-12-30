@@ -41,9 +41,20 @@ target_compile_definitions(TestsProcessor PRIVATE $<TARGET_PROPERTY:${PROJECT_NA
 target_include_directories(TestsProcessor PRIVATE $<TARGET_PROPERTY:${PROJECT_NAME},INCLUDE_DIRECTORIES>)
 # The manual's link check looks at the files that its links to the repository name
 target_compile_definitions(TestsProcessor PRIVATE CTRLRX_REPO_DIR="${CMAKE_SOURCE_DIR}")
-if (LINUX AND TARGET "${PROJECT_NAME}_VST3")
+if ((LINUX OR APPLE) AND TARGET "${PROJECT_NAME}_VST3")
     target_compile_definitions(TestsProcessor PRIVATE
         CTRLRX_VST3_BINARY="$<TARGET_FILE:${PROJECT_NAME}_VST3>")
+
+    # A small host, not linked with CtrlrX code: loads a VST3 and makes its component
+    add_executable(CtrlrVst3FactoryProbe vst3factory_Main.cpp)
+    target_include_directories(CtrlrVst3FactoryProbe PRIVATE
+        "${CMAKE_SOURCE_DIR}/JUCE/modules/juce_audio_processors_headless/format_types/VST3_SDK")
+    target_compile_features(CtrlrVst3FactoryProbe PRIVATE cxx_std_17)
+    target_compile_definitions(CtrlrVst3FactoryProbe PRIVATE $<IF:$<CONFIG:Debug>,DEVELOPMENT=1,RELEASE=1>)
+    target_link_libraries(CtrlrVst3FactoryProbe PRIVATE ${CMAKE_DL_LIBS} $<$<PLATFORM_ID:Darwin>:-framework\ CoreFoundation>)
+    add_dependencies(TestsProcessor CtrlrVst3FactoryProbe)
+    target_compile_definitions(TestsProcessor PRIVATE
+        CTRLRX_VST3_FACTORY_PROBE="$<TARGET_FILE:CtrlrVst3FactoryProbe>")
 endif ()
 
 # JUCE 7 and later need C++17

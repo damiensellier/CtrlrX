@@ -5,6 +5,7 @@
 #include "CtrlrPanel/CtrlrPanel.h"
 #include "CtrlrManager/CtrlrManager.h"
 #include "CtrlrWindows.h"
+#include "CtrlrInstanceExport.h"
 #include "CtrlrInlineUtilitiesGUI.h"
 #include <psapi.h>
 
@@ -228,6 +229,85 @@ void CtrlrWindows::writeInstance(CtrlrPanel*  panelToWrite, File newMe, const bo
 	});
 }
 
+namespace
+{
+	// A resource of the running program: its name (a string, or a number below 65536) and language
+	struct ResourceEntry
+	{
+		std::wstring name;
+		WORD id = 0;
+		WORD language = 0;
+		LPCWSTR getName() const { return name.empty() ? MAKEINTRESOURCEW(id) : name.c_str(); }
+	};
+
+	BOOL CALLBACK addResourceLanguage(HMODULE, LPCWSTR, LPCWSTR name, WORD language, LONG_PTR entries)
+	{
+		ResourceEntry entry;
+		if (IS_INTRESOURCE(name))
+			entry.id = (WORD) (ULONG_PTR) name;
+		else
+			entry.name = name;
+		entry.language = language;
+		reinterpret_cast<std::vector<ResourceEntry> *>(entries)->push_back(entry);
+		return TRUE;
+	}
+
+	BOOL CALLBACK addResourceName(HMODULE module, LPCWSTR type, LPWSTR name, LONG_PTR entries)
+	{
+		return EnumResourceLanguagesW(module, type, name, addResourceLanguage, entries);
+	}
+}
+
+// Added v8.0.100. The panel's icon (after John Goodland's version, his v8.51, which used rcedit) and
+// the version info with the panel's name. They replace the resources that came with the copy of
+// source. A panel without an icon keeps the CtrlrX logo.
+const Result CtrlrWindows::writeIconAndVersion(CtrlrPanel &panel, const File &source, HANDLE hResource)
+{
+	const LPCWSTR iconType = MAKEINTRESOURCEW(3), groupType = MAKEINTRESOURCEW(14), versionType = MAKEINTRESOURCEW(16);
+	std::vector<ResourceEntry> icons, groups, versions;
+	HMODULE module = LoadLibraryExW(source.getFullPathName().toWideCharPointer(), nullptr, LOAD_LIBRARY_AS_DATAFILE);
+	if (module == nullptr)
+		return (Result::fail("Windows Native: can't read the resources of \"" + source.getFullPathName() + "\""));
+	EnumResourceNamesW(module, iconType, addResourceName, (LONG_PTR) &icons);
+	EnumResourceNamesW(module, groupType, addResourceName, (LONG_PTR) &groups);
+	EnumResourceNamesW(module, versionType, addResourceName, (LONG_PTR) &versions);
+	FreeLibrary(module);
+
+	bool ok = true;
+	const WORD english = MAKELANGID(LANG_ENGLISH, SUBLANG_ENGLISH_US);
+	const auto remove = [&ok, hResource] (LPCWSTR type, const std::vector<ResourceEntry> &entries)
+	{
+		for (const auto &entry : entries)
+			ok = UpdateResourceW(hResource, type, entry.getName(), entry.language, nullptr, 0) && ok;
+	};
+	const auto write = [&ok, hResource] (LPCWSTR type, LPCWSTR name, WORD language, const MemoryBlock &data)
+	{
+		ok = UpdateResourceW(hResource, type, name, language, const_cast<void *>(data.getData()), (DWORD) data.getSize()) && ok;
+	};
+
+	const auto icon = CtrlrInstanceExport::makeWindowsIcon(CtrlrInstanceExport::getPanelIconSvg(panel), 1);
+	if (!icon.images.empty())
+	{
+		remove(iconType, icons);
+		remove(groupType, groups);
+		for (size_t i = 0; i < icon.images.size(); ++i)
+			write(iconType, MAKEINTRESOURCEW(1 + i), english, icon.images[i]);
+		// Windows shows the first group
+		write(groupType, MAKEINTRESOURCEW(1), english, icon.group);
+	}
+
+	CtrlrInstanceExport::VersionInfo info;
+	info.name = panel.getProperty(Ids::name).toString();
+	info.company = panel.getProperty(Ids::panelAuthorName).toString();
+	info.major = panel.getProperty(Ids::panelVersionMajor);
+	info.minor = panel.getProperty(Ids::panelVersionMinor);
+	info.isPlugin = !source.hasFileExtension(".exe");
+	remove(versionType, versions);
+	write(versionType, MAKEINTRESOURCEW(1), english, CtrlrInstanceExport::makeVersionResource(info));
+
+	return (ok ? Result::ok() : Result::fail("Windows Native: UpdateResource failed for the icon or the version info"));
+}
+
 // The part of the export after exportPanelAsync(): writes the panel into the copied executable.
 const Result CtrlrWindows::writeInstanceData(CtrlrPanel*  panelToWrite, File newMe, HANDLE hResource, const String &error,
 											 const MemoryBlock &panelExportData, const MemoryBlock &panelResourcesData)
@@ -244,7 +324,16 @@ const Result CtrlrWindows::writeInstanceData(CtrlrPanel*  panelToWrite, File new
 			if (writeResource(hResource, MAKEINTRESOURCE(CTRLR_INTERNAL_PANEL_RESID), RT_RCDATA, panelExportData)
 				&& writeResource(hResource, MAKEINTRESOURCE(CTRLR_INTERNAL_RESOURCES_RESID), RT_RCDATA, panelResourcesData))
 			{
-				EndUpdateResource(hResource, FALSE);
+				const Result iconAndVersion = writeIconAndVersion(*panelToWrite, me, hResource);
+				if (iconAndVersion.failed())
+				{
+					EndUpdateResource(hResource, TRUE); // discards the update and closes the file
+					return (iconAndVersion);
+				}
+				if (!EndUpdateResource(hResource, FALSE))
+				{
+					return (Result::fail("Windows Native: can't write the resources of \"" + newMe.getFullPathName() + "\""));
+				}
 			}
 			else
 			{

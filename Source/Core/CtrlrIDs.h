@@ -72,6 +72,8 @@ namespace Ids
     DECLARE_ID (uiPanelImageAlpha);
     DECLARE_ID (uiPanelImageLayout);
     DECLARE_ID (uiPanelImageResource);
+    DECLARE_ID (uiPanelIconResource); // Added v8.0.100
+    DECLARE_ID (uiPanelLinuxExpDest); // Added v8.0.100
     DECLARE_ID (uiPanelBackgroundColour);
     DECLARE_ID (uiPanelBackgroundColour1);
     DECLARE_ID (uiPanelBackgroundColour2);

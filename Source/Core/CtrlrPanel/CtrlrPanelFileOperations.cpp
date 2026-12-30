@@ -11,6 +11,7 @@
 #include "CtrlrInlineUtilitiesGUI.h"
 #include "Lua/CtrlrLuaManager.h"
 #include "Lua/Methods/CtrlrLuaMethodManager.h"
+#include "CtrlrInstanceExport.h"
 
 ValueTree CtrlrPanel::getCleanPanelTree()
 {
@@ -229,6 +230,15 @@ void CtrlrPanel::savePanel (std::function<void (const Result &)> callback)
     }
 }
 
+// An export that asked for no place says where the instance is
+static String getExportDoneMessage(CtrlrPanel &panel)
+{
+	const File installed = JUCEApplication::isStandaloneApp() ? CtrlrInstanceExport::getInstallTarget(panel) : File();
+	if (installed == File())
+		return ("Wrote new panel instance");
+	return ("Installed the panel instance:\n" + installed.getFullPathName() + "\nIt is in your applications menu.");
+}
+
 void CtrlrPanel::savePanelAs(const CommandID saveOption)
 {
     File f(getProperty(Ids::panelLastSaveDir));
@@ -342,7 +352,7 @@ void CtrlrPanel::savePanelAs(const CommandID saveOption)
 			{
 				notify("Panel instance export: Wrote new panel instance.", nullptr, NotifySuccess);
 				// Handle a successful export.
-				AW::showMessageBox(AlertWindow::InfoIcon, "Panel export", "Wrote new panel instance");
+				AW::showMessageBox(AlertWindow::InfoIcon, "Panel export", getExportDoneMessage (*this));
 			}
 		});
 	}
@@ -372,7 +382,7 @@ void CtrlrPanel::savePanelAs(const CommandID saveOption)
 			{
 				notify("Panel instance export: Wrote new panel instance.", nullptr, NotifySuccess);
 				// Handle a successful export.
-				AW::showMessageBox(AlertWindow::InfoIcon, "Panel export", "Wrote new panel instance");
+				AW::showMessageBox(AlertWindow::InfoIcon, "Panel export", getExportDoneMessage (*this));
 			}
 		});
 	}

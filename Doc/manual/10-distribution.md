@@ -16,6 +16,7 @@
 - [Snapshots, programs, and a librarian](#snapshots-programs-and-a-librarian)
 - [Running as a plugin & host automation](#running-as-a-plugin--host-automation)
 - [Global variables & persistent state](#global-variables--persistent-state)
+- [Exported instances](#exported-instances)
 - [The menus of an exported panel](#the-menus-of-an-exported-panel)
 - [The window of an exported panel](#the-window-of-an-exported-panel)
 - [Troubleshooting & platform notes](#troubleshooting--platform-notes)
@@ -123,6 +124,37 @@ Two mechanisms let a panel keep data:
   at the Ctrlr level).
 
 > 🔗 Deeper: all of these are in the [Lua reference](lua/02-lua-reference.md#callback-hooks).
+
+## Exported instances
+
+**File → Export** can also write the panel as a program or plugin of its own: the *instance*. The
+Standalone writes a program, the VST3 plugin writes a VST3. In a **restricted** instance the user can
+play the panel but not edit it.
+
+**Icon.** Add an SVG file to the panel's resources and choose it in the panel property *Icon of
+exported instances* (`uiPanelIconResource`). The list shows only SVG resources. A square drawing works
+best; another shape is centred. Without an icon, or when the resource is not an SVG, the instance has
+the CtrlrX logo.
+
+| | Where the icon shows |
+|---|---|
+| Windows | on the exported file, in Explorer and the taskbar |
+| macOS | on the exported app or bundle, in Finder and the Dock |
+| Linux | in the applications menu (Standalone only) |
+
+**Names.** The instance has the panel's name, author and version. On Windows they are also in the
+file's *Properties → Details* and in Task Manager.
+
+**Linux.** An exported Standalone gets an entry in your applications menu. The entry and its icon go
+to `$XDG_DATA_HOME`, or `~/.local/share` when that is not set. The panel property *Linux standalone
+export* (`uiPanelLinuxExpDest`) chooses where the program goes:
+
+- *Ask where to save* (the default).
+- *Install in ~/.local/bin*: no file dialog. The file name is the panel's name in lower case, with `-`
+  for a space. CtrlrX asks before it replaces an existing file.
+
+> ⚠️ Gotcha: an instance keeps its settings in a folder with the panel's name in your home folder.
+> So you can't save the program itself under that name there; choose another name or place.
 
 ## The menus of an exported panel
 
