@@ -817,8 +817,13 @@ protected:
         cb->setProperty (Ids::uiComboSearch, true);
         juce::MessageManager::getInstance()->runDispatchLoopUntil (400);
         clickAtCentre (*cb);
-        juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+        // Not longer than needed: after 200 ms JUCE closes the popup of a process that isn't in front
         auto* callOut = openCallOutBox();
+        for (int i = 0; i < 100 && callOut == nullptr; ++i)
+        {
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+            callOut = openCallOutBox();
+        }
         if (callOut == nullptr)
             return nullptr;
         juce::Array<juce::ListBox*> lists;
@@ -827,6 +832,38 @@ protected:
     }
 
     juce::Component* searchPanel (juce::ListBox& list) { return list.getParentComponent(); }
+
+    // Opens the search, types the text and returns the number of rows. JUCE closes the popup of a process that
+    // isn't in front (parallel tests on Windows) after 200 ms, and the list with it: then once more.
+    int rowsFor (const juce::String& text)
+    {
+        for (int attempt = 0; attempt < 5; ++attempt)
+        {
+            auto* list = openSearch();
+            if (list == nullptr)
+                continue;
+            juce::Array<juce::TextEditor*> editors;
+            findAll (*searchPanel (*list), editors);
+            if (editors.isEmpty())
+                return -1;
+
+            // TextEditor tells its listeners by a message; ours comes after it
+            auto told = std::make_shared<bool> (false);
+            editors.getFirst()->setText (text, juce::sendNotification);
+            juce::MessageManager::callAsync ([told] { *told = true; });
+            for (int i = 0; i < 400 && ! *told; ++i)
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+
+            auto* box = openCallOutBox();
+            const int rows = box != nullptr ? list->getModel()->getNumRows() : -1;
+            if (box != nullptr)
+                box->dismiss();
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
+            if (rows >= 0)
+                return rows;
+        }
+        return -1;
+    }
 };
 
 /** A combo writes the four properties, and their defaults give JUCE's own popup: old panels don't change. */
@@ -894,19 +931,6 @@ TEST_F (ComboColumns, search_prefers_items_that_contain_the_text)
 {
     loadCombo();
     cb->setProperty (Ids::uiComboContent, "035: Bass\n35\n135\nBrass");
-    auto* list = openSearch();
-    ASSERT_NE (list, nullptr);
-    juce::Array<juce::TextEditor*> editors;
-    findAll (*searchPanel (*list), editors);
-    ASSERT_FALSE (editors.isEmpty());
-
-    editors.getFirst()->setText ("bass", juce::sendNotification);
-    juce::MessageManager::getInstance()->runDispatchLoopUntil (50); // TextEditor tells its listeners asynchronously
-    EXPECT_EQ (list->getModel()->getNumRows(), 1) << "only \"035: Bass\" contains \"bass\"";
-
-    editors.getFirst()->setText ("brss", juce::sendNotification);
-    juce::MessageManager::getInstance()->runDispatchLoopUntil (50); // TextEditor tells its listeners asynchronously
-    EXPECT_GE (list->getModel()->getNumRows(), 1) << "a typo still finds \"Brass\"";
-    openCallOutBox()->dismiss();
-    juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
+    EXPECT_EQ (rowsFor ("bass"), 1) << "only \"035: Bass\" contains \"bass\"";
+    EXPECT_GE (rowsFor ("brss"), 1) << "a typo still finds \"Brass\"";
 }
