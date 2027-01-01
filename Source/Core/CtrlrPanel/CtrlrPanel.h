@@ -177,7 +177,15 @@ class CtrlrPanel:	public ValueTree::Listener,
 		void panelResourcesChanged();
 
 		using ExportCallback = std::function<void (const String &error, const MemoryBlock &panelData, const MemoryBlock &resourcesData)>;
-		static void exportPanelAsync(CtrlrPanel *panel, const File &lastBrowsedDir, const File &destinationFile, const bool toMemory, const bool isRestricted, ExportCallback callback);
+		static void exportPanelAsync(CtrlrPanel *panel,
+		                             const File &lastBrowsedDir,
+		                             const File &destinationFile,
+		                             const bool toMemory,
+		                             const bool isRestricted,
+		                             ExportCallback callback,
+		                             const bool nonInteractive = false,
+		                             const String &midiInputDevice = String(),
+		                             const String &midiOutputDevice = String());
 		static bool isPanelFile(const File &fileToCheck, const bool beThorough=false);
 		static const ValueTree openPanel(const File &panelFile);
 		static const ValueTree openXmlPanel(const File &panelFile);

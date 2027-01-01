@@ -41,6 +41,10 @@ target_compile_definitions(TestsProcessor PRIVATE $<TARGET_PROPERTY:${PROJECT_NA
 target_include_directories(TestsProcessor PRIVATE $<TARGET_PROPERTY:${PROJECT_NAME},INCLUDE_DIRECTORIES>)
 # The manual's link check looks at the files that its links to the repository name
 target_compile_definitions(TestsProcessor PRIVATE CTRLRX_REPO_DIR="${CMAKE_SOURCE_DIR}")
+if (TARGET "${PROJECT_NAME}_Standalone")
+    target_compile_definitions(TestsProcessor PRIVATE
+        CTRLRX_STANDALONE_BINARY="$<TARGET_FILE:${PROJECT_NAME}_Standalone>")
+endif ()
 if ((LINUX OR APPLE) AND TARGET "${PROJECT_NAME}_VST3")
     target_compile_definitions(TestsProcessor PRIVATE
         CTRLRX_VST3_BINARY="$<TARGET_FILE:${PROJECT_NAME}_VST3>")

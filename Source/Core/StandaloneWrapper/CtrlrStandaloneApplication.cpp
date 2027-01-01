@@ -4,6 +4,7 @@
 #include "CtrlrStandaloneWindow.h"
 #include "LinuxDpiScale.h"
 
+#include <iostream>
 #if JUCE_LINUX
  #include <cmath>
 #endif
@@ -113,6 +114,7 @@ class CtrlrApplication : public JUCEApplication
 								crashReportFile.replaceWithText ("Ctrlr crash at: "+Time::getCurrentTime().toString(true, true, true, true) + "\nStack trace:\n"+stackTrace);
 
 								JUCEApplication::quit();
+								return;
 							}
 						}
 						// Set the crash handler only, if no crash is reported.
@@ -120,10 +122,154 @@ class CtrlrApplication : public JUCEApplication
 							SystemStats::setApplicationCrashHandler ((juce::SystemStats::CrashHandlerFunction) &CtrlrApplication::crashHandler);
 					}
 
+					CtrlrExportOptions exportOptions;
+					String panelArg;
+					String cliError;
+					bool showHelp = false;
+					bool endOfOptions = false;
+					const StringArray argv = JUCEApplicationBase::getCommandLineParameterArray();
+
+					auto takeOptionValue = [&] (int &idx, const String &arg, const String &prefix, String &out) -> bool
+					{
+						if (arg == prefix)
+						{
+							if (idx + 1 >= argv.size())
+							{
+								cliError = "Missing value for " + prefix;
+								return true;
+							}
+							out = argv[++idx].unquoted();
+							return true;
+						}
+						if (arg.startsWith (prefix + "="))
+						{
+							out = arg.fromFirstOccurrenceOf ("=", false, false).unquoted();
+							return true;
+						}
+						return false;
+					};
+
+					String exportOutputArg, exportTemplateArg;
+					for (int i = 0; i < argv.size() && cliError.isEmpty(); ++i)
+					{
+						const String arg = argv[i].unquoted();
+						if (arg.isEmpty())
+							continue;
+
+						if (!endOfOptions && arg == "--")
+						{
+							endOfOptions = true;
+							continue;
+						}
+
+						if (!endOfOptions && (arg == "-h" || arg == "--help"))
+						{
+							showHelp = true;
+							continue;
+						}
+
+						if (!endOfOptions && arg == "--export-unrestricted")
+						{
+							exportOptions.isRestricted = false;
+							continue;
+						}
+
+						if (!endOfOptions
+							&& (takeOptionValue (i, arg, "--export-instance", exportOutputArg)
+								|| takeOptionValue (i, arg, "--export-vst3", exportOutputArg)
+								|| takeOptionValue (i, arg, "--export-template", exportTemplateArg)
+								|| takeOptionValue (i, arg, "--export-midi-input", exportOptions.midiInputDevice)
+								|| takeOptionValue (i, arg, "--export-midi-output", exportOptions.midiOutputDevice)
+								|| takeOptionValue (i, arg, "--panel", panelArg)))
+						{
+							continue;
+						}
+
+						if (!endOfOptions && arg.startsWith ("--export-"))
+						{
+							cliError = "Unknown export option: " + arg;
+							break;
+						}
+
+						if (!endOfOptions && arg.startsWith ("-psn_"))
+							continue;
+
+						if (!endOfOptions && arg.startsWith ("--"))
+							continue;
+
+						if (panelArg.isEmpty())
+							panelArg = arg;
+					}
+
+					if (showHelp)
+					{
+						std::cout
+							<< "Usage: CtrlrX [options] [panel-file]\n"
+							<< "  --panel=<file>               Panel file (.panel, .bpanel, .bpanelz) to open\n"
+							<< "  --export-instance=<path>     Export opened panel as an instance and exit\n"
+							<< "  --export-vst3=<bundle.vst3>  Alias for --export-instance when exporting a VST3 bundle\n"
+							<< "  --export-template=<path>     Template .vst3 bundle or binary to clone on export\n"
+							<< "  --export-midi-input=<name>   Keep the named MIDI input port in the exported panel\n"
+							<< "  --export-midi-output=<name>  Keep the named MIDI output port in the exported panel\n"
+							<< "  --export-unrestricted        Export an unrestricted instance (default: restricted)\n"
+							<< "  -h, --help                   Show this help\n";
+						JUCEApplication::quit();
+						return;
+					}
+
+					if (cliError.isNotEmpty())
+					{
+						std::cerr << "EXPORT FAILED: " << cliError << std::endl;
+						setApplicationReturnValue (2);
+						JUCEApplication::quit();
+						return;
+					}
+
+					const auto resolveCliPath = [] (const String &raw) -> File
+					{
+						return File::getCurrentWorkingDirectory().getChildFile (raw);
+					};
+
+					if (exportOutputArg.isNotEmpty())
+					{
+						exportOptions.nonInteractive = true;
+						exportOptions.outputFile = resolveCliPath (exportOutputArg);
+						if (exportTemplateArg.isNotEmpty())
+							exportOptions.templateFile = resolveCliPath (exportTemplateArg);
+
+						if (panelArg.isEmpty())
+						{
+							std::cerr << "EXPORT FAILED: No panel file specified" << std::endl;
+							setApplicationReturnValue (2);
+							JUCEApplication::quit();
+							return;
+						}
+
+						filterWindow = new CtrlrStandaloneWindow (ProjectInfo::projectName + String("/") + ProjectInfo::versionString,
+						                                          Colours::lightgrey,
+						                                          false);
+						filterWindow->exportFromCli (resolveCliPath (panelArg), exportOptions, [this] (juce::Result res)
+						{
+							if (res.wasOk())
+							{
+								std::cerr << "EXPORT OK" << std::endl;
+								setApplicationReturnValue (0);
+							}
+							else
+							{
+								std::cerr << "EXPORT FAILED: " << res.getErrorMessage() << std::endl;
+								setApplicationReturnValue (1);
+							}
+							JUCEApplication::quit();
+						});
+						return;
+					}
 
 					filterWindow = new CtrlrStandaloneWindow (ProjectInfo::projectName + String("/") + ProjectInfo::versionString, Colours::lightgrey);
 
-					if (File::isAbsolutePath(commandLineParameters.unquoted()))
+					if (panelArg.isNotEmpty())
+						filterWindow->openFileFromCli (resolveCliPath (panelArg));
+					else if (File::isAbsolutePath(commandLineParameters.unquoted()))
 						filterWindow->openFileFromCli (File(commandLineParameters.unquoted()));
                 }
 
